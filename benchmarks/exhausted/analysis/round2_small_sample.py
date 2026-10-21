@@ -81,8 +81,8 @@ def render(tool, table, record, arm_dir, shape, renderer):
     The stored Isoster profiles predate isoster 1.2, so its harmonics-on renders first zero
     what 1.2 would not store: rings whose stop code is not 0 or 2, or whose relative gradient
     error exceeds the arm's ``maxgerr``. ``log_on`` draws every tool's profile under the
-    renderer's default harmonic S/N cut; AutoProf profiles carry no harmonic errors and are
-    drawn uncut.
+    renderer's default harmonic S/N cut; the round-2 AutoProf profiles carry no harmonics
+    (``not_reported_by_tool``), so their ``log_on`` equals ``log_off``.
     """
     if tool == "isoster" and renderer in ("native", "log_on"):
         maxgerr = json.loads(Path(record["record_path"]).read_text())["config_snapshot"]["maxgerr"]
@@ -90,7 +90,7 @@ def render(tool, table, record, arm_dir, shape, renderer):
     rows = profile_dicts(table)
     if renderer == "log_on":
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # AutoProf's missing harmonic errors
+            warnings.simplefilter("ignore", UserWarning)  # AutoProf: a_n columns without errors
             return build_isoster_model(shape, rows, fill=np.nan, use_harmonics=True, interp_kind="log_linear")
     if renderer == "linear_off":
         return build_isoster_model(shape, rows, fill=np.nan, use_harmonics=False, interp_kind="linear")

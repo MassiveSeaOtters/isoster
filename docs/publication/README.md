@@ -15,6 +15,11 @@ integrator) and the conclusions for the paper. Numbers come from
 records that cubic sampling became the Isoster default in 1.1.0, so the `ref_default` arm
 of every campaign reported there is the old bilinear read.
 
+The numbers of the round-2 mock records are rescored under isoster 1.2.1, with the
+log-linear harmonics-on renderer added, in
+[Round-2 rescore](reference/2026-10-22-round2-rescore-log-on.md); where they differ, that
+record holds.
+
 Supporting documents, in order of events:
 
 - [Isoster vs AutoProf gap review](reference/2026-10-09-isoster-autoprof-gap-review.md):
@@ -42,6 +47,14 @@ Supporting documents, in order of events:
   feature, reproduction of the published SGA profiles, per-fit cost, grz forced vs
   joint colours, and three isoster issues (in-loop ISOFIT failed-ring harmonics, the
   renderer on spiral cores, the first-isophote warning).
+- [Withholding noise harmonics](reference/2026-10-21-noise-harmonics-withholding.md):
+  the 1.2.0 rules, a measured gradient for stored harmonics and an S/N cut in the
+  renderer, tested on the mocks and SGA-2020.
+- [Renderer radius solve on twisting isophotes](reference/2026-10-21-renderer-radius-solve.md):
+  SGA issue 2, the 1.2.1 bisection fix, its effect on SGA spirals and on the mocks.
+- [Round-2 rescore](reference/2026-10-22-round2-rescore-log-on.md): both mock campaigns
+  under 1.2.1 with the log-linear harmonics-on renderer; the headline numbers, each
+  tool's best model, and where the harmonics help.
 
 Round-1 reports are kept in [`reference/round1-no-psf/`](reference/round1-no-psf/README.md)
 with a note on what carries over (the timing benchmark, the AutoProf setup corrections,

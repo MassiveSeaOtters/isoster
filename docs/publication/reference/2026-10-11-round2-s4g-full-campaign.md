@@ -1,5 +1,9 @@
 # Round-2 S4G full campaign: cubic sampling on barred disk galaxies (2026-10-11)
 
+> Rescored on 2026-10-22 under isoster 1.2.1, with the log-linear harmonics-on renderer added:
+> [Round-2 rescore](2026-10-22-round2-rescore-log-on.md). The numbers below are the original
+> scoring; where they differ, the rescore holds.
+
 The Huang2013 sample tests the tools on single-Sersic ellipticals, where the isophotes
 are ellipses and the only question is how well each tool reads them. The S4G sample asks
 the harder question: what happens when the galaxy is a bulge, an exponential disk and a

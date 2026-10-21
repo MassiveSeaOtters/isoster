@@ -1,5 +1,9 @@
 # Round-2 Huang2013 full campaign: cubic sampling on the whole sample (2026-10-10)
 
+> Rescored on 2026-10-22 under isoster 1.2.1, with the log-linear harmonics-on renderer added:
+> [Round-2 rescore](2026-10-22-round2-rescore-log-on.md). The numbers below are the original
+> scoring; where they differ, the rescore holds.
+
 The round-2 small-sample campaign (20 galaxies) showed that cubic ring sampling removes
 Isoster's bilinear read bias and closes the gap to AutoProf. This report repeats the
 measurement on the whole Huang2013 mock sample with the full round-1 arm roster, so the
