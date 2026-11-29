@@ -168,9 +168,9 @@ measured on isophotes that the PSF has rounded.
   `log_off` by more than 2 % on only 9 % of the inputs. Its outer-zone cost on noisy
   images is stated next to it.
 - **Huang2013 (ellipticals):** the full-aperture median prefers `log_on` (0.580 against
-  0.630 %), but the paired comparison prefers `log_off` on 59 % of the inputs. The choice
-  of headline for this sample is open: `log_on` everywhere, with the redshift table above,
-  or `log_off` for the ellipticals.
+  0.630 %), but the paired comparison prefers `log_off` on 59 % of the inputs. Decision
+  (2026-11-29): `log_on` is the headline for both samples, with the redshift table above
+  shown next to it, so the loss on small, noisy ellipticals is stated.
 - **Cross-tool claims:** use each tool's best model.
   - Isoster's best is `log_on`.
   - AutoProf's best is isoster's `log_off` drawing of its profile, not AutoProf's own
