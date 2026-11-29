@@ -1287,7 +1287,7 @@ the Schema-1 ``ISOPHOTES`` table, since
 | ``cog_<b>`` | yes | Cumulative flux through this isophote in band ``b`` (sum of annular fluxes from the central pixel out). |
 | ``cog_annulus_<b>`` | yes | Annular flux at this isophote in band ``b`` (``intens_avg_<b> × area_annulus``). |
 | ``area_annulus`` | no | Annular area (px²); shared because geometry is shared. Negative-annulus entries (isophote crossing) are zero-clamped. |
-| ``flag_cross`` | no | Boolean; True where the geometry indicates a potential ellipse crossing. |
+| ``flag_cross`` | no | Boolean; True when the previous (inner) isophote is not entirely inside this one (geometric test on centre, ellipticity and position angle). |
 | ``flag_negative_area`` | no | Boolean; True where the raw annular area went negative before clamping. |
 
 The shared columns mirror single-band semantics. Per-band columns

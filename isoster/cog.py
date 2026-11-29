@@ -27,59 +27,53 @@ def compute_ellipse_area(sma, eps):
 
 def detect_crossing(isophotes, fix_center=False, fix_geometry=False):
     """
-    Detect crossing isophotes and negative annular areas.
+    Flag isophotes that do not enclose the previous one, and negative annular areas.
 
-    In regular mode, ellipses can cross each other. This function detects:
-    1. Geometric crossing (ellipse parameters indicate overlap)
-    2. Negative annular areas (outer area < inner area)
+    ``flag_cross[i]`` is True when ring ``i - 1`` is not entirely inside ring ``i``:
+    the two boundaries intersect, or the rings are disjoint, or the inner ring is the
+    larger one. The test is geometric: the boundary of ring ``i - 1`` is expressed in
+    the frame of ring ``i``, where a point is inside when
+    ``q = (u / a)**2 + (v / b)**2 < 1``. Rings that only touch (``q`` up to 1) are not
+    flagged. Centre, ellipticity and position angle all enter, so the flag is the same
+    under a common shift, rotation or scaling of the rings.
+
+    ``flag_negative_area[i]`` is True when the ellipse area decreases from ring
+    ``i - 1`` to ring ``i``. It implies ``flag_cross[i]``.
+
+    A flag describes the fitted rings; it does not constrain the fit.
 
     Args:
-        isophotes (list of dict): Isophote fitting results
-        fix_center (bool): If True, center is fixed (skip some checks)
-        fix_geometry (bool): If True, geometry is fixed (skip all checks)
+        isophotes (list of dict): Isophote fitting results, ordered by increasing ``sma``,
+            with keys ``sma``, ``eps``, ``pa`` (radians), ``x0``, ``y0``. A central row
+            with ``sma = 0`` is treated as a point. A ring with non-finite geometry is
+            not flagged.
+        fix_center, fix_geometry (bool): Unused; kept for existing callers. Rings with
+            fixed geometry never cross, and the test finds that by itself.
 
     Returns:
-        dict: Crossing detection results
-            - flag_cross: boolean array indicating potential crossing
-            - flag_negative_area: boolean array for negative areas
+        dict: ``flag_cross`` and ``flag_negative_area``, boolean arrays.
     """
-    n_iso = len(isophotes)
-
-    # If geometry is fixed, no crossing is possible
-    if fix_geometry:
-        return {"flag_cross": np.zeros(n_iso, dtype=bool), "flag_negative_area": np.zeros(n_iso, dtype=bool)}
-
-    # Extract parameters
-    sma = np.array([iso["sma"] for iso in isophotes])
-    eps = np.array([iso["eps"] for iso in isophotes])
-
-    # Compute areas
-    areas = compute_ellipse_area(sma, eps)
-
-    # Check for negative annular areas
-    area_diff = np.diff(areas, prepend=0)
-    flag_negative_area = area_diff < 0
-
-    # Geometric crossing check: if center varies significantly
-    flag_cross = np.zeros(n_iso, dtype=bool)
-
-    if not fix_center:
-        x0 = np.array([iso["x0"] for iso in isophotes])
-        y0 = np.array([iso["y0"] for iso in isophotes])
-
-        # Check if center moves more than SMA/2 between consecutive isophotes
-        for i in range(1, n_iso):
-            dx = x0[i] - x0[i - 1]
-            dy = y0[i] - y0[i - 1]
-            center_shift = np.sqrt(dx**2 + dy**2)
-
-            # If center shifts significantly, mark as potential crossing
-            if center_shift > 0.5 * min(sma[i], sma[i - 1]):
-                flag_cross[i] = True
-
-    # Also flag if area decreases (redundant with negative area but more explicit)
-    flag_cross |= flag_negative_area
-
+    sma, eps, pa, x0, y0 = (np.array([iso[key] for iso in isophotes], dtype=float) for key in ("sma", "eps", "pa", "x0", "y0"))
+    flag_negative_area = np.diff(compute_ellipse_area(sma, eps), prepend=0) < 0
+    flag_cross = flag_negative_area.copy()
+    if len(isophotes) > 1:
+        point = sma == 0  # the central row: eps and pa are undefined there
+        semi_minor = np.where(point, 0.0, sma * (1.0 - eps))
+        angle = np.where(point, 0.0, pa)
+        # ponytail: q is sampled at 720 boundary points, so a crossing shallower than
+        # about 1e-5 of the radius can be missed; solve its extrema exactly (a quartic)
+        # if near-tangent rings ever matter.
+        t = np.linspace(0.0, 2.0 * np.pi, 720, endpoint=False)
+        along, across = sma[:-1, None] * np.cos(t), semi_minor[:-1, None] * np.sin(t)
+        cos_in, sin_in = np.cos(angle[:-1, None]), np.sin(angle[:-1, None])
+        dx = x0[:-1, None] + along * cos_in - across * sin_in - x0[1:, None]
+        dy = y0[:-1, None] + along * sin_in + across * cos_in - y0[1:, None]
+        cos_out, sin_out = np.cos(angle[1:, None]), np.sin(angle[1:, None])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            q = ((dx * cos_out + dy * sin_out) / sma[1:, None]) ** 2 + (
+                (-dx * sin_out + dy * cos_out) / semi_minor[1:, None]
+            ) ** 2
+        flag_cross[1:] |= np.max(q, axis=1) > 1.0 + 1e-6  # NaN (undefined geometry) compares False
     return {"flag_cross": flag_cross, "flag_negative_area": flag_negative_area}
 
 
