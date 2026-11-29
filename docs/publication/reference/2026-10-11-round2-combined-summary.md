@@ -1,5 +1,9 @@
 # Round-2 benchmark summary: Huang2013 and S4G (2026-10-11)
 
+> Rescored on 2026-10-22 under isoster 1.2.1, with the log-linear harmonics-on renderer added:
+> [Round-2 rescore](2026-10-22-round2-rescore-log-on.md). The numbers below are the original
+> scoring; where they differ, the rescore holds.
+
 This is the main publication record of the round-2 benchmark. It puts the two full
 campaigns side by side and covers every metric the campaign produces, so the paper's
 tables and claims can be built from one document. The per-dataset reports

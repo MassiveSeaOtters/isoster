@@ -1,8 +1,9 @@
 """Truth-based measurement of a round-2 (PSF-convolved) campaign (Huang2013 or S4G).
 
 Every arm of every tool is rendered with several harmonic-off radial interpolators
-(Isoster linear, cubic and log-linear; the Photutils spline painter) and with each
-tool's native model, then scored against the regenerated PSF-convolved truth on one
+(Isoster linear, cubic and log-linear; the Photutils spline painter), with each
+tool's native model, and with Isoster's log-linear renderer with harmonics (``log_on``,
+the headline for disks), then scored against the regenerated PSF-convolved truth on one
 matched pixel support with the fixed 2-pixel inner cut. The truth comes from the
 frozen round-2 generator and must reproduce the campaign image exactly (noise seed
 included), which ties the measurement to the data provenance.
@@ -19,6 +20,7 @@ import os
 import subprocess
 import sys
 import time
+import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -33,6 +35,7 @@ from benchmarks.exhausted.analysis.residual_zones import (
     evaluation_aperture,
     zone_masks,
 )
+from benchmarks.exhausted.analysis.round2_harmonic_withhold import withhold
 from isoster.model import build_isoster_model
 
 FROZEN_MOCK_COMMIT = "8632e1fd1807d43c384d3a4a5355a39b95b49e26"
@@ -49,7 +52,7 @@ DATASETS = {
     ),
 }
 PRIMARY = {"isoster": "ref_default", "photutils": "baseline_median", "autoprof": "baseline"}
-RENDERERS = ("linear_off", "cubic_off", "log_off", "spline_off", "native")
+RENDERERS = ("linear_off", "cubic_off", "log_off", "spline_off", "native", "log_on")
 ZONES = ("all", "inner", "mid", "outer")
 
 mock = mock_manifest = mock_galaxies = profit_executable = scenarios = None
@@ -73,8 +76,22 @@ def initialize_mock(source: str, executable: str, dataset: str) -> None:
 
 
 def render(tool, table, record, arm_dir, shape, renderer):
-    """One harmonic-off or native model per (arm, renderer); None when unsupported."""
+    """One model per (arm, renderer); None when unsupported.
+
+    The stored Isoster profiles predate isoster 1.2, so its harmonics-on renders first zero
+    what 1.2 would not store: rings whose stop code is not 0 or 2, or whose relative gradient
+    error exceeds the arm's ``maxgerr``. ``log_on`` draws every tool's profile under the
+    renderer's default harmonic S/N cut; the round-2 AutoProf profiles carry no harmonics
+    (``not_reported_by_tool``), so their ``log_on`` equals ``log_off``.
+    """
+    if tool == "isoster" and renderer in ("native", "log_on"):
+        maxgerr = json.loads(Path(record["record_path"]).read_text())["config_snapshot"]["maxgerr"]
+        table = withhold(table, f"grad{maxgerr}")[0]
     rows = profile_dicts(table)
+    if renderer == "log_on":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # AutoProf: a_n columns without errors
+            return build_isoster_model(shape, rows, fill=np.nan, use_harmonics=True, interp_kind="log_linear")
     if renderer == "linear_off":
         return build_isoster_model(shape, rows, fill=np.nan, use_harmonics=False, interp_kind="linear")
     if renderer == "cubic_off":
