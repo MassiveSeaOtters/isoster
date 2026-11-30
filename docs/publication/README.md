@@ -19,6 +19,9 @@ The numbers of the round-2 mock records are rescored under isoster 1.2.1, with t
 log-linear harmonics-on renderer added, in
 [Round-2 rescore](reference/2026-10-22-round2-rescore-log-on.md); where they differ, that
 record holds.
+Those were rescored again under isoster 1.2.2 (model pixel radii solved to 1e-4 px instead
+of 0.1 px) in [Round-2 rescore under 1.2.2](reference/2026-11-29-round2-rescore-1-2-2.md),
+which holds the current headline numbers.
 
 Supporting documents, in order of events:
 
