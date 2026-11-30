@@ -60,7 +60,8 @@ def build_isoster_model(
         - 'cubic': Cubic spline interpolation (smoother)
         - 'log_linear': Linear interpolation of log(intensity); exact for an
           exponential profile and far less biased than 'linear' for any steep
-          convex profile. Falls back to 'linear' if any intensity is <= 0.
+          convex profile. An interval that touches a ring with intensity <= 0
+          (noisy outskirts) is interpolated linearly; the others stay log-linear.
     use_harmonics : bool, optional
         If True (default), include harmonic deviations in the model reconstruction.
         Harmonics modify the effective elliptical radius to capture isophote shape
@@ -166,35 +167,26 @@ def build_isoster_model(
         def intens_interp(r):
             result = np.where(r <= sma_single, intens_single, fill)
             return result
-    elif interp_kind == "log_linear" and np.all(intens_values > 0) and np.isfinite(fill) and fill > 0:
-        log_interp = interp1d(
-            sma_values,
-            np.log(intens_values),
-            kind="linear",
-            bounds_error=False,
-            fill_value=(np.log(intens_values[0]), np.log(fill)),
+    elif interp_kind == "log_linear":
+        # Linear in log intensity between two rings that are both positive; linear in
+        # intensity in any interval that touches a ring with intensity <= 0 (noisy
+        # outskirts of sky-subtracted images), and at the two boundaries.
+        linear_interp = interp1d(
+            sma_values, intens_values, kind="linear", bounds_error=False, fill_value=(intens_values[0], fill)
         )
-
-        def intens_interp(r):
-            return np.exp(log_interp(r))
-    elif interp_kind == "log_linear" and np.all(intens_values > 0):
-        log_interp = interp1d(
-            sma_values,
-            np.log(intens_values),
-            kind="linear",
-            bounds_error=False,
-            fill_value=(np.log(intens_values[0]), np.nan),
-        )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            log_values = np.where(intens_values > 0, np.log(intens_values), np.nan)
+        log_interp = interp1d(sma_values, log_values, kind="linear", bounds_error=False, fill_value=np.nan)
 
         def intens_interp(r):
             out = np.exp(log_interp(r))
-            return np.where(np.asarray(r) > sma_values[-1], fill, out)
+            return np.where(np.isfinite(out), out, linear_interp(r))
     else:
         # Interpolate, with boundary handling
         intens_interp = interp1d(
             sma_values,
             intens_values,
-            kind="linear" if interp_kind == "log_linear" else interp_kind,
+            kind=interp_kind,
             bounds_error=False,
             fill_value=(intens_values[0], fill),
         )
