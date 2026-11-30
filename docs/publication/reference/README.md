@@ -15,7 +15,7 @@ arXiv if you need them locally.
 
 ## Files in this folder
 
-For each paper we keep three artifacts:
+For each paper we keep two artifacts:
 
 - `*.pdf`     — original arXiv PDF (source of truth)
 - `*.txt`     — reading-order plain text via `pdftotext`

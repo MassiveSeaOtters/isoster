@@ -311,6 +311,8 @@ def extract_forced_photometry(
         "stop_code": 0,
         "niter": 0,
         "valid": True,
+        # The model renderer reads this to draw the harmonics in the basis they were fitted in.
+        "use_eccentric_anomaly": use_eccentric_anomaly,
     }
 
     # Higher-order harmonics. The geometry is fixed here, but the harmonic
@@ -1146,7 +1148,7 @@ def compute_aperture_photometry(image, mask, x0, y0, sma, eps, pa):
     data = image[y_min:y_max, x_min:x_max]
     if mask is not None:
         mdata = mask[y_min:y_max, x_min:x_max]
-        valid = ~mdata
+        valid = ~np.asarray(mdata, dtype=bool)  # `~` on an integer mask is bitwise, not logical
     else:
         valid = np.ones_like(data, dtype=bool)
 
@@ -1186,11 +1188,12 @@ def _attach_full_photometry(isophote_result, image, mask):
 def _zero_harmonics(geometry, harmonic_orders):
     """Store zero a_n, b_n and errors: the value of a ring with no measured harmonics.
 
-    Every path reports harmonics only for stop codes 0 and 2 with a relative
+    The free fit reports harmonics only for stop codes 0 and 2 with a relative
     gradient error within ``maxgerr``; otherwise they were normalized by a
     gradient the fit could not measure, and the renderer would draw them.
     In-loop ISOFIT writes them on each improving iteration, so they are cleared
-    at the end of ``fit_isophote``.
+    at the end of ``fit_isophote``. Forced photometry does not use this: it reports
+    the measured value, or NaN where the gradient or the solve failed.
     """
     for n in harmonic_orders:
         for key in (f"a{n}", f"b{n}", f"a{n}_err", f"b{n}_err"):
@@ -1215,8 +1218,10 @@ def _compute_posthoc_harmonics(
     """Compute post-hoc harmonic deviations and store them in best_geometry.
 
     Called after convergence (stop_code=0 via harmonic or geometry criteria)
-    or after max-iteration fallback (stop_code=2). For 'original' ISOFIT mode,
-    uses saved best-iteration data; otherwise uses current-iteration data.
+    or after max-iteration fallback (stop_code=2). The harmonics are measured on
+    the saved samples and gradient of the best iteration, the one whose geometry
+    and intensity the ring reports; the current-iteration arrays are a fallback
+    for a call with no saved data.
 
     Args:
         best_geometry: Dict to update with harmonic coefficients (mutated in place).
@@ -1233,7 +1238,7 @@ def _compute_posthoc_harmonics(
         variances: Current-iteration per-pixel variances (optional, for WLS).
         best_variances: Saved best-iteration variances (optional, for WLS).
     """
-    use_best_data = isofit_mode == "original" and simultaneous_harmonics and best_angles is not None
+    use_best_data = best_angles is not None
     posthoc_angles = best_angles if use_best_data else angles
     posthoc_intens = best_intens if use_best_data else intens
     posthoc_gradient = best_gradient if use_best_data else gradient

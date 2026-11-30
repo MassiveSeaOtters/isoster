@@ -95,14 +95,13 @@ def compute_cog(isophotes, fix_center=False, fix_geometry=False):
 
     Args:
         isophotes (list of dict): Isophote fitting results
-        fix_center (bool): Whether center was fixed during fitting
-        fix_geometry (bool): Whether geometry (eps, pa) was fixed
+        fix_center, fix_geometry (bool): Unused; kept for existing callers.
 
     Returns:
         dict: CoG results
             - cog: cumulative flux array
             - cog_annulus: annular flux array
-            - area_annulus: annular area array (corrected for negatives)
+            - area_annulus: area each ring adds beyond the largest ellipse inside it (never negative)
             - area_annulus_raw: raw annular areas (may be negative)
             - flag_cross: crossing detection flags
             - flag_negative_area: negative area flags
@@ -139,20 +138,23 @@ def compute_cog(isophotes, fix_center=False, fix_geometry=False):
     flag_negative_area = crossing_info["flag_negative_area"]
     flag_cross = crossing_info["flag_cross"]
 
-    # Correct negative areas (set to zero)
-    area_annulus = area_annulus_raw.copy()
-    area_annulus[flag_negative_area] = 0.0
+    # Each ring adds only the area beyond the largest ellipse so far, so a ring smaller
+    # than an inner one adds nothing and the ring after it is not counted twice.
+    area_annulus = np.diff(np.fmax.accumulate(areas), prepend=0)
 
     # Compute annular fluxes using trapezoidal rule
     # For each annulus, use average of inner and outer intensities
     # First annulus: use outer intensity only (no inner)
     intens_inner = np.concatenate([[intens[0]], intens[:-1]])
+    # An unmeasured inner ring (a masked central pixel) leaves the outer intensity alone.
+    intens_inner = np.where(np.isfinite(intens_inner), intens_inner, intens)
     intens_avg = 0.5 * (intens_inner + intens)
 
     # Special case: first isophote has no inner, use its own intensity
     intens_avg[0] = intens[0]
 
-    cog_annulus = intens_avg * area_annulus
+    # A ring with no area (the sma = 0 row) adds no flux even when its intensity is NaN.
+    cog_annulus = np.where(area_annulus > 0, intens_avg * area_annulus, 0.0)
 
     # Compute cumulative flux (CoG)
     cog = np.cumsum(cog_annulus)

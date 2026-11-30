@@ -273,7 +273,7 @@ def extract_isophote_data(
     else:
         valid = np.ones_like(intens, dtype=bool)
 
-    valid &= ~np.isnan(intens)
+    valid &= np.isfinite(intens)
 
     # Sample variance map if provided.
     # A variance that is not finite or not strictly positive carries no usable

@@ -146,8 +146,9 @@ Standard QA figure for a single isoster fit.
 
 **Layout**: left column shows the galaxy image with isophote overlays,
 the reconstructed model with iso-brightness contours, and the residual
-map; right column shows 1D profiles (surface brightness, residual,
-ellipticity, PA, a3/b3, a4/b4) sharing an SMA^0.25 x-axis.
+map; right column shows 1D profiles (surface brightness, center offset,
+axis ratio b/a, PA, one panel with a3, b3, a4, b4 when any is finite, and a
+curve-of-growth panel when the isophotes carry `cog`) sharing an SMA^0.25 x-axis.
 
 ```python
 isoster.plot_qa_summary(
@@ -170,7 +171,8 @@ isoster.plot_qa_summary(
 
 Extended QA figure with dedicated harmonic visualization panels.
 Adds odd-order (3, 5, 7) and even-order (4, 6) harmonic panels below
-the standard profile plots.
+the standard profile plots (surface brightness, center offset, axis
+ratio, PA). Every argument after `isoster_res` is keyword-only.
 
 **Harmonic notation used throughout ISOSTER.** Three quantities, kept
 distinct because conflating them is how coefficients get normalized twice:
@@ -283,8 +285,11 @@ isoster.plot_comparison_qa_figure(
     sb_profile_scale="log10",
     sb_asinh_softening=None,
     dpi=150,
+    return_figure=False,  # True: return the open figure without saving
 )
 ```
+
+Every argument after `output_path` is keyword-only.
 
 **Automatic layout modes** (selected by number of methods in `profiles`):
 
@@ -381,7 +386,7 @@ in comparison figures:
 |--------|-------|--------|---------------|
 | isoster | `#1f77b4` (blue) | `o` filled | white |
 | photutils | `#d62728` (red) | `s` open | orangered |
-| autoprof | `#2ca02c` (green) | `^` open | limegreen |
+| autoprof | `#2ca02c` (green) | `^` filled | lime |
 
 Override per-call via the `method_styles` parameter.
 
@@ -450,8 +455,12 @@ stats = run_single_case(
 
 ## Stop Code Colors
 
-Isophote overlays and profile scatter plots are colored by stop code
-when no explicit `edge_color` is given:
+Isophote overlays are colored by stop code when no explicit `edge_color`
+is given, and so are `plot_profile_by_stop_code` points by default. The
+profile panels of `plot_qa_summary` and `plot_qa_summary_extended` use the
+monochrome palette instead (dark markers, hollow for non-zero stop codes),
+and `plot_comparison_qa_figure` uses each method's color with stop-code
+marker shapes.
 
 | Code | Meaning | Color |
 |------|---------|-------|

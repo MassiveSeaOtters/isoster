@@ -3,6 +3,7 @@
 > Rescored on 2026-10-22 under isoster 1.2.1, with the log-linear harmonics-on renderer added:
 > [Round-2 rescore](2026-10-22-round2-rescore-log-on.md). The numbers below are the original
 > scoring; where they differ, the rescore holds.
+> Rescored again on 2026-11-29 under isoster 1.2.2 (model pixel radii solved to 1e-4 px): [Round-2 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md), which holds the current numbers.
 
 This is the main publication record of the round-2 benchmark. It puts the two full
 campaigns side by side and covers every metric the campaign produces, so the paper's

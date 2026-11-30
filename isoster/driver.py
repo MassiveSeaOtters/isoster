@@ -273,6 +273,14 @@ def _build_fit_result(isophotes, config):
     return {"isophotes": isophotes, "config": config}
 
 
+def _load_template_file(path):
+    """Read a saved results file (``.asdf``, otherwise FITS) into a results dict."""
+    from .utils import isophote_results_from_asdf, isophote_results_from_fits
+
+    path_str = str(path)
+    return isophote_results_from_asdf(path_str) if path_str.endswith(".asdf") else isophote_results_from_fits(path_str)
+
+
 def _resolve_template(template):
     """
     Normalize template input into a validated, SMA-sorted list of isophote dicts.
@@ -292,16 +300,9 @@ def _resolve_template(template):
         TypeError: If template is not a recognized type.
         ValueError: If template is empty or any dict is missing required keys.
     """
-    from .utils import isophote_results_from_asdf, isophote_results_from_fits
-
     # str/Path → load from file (dispatch on extension)
     if isinstance(template, (str, Path)):
-        path_str = str(template)
-        if path_str.endswith(".asdf"):
-            loaded = isophote_results_from_asdf(path_str)
-        else:
-            loaded = isophote_results_from_fits(path_str)
-        iso_list = loaded["isophotes"]
+        iso_list = _load_template_file(template)["isophotes"]
     # dict with 'isophotes' key → extract the list
     elif isinstance(template, dict):
         if "isophotes" not in template:
@@ -363,7 +364,7 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
         val = np.nan
     else:
         val = image[iy, ix]
-        valid = True
+        valid = bool(np.isfinite(val))
         if mask is not None and mask[iy, ix]:
             valid = False
 
@@ -571,6 +572,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
         resolved = _resolve_template(template)
         # A results dict from a free fit carries the radius where its noise-driven kernel
         # switch fired; honouring it lets forced mode reproduce that fit ring for ring.
+        if isinstance(template, (str, Path)):
+            template = _load_template_file(template)
         switch_sma = template.get("sampling_switch_sma") if isinstance(template, dict) else None
         return _fit_image_template_forced(
             image, mask, cfg, resolved, variance_map=variance_map, sampling_switch_sma=switch_sma

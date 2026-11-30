@@ -104,7 +104,7 @@ The campaign YAML is validated at load time by
 | `datasets` | map | One entry per dataset. `adapter` is the module name under `adapters/`. |
 | `qa` | map | Per-figure toggles (see below). |
 | `execution` | map | `max_parallel_galaxies`, `skip_existing`, `fail_fast`, `dry_run`. |
-| `summary` | map | Includes the composite-score weights. |
+| `summary` | map | Includes the composite-score weights, and three table toggles that default to true: `per_galaxy_cross_arm_table`, `per_tool_cross_arm_table`, `cross_tool_table`. |
 
 The canonical example lives at
 `benchmarks/exhausted/configs/campaign.example.yaml`; the smoke
@@ -155,7 +155,7 @@ datasets:
 | `per_galaxy_qa` | true | Writes `arms/<arm>/qa.png`. |
 | `cross_arm_overlay` | true | Writes `<tool>/cross_arm_overlay.png` (6-panel all-arms overlay). |
 | `cross_tool_comparison` | true | Writes `<galaxy>/cross/cross_tool_comparison.png` (effective only when ≥2 tools are enabled and produce rows). |
-| `summary_grids` | false | Per-(tool, arm) multi-galaxy thumbnail grids. Off by default: the format does not scale past ~20 galaxies. |
+| `summary_grids` | true | Per-(tool, arm) multi-galaxy thumbnail grids. On when the key is omitted; set it to `false` for large campaigns, because the format does not scale past ~20 galaxies. |
 | `residual_models` | true | Writes `arms/<arm>/model.fits` with MODEL + RESIDUAL HDUs. |
 | `sb_profile_scale` | `log10` | 1D SB profile scale for QA figures: `log10` or `asinh` / `arcsinh`. |
 | `sb_asinh_softening` | null | Optional positive asinh softening scale; in calibrated QA it is flux per arcsec². |
@@ -177,7 +177,7 @@ invoking the fitter. Arms live in:
 
 - `configs/isoster_arms.yaml`   — 35 declared arms + `harm_higher_orders::*` expansion
 - `configs/photutils_arms.yaml` — 5 arms
-- `configs/autoprof_arms.yaml`  — 4 arms
+- `configs/autoprof_arms.yaml`  — 5 arms
 
 Top-level schema:
 
@@ -260,9 +260,11 @@ in `arms/<arm>/raw/` inside the per-arm directory.
 ### `profile.fits` harmonic columns — schema version 2
 
 **Schema version 2 changes what an existing column means, so files written
-before it and after it are not interchangeable.** Every arm's
-`run_record.json` now carries `profile_schema_version`; a profile without
-that key is version 1 and must not be pooled with version 2 files.
+before it and after it are not interchangeable.** Every AutoProf arm's
+`run_record.json` now carries `profile_schema_version`; an AutoProf
+profile without that key is version 1 and must not be pooled with
+version 2 files. The isoster and photutils fitters do not write the key:
+the meaning of their columns did not change.
 
 **What was wrong in version 1.** The AutoProf fitter wrote AutoProf's
 *native* coefficients straight into `a3`, `b3`, `a4`, `b4` — the same column
@@ -620,7 +622,7 @@ Reference implementations:
 - `adapters/huang2013.py` — multi-Sersic mock directory layout
   (`<galaxy>_mockNNN.fits` per directory).
 - `adapters/huang2013_scenarios.py` — scenario grid layout
-  (`<galaxy>_{clean|wide|deep}_z{005|020|035|050}.fits`). Accepts
+  (`<galaxy>_{clean|noiseless|wide|deep}_z{005|010|020|035|050}.fits`). Accepts
   optional `depths` and `redshift_tags` constructor kwargs to narrow
   the enumeration at the YAML level. Emits `galaxy_id` as
   `<galaxy>/<depth>_z<zzz>` so `safe_galaxy_id` produces one flat
@@ -706,6 +708,7 @@ Caveats:
 
 ```bash
 # Dry-run the fit matrix (adapters loaded, no fits performed).
+# Optional: --max-galaxies N caps the galaxies printed per dataset.
 uv run python -m benchmarks.exhausted.orchestrator.cli dry-run <campaign.yaml>
 
 # Run the campaign. Exit code 0 on zero failed arms, 1 otherwise.

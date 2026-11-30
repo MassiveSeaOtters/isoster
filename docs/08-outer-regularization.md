@@ -47,7 +47,9 @@ and the `n = 1, 2` harmonic amplitudes drive updates to `(x₀, y₀)`,
 | ε step | `clip_max_eps` | 0.1 |
 
 Clipping is a safety bound preventing catastrophic single-iteration
-excursions, inherited from photutils.
+excursions, inherited from photutils. In
+`geometry_update_mode="simultaneous"` the center clip acts on the length
+of the two-axis shift vector, with limit `max(clip_max_shift, 0.05·sma)`.
 
 ### 1.2 Failure mode in the LSB regime
 
@@ -61,14 +63,17 @@ the background noise floor:
    quantized output: either no update (`Δp = 0`) or a saturated step
    (`|Δp| ≈ clip_max_p`).
 
-On the HSC BCG `37498869835124888`, an uncorrected fit shows:
+On the HSC BCGs, an uncorrected fit shows (archived `baseline` arm of
+`outputs/cross_galaxy_outer_reg_sweep/_summary.md`, rings at
+sma ≥ 10 px):
 
-- Maximum combined center drift `|Δ(x, y)|_max = 91 px` over the
-  outward sequence (sma 30-550 px).
-- Saturated PA jumps `|ΔPA| ≈ 27°` (0.94 × clip_max_pa).
-- Saturated ε jumps `|Δε| = 0.1`.
+- `37498869835124888`: maximum combined center drift
+  `|Δ(x, y)|_max = 91 px`. Its largest single steps stay below the clip
+  limits (`|ΔPA| = 6.29°`, `|Δε| = 0.048`).
+- `42310032070569600`: a saturated PA jump `|ΔPA| = 28.65°`
+  (= clip_max_pa) and two saturated ε steps (largest `|Δε| = 0.200`).
 
-These produce discontinuities in the 1-D `b/a(s)` and `PA(s)` profiles
+Saturated jumps produce discontinuities in the 1-D `b/a(s)` and `PA(s)` profiles
 that no smoothing of the fit output can recover.
 
 ### 1.3 Prior approach and its limitation
@@ -123,7 +128,9 @@ amplitude to unregularized step:
 Δp_harmonic = c_p · amp_p
 ```
 
-The explicit forms (see `isoster/fitting.py`:1630-1800) are
+up to a sign that the code fixes per parameter (the "mapping" column
+below). The explicit forms (see the geometry-update block of
+`fit_isophote` in `isoster/fitting.py`) are
 
 | p | mapping | c_p |
 |---|---|---|
@@ -133,7 +140,17 @@ The explicit forms (see `isoster/fitting.py`:1630-1800) are
 | ε (from `B₂`) | `Δeps = amp · 2(1 − ε) / (s · g)` | `2(1 − ε) / (s · g)` |
 
 where `s` is the SMA and `g = dI/dr` is the radial intensity gradient.
-A damping factor is applied to all four.
+Two damping factors are applied to all four: the fixed
+`geometry_damping`, and a gradient signal-to-noise factor
+`clip(|g/σ_g|/3, 0.1, 1)` that shortens the step when the gradient is
+poorly measured.
+
+The gradient is a one-sided (outward) difference between `s` and the next
+radius step, as in photutils. On a convex profile it underestimates
+`|dI/dr|`; for an exponential of scale length `h` the normalized harmonic
+amplitudes are biased high by `x/(1 − exp(−x))` with `x = astep·s/h`
+(measured: 5 % at one scale length and 22 % at four for the default
+`astep=0.1`).
 
 ### 2.2 Tikhonov objective and closed-form step
 
@@ -161,15 +178,20 @@ Introducing the blend fraction
 the closed-form update is
 
 ```
-Δp = (1 − α) · (c_p · amp)  −  α · (p − p_ref)
+Δp = (1 − α) · (−c_p · amp)  −  α · (p − p_ref)
    = (1 − α) · Δp_harmonic  −  α · (p − p_ref)                (2.3)
 ```
+
+Here `Δp_harmonic = −c_p · amp` is the step that minimizes the first term
+of (2.1) alone. The sign in front of `amp` follows from how (2.1) is
+written; the code uses the per-parameter signs of the §2.1 table.
 
 Equation (2.3) is the **Tikhonov blend**. Two limits:
 
 - `α = 0`: recovers `Δp = Δp_harmonic`. This is byte-identical to the
-  unregularized fit. Achieved when `λ = 0`, `w = 0`, or the fit is at
-  the harmonic minimum.
+  unregularized fit. Achieved when `λ = 0` or `w = 0`. (`α` does not
+  depend on `amp`; at the harmonic minimum the harmonic part of the step
+  vanishes because `amp = 0`, not because `α = 0`.)
 - `α → 1`: recovers `Δp = −(p − p_ref)`. Full pull to reference. Reached
   in the limit `λ w c_p² → ∞`, e.g. as `c_p → ∞` (vanishing gradient
   `g → 0`, noise-dominated regime).
@@ -319,8 +341,10 @@ The remedy is the geometry-stability criterion
 (`geometry_convergence=True`): stop when geometry changes fall below
 `geometry_tolerance` for `geometry_stable_iters` consecutive iterations.
 This is auto-enabled by the config validator whenever
-`use_outer_center_regularization=True`, with a `UserWarning` emitted if
-the caller had explicitly disabled it.
+`use_outer_center_regularization=True`, with a `UserWarning` emitted
+whenever it was `False` — including the default, which the validator
+cannot tell apart from an explicit `False`. Pass
+`geometry_convergence=True` to silence the warning.
 
 ## 3. Algorithm
 
@@ -356,13 +380,25 @@ else:
 
 for iteration i = 1..maxit:
     sample ellipse, compute harmonic amps A1, B1, A2, B2
+
+    # Record best iteration via selector penalty (2.9). The recorded
+    # geometry is the one just sampled, before this iteration's update.
+    penalty = compute_outer_center_regularization_penalty(...)
+    eff_amp = |max_amp| + central_reg_penalty + penalty
+    if eff_amp < best_eff_amp:
+        record current geometry as best
+
+    # Harmonic convergence
+    if |max_amp| < conver · convergence_scale · rms:  break   # (2.10)
+
     if mode == "largest":
         pick parameter p with max |amp_p|
     else:  # simultaneous
         update all four
 
     for each parameter p to be updated:
-        # unregularized step
+        # unregularized step (sign per parameter as in §2.1;
+        # damping = geometry_damping · gradient S/N factor)
         Δp_harmonic = c_p(ε, s, g) · amp_p · damping
 
         if solver_on and w_p > 0:
@@ -375,14 +411,7 @@ for iteration i = 1..maxit:
         clip Δp to ±clip_max_p
         apply Δp to p
 
-    # Record best iteration via selector penalty (2.9)
-    penalty = compute_outer_center_regularization_penalty(...)
-    eff_amp = |max_amp| + central_reg_penalty + penalty
-    if eff_amp < best_eff_amp:
-        record current geometry as best
-
-    # Convergence
-    if |max_amp| < conver · rms:  break         # (2.10)
+    # Geometry-stability convergence
     if geometry_convergence:
         if geometry has been stable for geometry_stable_iters iterations:
             break
@@ -425,8 +454,8 @@ inward sequence regardless of the lock state.
 
 ### 4.2 Central regularization (`use_central_regularization`)
 
-Parallel mechanism ramping **inward** from the center (exponential
-decay in SMA, `central_reg_sma_threshold` sets the scale). Addresses
+Parallel mechanism ramping **inward** from the center (Gaussian
+decay in SMA, `exp(−(sma/central_reg_sma_threshold)²)`). Addresses
 the dual failure mode: noisy inner isophotes at sub-pixel SMA. The two
 features decay in opposite directions and do not overlap in SMA.
 
@@ -472,7 +501,7 @@ no-op. A `UserWarning` at runtime flags the useless flag.
 
 | field | coupling |
 |---|---|
-| `geometry_convergence` | forced to `True` when outer-reg is active; warn if user explicitly set `False` |
+| `geometry_convergence` | forced to `True` when outer-reg is active; warns whenever it was `False`, which is also the default |
 
 ### 5.4 Result-dict additions
 
@@ -503,9 +532,12 @@ nominally 1200×1200 px with anchor from `X_OBJ/Y_OBJ` mask-header keys
 Six arms tested:
 
 1. `baseline`: no outer-reg
-2. `damping_default`: mode=damping, defaults (`strength=2, onset=50,
-   width=None→20, weights={1,1,1}`)
-3. `damping_full`: same but onset=50, width=20, strength=2
+2. `damping_default`: mode=damping, `strength=2, onset=50, width=20`,
+   and the weights that were the default when the sweep was run,
+   `{center: 1, eps: 0, pa: 0}` (center-only; the default is now
+   `{1,1,1}`)
+3. `damping_full`: same onset=50, width=20, strength=2, with
+   weights=`{1,1,1}`
 4. `damping_recommended`: onset=100, width=20, strength=4
 5. `solver_standard`: mode=solver, onset=50, width=20, strength=2
 6. `solver_strong`: mode=solver, onset=50, width=20, strength=8
@@ -518,9 +550,22 @@ Metrics in outer region (`sma ≥ sma₀ = 10 px`):
 - `n_sat_{pa,eps}`: count of transitions ≥ 90% of respective clip limit
 - `T(s)`: median of 3-run `fit_image` wall-clock
 
+Archive status. The summary now on disk,
+`outputs/cross_galaxy_outer_reg_sweep/_summary.md`, comes from a later
+three-arm run (`baseline`, `damping_default`, `damping_recommended`)
+made after the default weights became `{1,1,1}`; its `damping_default`
+arm is therefore this document's `damping_full`. The `baseline`,
+`damping_full` and `damping_recommended` columns of §6.3-§6.5 are
+checked against it. The historical center-only `damping_default` arm
+and the two `solver_*` arms are no longer on disk, so their columns are
+kept as recorded and cannot be re-checked.
+
 ### 6.2 Runtime
 
-Median runtime per galaxy × arm (s), warm cache:
+Median runtime per galaxy × arm (s), warm cache. The six-arm timing run
+behind this table is no longer on disk (the archived three-arm run has
+its own, different timings: totals 1.88, 1.75 and 1.71 s for `baseline`,
+`damping_default` and `damping_recommended`):
 
 | ID (kind)                                     | baseline | damp_default | damp_full | damp_recom | solver_std | solver_strong |
 |----------------------------------------------|---------:|-------------:|----------:|-----------:|-----------:|--------------:|
@@ -586,14 +631,14 @@ Bold: > 10° (large transitions or frozen-to-zero artefacts).
 Observations:
 
 - `damping_full` and `damping_recommended` are the most consistent
-  performers: ≤ 8° on every galaxy, ≤ 3° on 7 of 9.
+  performers: ≤ 8° on every galaxy, ≤ 3° on 6 of 9.
 - `solver_standard`/`solver_strong` produce large single transitions to
   the Tikhonov balance point (11-43°) on most mock galaxies and freeze
   to zero variation on two real galaxies where the reference happens to
   match the solver's equilibrium.
-- `damping_default` (historical center-only weights) is inferior to
-  full weights on 3/9 galaxies — this confirms that the interface
-  default must be full weights.
+- `damping_default` (historical center-only weights) exceeds 10° on
+  3/9 galaxies where full weights stay below 3° — this confirms that
+  the interface default must be full weights.
 
 ### 6.5 Center stability
 
@@ -601,15 +646,21 @@ Max combined center drift `pl_comb` (px) in the outer region:
 
 | arm | min | median | max | # galaxies with pl_comb > 10 px |
 |---|---:|---:|---:|---:|
-| baseline | 0.05 | 10.4 | 91.4 | 6 |
+| baseline | 4.76 | 30.7 | 91.4 | 8 |
 | damping_default | 0.07 | 0.17 | 0.69 | 0 |
-| damping_full | 0.07 | 0.17 | 0.76 | 0 |
-| damping_recommended | 0.09 | 0.28 | 1.11 | 0 |
+| damping_full | 0.07 | 0.12 | 0.76 | 0 |
+| damping_recommended | 0.09 | 0.18 | 1.11 | 0 |
 | solver_standard | 0.00 | 0.05 | 0.28 | 0 |
 | solver_strong | 0.00 | 0.05 | 0.24 | 0 |
 
+The `baseline`, `damping_full` and `damping_recommended` rows are the
+per-galaxy values of the archived `baseline`, `damping_default` and
+`damping_recommended` arms of
+`outputs/cross_galaxy_outer_reg_sweep/_summary.md` (see §6.1); the other
+three rows have no archive on disk.
+
 All regularized arms eliminate the baseline's runaway center drift
-(6 of 9 galaxies show baseline `pl_comb > 10 px`, including 91 px on
+(8 of 9 galaxies show baseline `pl_comb > 10 px`, including 91 px on
 `37498869835124888`).
 
 ## 7. Limitations
@@ -618,7 +669,7 @@ All regularized arms eliminate the baseline's runaway center drift
 
 Solver mode pulls outer geometry toward the inner reference. On
 galaxies with real astrophysical structure (PA twists, outward
-flattening) this suppresses physically meaningful variation. On 5 of 6
+flattening) this suppresses physically meaningful variation. On all 6
 mock galaxies, the solver mode's `max_|Δpa|` exceeds the baseline's
 — the single large transition to the solver-balance-point is more
 visible than the baseline's noise.
@@ -719,7 +770,8 @@ config = IsosterConfig(
 
 Damping handles the transition region; auto-lock takes over once the
 gradient quality has unambiguously collapsed. `geometry_convergence` is
-auto-enabled by either feature.
+auto-enabled by the outer regularization only; `lsb_auto_lock` on its
+own leaves it as set.
 
 ## 9. Implementation references
 

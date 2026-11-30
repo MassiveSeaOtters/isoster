@@ -102,8 +102,8 @@ def compute_cog_mb(
     flag_cross = crossing_info["flag_cross"]
     flag_negative_area = crossing_info["flag_negative_area"]
 
-    area_annulus = area_annulus_raw.copy()
-    area_annulus[flag_negative_area] = 0.0
+    # Same rule as single band: only the area beyond the largest ellipse so far.
+    area_annulus = np.diff(np.fmax.accumulate(areas), prepend=0.0)
 
     out_dict: Dict[str, object] = {
         "sma": sma,
@@ -141,10 +141,13 @@ def compute_cog_mb(
         # under loose validity intentionally yields NaN cog at that
         # isophote.
         intens_inner = np.concatenate([[intens_col[0]], intens_col[:-1]])
+        # An unmeasured central pixel (sma = 0, no area) must not turn the whole curve NaN.
+        after_centre = np.concatenate([[False], sma[:-1] == 0])
+        intens_inner = np.where(after_centre & ~np.isfinite(intens_inner), intens_col, intens_inner)
         intens_avg = 0.5 * (intens_inner + intens_col)
         intens_avg[0] = intens_col[0]
 
-        cog_annulus_b = intens_avg * area_annulus
+        cog_annulus_b = np.where(area_annulus > 0, intens_avg * area_annulus, 0.0)
         cog_b = np.cumsum(cog_annulus_b)
 
         out_dict[f"cog_{b}"] = cog_b

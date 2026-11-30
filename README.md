@@ -103,6 +103,7 @@ results_i = isoster.fit_image(image_i, None, config, template='galaxy_g.fits')
 - **Photometry metrics**: Integrated flux, curve-of-growth, and adaptive integration modes.
 - **Shared algorithmic ancestry with photutils**: the same Jedrzejewski (1987) formulation, with geometry and intensity profiles validated against `photutils.isophote`. The output schema, defaults, sampling and serialization differ deliberately — see the note above.
 - **Function-based API**: Simple, stateless interface for easy integration and testing.
+- **Command line**: `isoster image.fits --config config.yaml --output isophotes.fits` for single-band fits and `isoster-mb` for multi-band fits; the flags are listed in the [User Guide](docs/01-user-guide.md).
 
 ## Documentation
 

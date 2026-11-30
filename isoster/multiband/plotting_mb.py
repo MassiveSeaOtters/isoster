@@ -229,8 +229,10 @@ def _isophotes_to_per_band_singleband_lists(
                 "intens": float(iso.get(f"intens_{b}", float("nan"))),
             }
             for n in harmonic_orders:
-                row[f"a{n}"] = float(iso.get(f"a{n}_{b}", 0.0))
-                row[f"b{n}"] = float(iso.get(f"b{n}_{b}", 0.0))
+                for key in (f"a{n}", f"b{n}"):
+                    row[key] = float(iso.get(f"{key}_{b}", 0.0))
+                    if f"{key}_err_{b}" in iso:  # lets the renderer apply its S/N cut
+                        row[f"{key}_err"] = float(iso[f"{key}_err_{b}"])
             if "use_eccentric_anomaly" in iso:
                 row["use_eccentric_anomaly"] = bool(iso["use_eccentric_anomaly"])
             out[b].append(row)
@@ -795,7 +797,10 @@ def plot_qa_summary_mb(
                 model = build_isoster_model(
                     (h, w),
                     per_band_lists[b],
-                    use_harmonics=True,
+                    # Shared and simultaneous modes store raw (intensity-unit) harmonics,
+                    # which the renderer cannot draw.
+                    # ponytail: ellipse-only residual there; normalize per band if that panel matters.
+                    use_harmonics=not bool(result.get("harmonics_shared", False)),
                 )
         except Exception as e:  # noqa: BLE001
             logger.warning("model build failed for band %s: %s", b, e)

@@ -100,8 +100,10 @@ that are in fact one.
 
 **Debounce.** A single isophote crossing the threshold is not enough: the
 detector counts consecutive trips (`lsb_auto_lock_debounce`, default 2).
-Transient numerical glitches (non-finite gradients, single noisy samples)
-therefore cannot commit the lock.
+A single noisy isophote therefore cannot commit the lock. A gradient or
+gradient error that is missing or non-finite, or a gradient error of
+exactly zero, is treated by the detector itself as "cannot assess": that
+isophote does not count as a trip and resets the streak.
 
 **Lock commit.** When the debounce counter reaches its threshold, the
 driver:
@@ -115,12 +117,14 @@ driver:
 3. Re-runs the remaining outward schedule under the locked clone.
 4. Marks each locked isophote with `lsb_locked=True`, and the
    *committing trigger* isophote — the last of the debounce streak,
-   which was itself fit free — with `lsb_auto_lock_anchor=True`. The
-   geometry anchor selected in step 1 is not marked.
+   which was itself fit free — with both `lsb_locked=True` and
+   `lsb_auto_lock_anchor=True`. The geometry anchor selected in step 1
+   is not marked.
 
-All four clone flags collectively disable geometry solvers for the locked
-tail, so the remaining isophotes are effectively forced-photometry slices
-on a single frozen ellipse. The median integrator avoids one additional
+The three fix flags on the clone disable the geometry updates for the
+locked tail, so the remaining isophotes are measured on a single frozen
+ellipse. They still pass through the normal per-isophote loop, with the
+usual gradient check, not through the forced-photometry routine. The median integrator avoids one additional
 failure mode: a bright pixel inside the locked ellipse dragging the mean
 intensity upward.
 
@@ -148,8 +152,9 @@ gets recorded as "best" changes. In the clean case, where the free fit's
 own best iteration already sits near the reference, the penalty adds
 ~0 and is a no-op. In the drifting case, it prefers iterations that
 return toward the reference rather than the one with the nominally
-smallest harmonic. The experimentally observed 30-50× drift reduction on
-the HSC edge cases (§5) comes from this selector bias alone.
+smallest harmonic. The drift reduction on the HSC edge cases (§5; 9× to
+79× against the baseline in that table) was first observed with this
+selector bias alone, before the solver-level modes of §2.4 existed.
 
 Implementing the penalty inside the geometry update equations — as a
 Tikhonov-style term on `(Δx, Δy)` — was considered and rejected. It would
@@ -316,8 +321,10 @@ away from the harmonic minimum. Without a geometry-stability
 convergence check, many outer isophotes run to `maxit` with zero
 change to the recorded geometry (wasted cost). The config validator
 therefore auto-enables `geometry_convergence=True` whenever
-`use_outer_center_regularization=True`, with a `UserWarning` if the
-user had explicitly set it `False`. With auto-enable on, runtime is
+`use_outer_center_regularization=True`, with a `UserWarning` whenever
+it was `False`. Because `False` is the default, the warning also
+appears when the user did not set the field at all; pass
+`geometry_convergence=True` explicitly to silence it. With auto-enable on, runtime is
 within a few percent of the no-regularization baseline.
 
 **Removed: `outer_reg_mode='selector'`.** The original selector-only
@@ -359,36 +366,39 @@ Both features are wired into the regular-mode driver only. In template
 forced-photometry mode (`_fit_image_template_forced`), geometry is
 prescribed by the template and the features are no-ops.
 
-To avoid silent no-ops, the forced-photo driver emits a `UserWarning` at
-runtime if either `lsb_auto_lock=True` or
+To avoid silent no-ops, `fit_image` emits a `UserWarning` at
+runtime, before it hands over to the forced-photo driver, if either `lsb_auto_lock=True` or
 `use_outer_center_regularization=True` is set together with a template.
 This is intentional: a user who flips the flag in a config and later
 reuses that config in forced-photo mode should see a clear message.
 
 ### `fix_center=True`
 
-The outer-reg penalty operates on `(x0, y0)`; if those are already fixed,
-it has nothing to do. The config validator emits a `UserWarning` when
-`use_outer_center_regularization=True` is combined with `fix_center=True`
-so the user knows the feature is inert.
+The center part of the outer-reg penalty operates on `(x0, y0)`; if those
+are already fixed, it has nothing to do. The config validator emits a
+`UserWarning` when `use_outer_center_regularization=True` is combined with
+`fix_center=True` and a positive center weight, so the user knows that
+part is inert.
 
-The auto-lock is also inert under `fix_center=True` in the sense that
-there is no drift to lock away — but the detector still fires and commits
-a "lock" that simply re-freezes what was already frozen. No warning is
-needed there.
+The auto-lock cannot be combined with `fix_center=True` (or `fix_eps`,
+`fix_pa`): the config validator raises a `ValueError`, because the lock
+needs free geometry at the start of the outward growth.
 
 ### Sampling and harmonic modes
 
 Neither feature touches the sampling path (`sampling.py`) or the harmonic
-solvers (`fitting.py`'s coefficient math). Both are mode-agnostic by
-construction:
+fits themselves (the coefficients `fitting.py` measures on each ring). The
+outer regularization does rescale the geometry step computed from those
+coefficients (§2.4). Both work in either sampling mode:
 
 - `use_eccentric_anomaly=True` (more even sampling around elongated isophotes, recommended
   for high ε) — the gradient diagnostics that drive the detector are
   computed the same way; the selector penalty is unchanged.
 - `simultaneous_harmonics=True` (ISOFIT mode, Ciambur 2015 joint fit) —
   the harmonic amplitudes come out of a larger solver but the "largest
-  amplitude" selector is the same, so the penalty slot is unchanged.
+  amplitude" selector is the same, so the selector penalty is unchanged.
+  The solver-level step shrink of §2.4 is skipped in this mode (a
+  `UserWarning` says so at config time).
 
 This is validated empirically in §5.
 
@@ -398,19 +408,25 @@ Both features only *add* new result-dict keys. They never modify the
 per-isophote schema shape, so downstream consumers that don't know about
 them keep working. New keys:
 
-- `results["lsb_auto_lock"]` — bool, whether the detector fired.
-- `results["lsb_auto_lock_sma"]` — commit sma, or None.
+- `results["lsb_auto_lock"]` — `True` whenever the option was on. It does
+  not say whether the lock fired; `lsb_auto_lock_sma` does.
+- `results["lsb_auto_lock_sma"]` — commit sma, or None when the lock
+  never fired.
 - `results["lsb_auto_lock_anchor_sma"]` — sma of the true geometry
   anchor (the last clean isophote before the debounce streak, whose
   geometry the lock froze to), or None. The per-row
   `lsb_auto_lock_anchor` marker goes on the committing trigger instead.
-- `results["lsb_auto_lock_count"]` — locked tail length.
+- `results["lsb_auto_lock_count"]` — number of isophotes carrying
+  `lsb_locked=True`: the locked tail plus the committing trigger, which
+  was itself fit free.
 - `results["outer_reg_x0_ref"], ["outer_reg_y0_ref"],
   ["outer_reg_eps_ref"], ["outer_reg_pa_ref"]` — frozen reference
   geometry (only when `use_outer_center_regularization=True`).
   eps/pa keys were added alongside the `outer_reg_weights` extension;
   they are always populated for downstream QA even when the user
-  leaves `weights["eps"] = weights["pa"] = 0`.
+  leaves `weights["eps"] = weights["pa"] = 0`. The flag
+  `results["use_outer_center_regularization"] = True` is written with
+  them.
 - Per-isophote: `iso["lsb_locked"]` and `iso["lsb_auto_lock_anchor"]`.
 
 ## 5. Empirical validation (HSC edge cases)
@@ -439,8 +455,9 @@ Observations:
 - **A alone does not meaningfully reduce pre-lock drift** — that's expected,
   because A is a hard post-lock and the pre-lock region is still free.
 - **B reduces pre-lock drift to 0.07-0.20 px on every galaxy and every
-  mode** — a 30-50× reduction. The reduction ratio is consistent across
-  std/EA/ISOFIT, confirming the feature is mode-agnostic.
+  mode** — a 9× to 79× reduction against the baseline column. The drift
+  left by B is the same within 0.07 px across std/EA/ISOFIT, confirming
+  the feature is mode-agnostic.
 - `A_isofit` on `10140002` is the dramatic regression case: pre-lock drift
   *triples* (5.52 → 15.23 px) when ISOFIT's higher-order solvers amplify
   noisy geometry updates in the LSB regime. `B_isofit` on the same galaxy
@@ -521,16 +538,21 @@ Benchmark script:
 `examples/example_hsc_edge_real/run_outer_reg_param_sweep.py` (arms
 include `damping_recommended`, `solver_center`, `solver_full`,
 `solver_strong`, `solver_full_noselector` among others). Summary
-CSV/MD at `outputs/example_hsc_edge_real/outer_reg_param_sweep/`.
+CSV/MD at `outputs/example_hsc_edge_real/outer_reg_param_sweep/`. The
+summary now on disk there was overwritten by a later run of the single
+`damping_recommended` arm, so the table and the runtime and `maxit`
+figures of this subsection are no longer backed by an archive on disk.
 
 ## 6. Implementation, file by file
 
 ### `isoster/config.py`
 
-Section 12 (outer center regularization) and section 13 (LSB auto-lock)
-define the config fields. Key pieces:
+The "Outer Region Center Regularization" and "Automatic LSB Geometry
+Lock" blocks define the config fields (sections 13 and 12 of
+`docs/02-configuration-reference.md`, respectively; `config.py` itself
+has no section numbers). Key pieces:
 
-- Section 12 fields:
+- Outer-regularization fields:
   - `use_outer_center_regularization: bool = False`
   - `outer_reg_sma_onset: float`
   - `outer_reg_sma_width: float`
@@ -548,13 +570,13 @@ define the config fields. Key pieces:
     removed; see §2.4. The selector-level penalty has no config field
     of its own; it is always active when the feature is enabled.
 
-- Section 13 fields:
+- LSB auto-lock fields:
   - `lsb_auto_lock: bool = False`
   - `lsb_auto_lock_maxgerr: float = 0.3`
   - `lsb_auto_lock_debounce: int = 2`
   - `lsb_auto_lock_integrator: str = "median"`
 
-- Validators in the section 12/13 block:
+- Validators for the two blocks:
   - `outer_reg_sma_onset < sma0` → warn.
   - `use_outer_center_regularization=True` with `minsma >= sma0` → warn
     (inner reference will fall back to the anchor).
@@ -567,15 +589,18 @@ define the config fields. Key pieces:
     (feature is a no-op).
   - `use_outer_center_regularization=True` with `simultaneous_harmonics=True`
     → warn (Tikhonov term is not wired into the ISOFIT 7-parameter
-    joint solver; selector layer still applies if enabled).
+    joint solver; the selector layer still applies).
   - `use_outer_center_regularization=True` with `geometry_convergence=False`
-    → silently flips `geometry_convergence=True` and warns (required
+    → flips `geometry_convergence=True` and warns (required
     for either solver-level mode to finish cleanly; otherwise outer
-    isophotes hit maxit with zero geometry change).
+    isophotes hit maxit with zero geometry change). `False` is the
+    default, so this fires unless the user sets `True` explicitly.
   - `lsb_auto_lock=True` with any of `fix_center/fix_pa/fix_eps=True` →
     raises, since the lock would conflict with prescribed geometry.
-  - `lsb_auto_lock=True` with `debug=False` → silently flips `debug=True`
-    (gradient diagnostics are required for the detector) and warns.
+  - `lsb_auto_lock=True` with `debug=False` → warns only. The config
+    object keeps `debug=False`; `fit_image` then runs on a working copy
+    with `debug=True`, because the detector needs the gradient
+    diagnostics.
 
 ### `isoster/driver.py`
 
@@ -599,7 +624,8 @@ In `fit_image` (the regular-mode path is inline in the driver):
    `_build_outer_reference`. Pass it into the outward fit as
    `outer_reference_geom=outer_ref_geom`; which fields feed the penalty
    is controlled by `cfg.outer_reg_weights`.
-2. Initialize `lsb_state = {"locked": False, "consec": 0, "transition_sma": None}`.
+2. Initialize `lsb_state = {"locked": False, "consec": 0, "transition_sma": None,
+   "anchor_index": None, "anchor_sma": None}`.
 3. Mark the anchor with `_mark_lsb_lock_state(anchor_iso, locked=False)`.
 4. In the outward loop, after each successful isophote:
    - `_mark_lsb_lock_state(next_iso, locked=lsb_state["locked"])`.
@@ -607,18 +633,20 @@ In `fit_image` (the regular-mode path is inline in the driver):
      debounce counter.
    - When the counter hits `lsb_auto_lock_debounce`, pick the anchor
      `debounce` isophotes back, build the locked clone, re-mark the trigger
-     isophote with `is_anchor=True`, and switch the loop to the locked
-     clone.
+     isophote with `locked=True, is_anchor=True`, switch the loop to the
+     locked clone, and seed the next isophote from the anchor's geometry.
 5. After the outward loop finishes, write result-dict keys:
    - `result["lsb_auto_lock"] = True`
    - `result["lsb_auto_lock_sma"] = lsb_state["transition_sma"]`
+   - `result["lsb_auto_lock_anchor_sma"] = lsb_state["anchor_sma"]`
    - `result["lsb_auto_lock_count"] = sum(1 for iso in ... if iso.get("lsb_locked"))`
-   - `result["outer_reg_x0_ref"] = outer_ref_x0` (when enabled)
-   - `result["outer_reg_y0_ref"] = outer_ref_y0` (when enabled)
+   - `result["outer_reg_x0_ref"]`, `["outer_reg_y0_ref"]`,
+     `["outer_reg_eps_ref"]`, `["outer_reg_pa_ref"]` from `outer_ref_geom`
+     (when enabled)
 
-The forced-photo driver (`_fit_image_template_forced`) early-returns
-before any of the above, and emits a `UserWarning` when either feature
-flag is set together with a template.
+With a template, `fit_image` emits a `UserWarning` when either feature
+flag is set and then returns through the forced-photo driver
+(`_fit_image_template_forced`) before any of the above.
 
 ### `isoster/fitting.py`
 
@@ -652,7 +680,10 @@ solver-level Tikhonov blend.
 
   Each of the four coord-descent update branches (A1, B1, A2, B2) and
   the simultaneous branch computes its parameter-specific Jacobian
-  coefficient, calls `_tikhonov_alpha`, and blends:
+  coefficient, calls `_tikhonov_alpha`, and blends. (`step_harmonic`
+  already carries `geometry_damping` and the gradient signal-to-noise
+  factor `clip(|grad/grad_error|/3, 0.1, 1)` that the fitter applies to
+  every step, with or without this feature.)
 
   ```python
   if outer_solver_on and w_param > 0:
@@ -665,7 +696,9 @@ solver-level Tikhonov blend.
 
   Clipping (`clip_max_*`) is applied to the blended step, so the
   safety bounds still fire if a catastrophic proposed update sneaks
-  through.
+  through. In `geometry_update_mode="simultaneous"` the center clip
+  acts on the length of the shift vector, with limit
+  `max(clip_max_shift, 0.05·sma)`.
 
 - Selector integration site stays as before:
 
@@ -677,7 +710,8 @@ solver-level Tikhonov blend.
   ```
 
   The selector penalty still feeds the best-iteration picker; it does
-  not enter the convergence criterion (`|max_amp| < conver·rms`),
+  not enter the convergence criterion
+  (`|max_amp| < conver·convergence_scale·rms`),
   which uses the raw harmonic amplitude. Note that `effective_amp` is
   a deliberate heuristic that mixes units: `abs(max_amp)` is a
   harmonic amplitude in intensity units while the two penalty terms
@@ -693,7 +727,7 @@ compatibility with existing modes. Sibling test
 shape, reference building, fallback on `minsma >= sma0`, `fix_center`
 warning, forced-photo guard.
 
-The full suite is 951 passing, 1 skipped (5 deselected) as of 2026-08-21; regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
+The full suite collects 1313 tests (5 deselected) as of 2026-11-30; regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
 
 ## 7. Future work
 
@@ -702,9 +736,10 @@ The full suite is 951 passing, 1 skipped (5 deselected) as of 2026-08-21; regene
   measurably "stale" and the penalty is resisting the locked geometry. An
   option to re-evaluate the reference at the lock anchor is worth
   investigating for deep DES/LSST fits.
-- **Penalty form ablation for DES/LSST.** The `"absolute"` form was picked
-  because it dominated the `"normalized"` form at equivalent strength on
-  HSC edge cases. A deeper,
+- **Penalty form ablation for DES/LSST.** The absolute form (squared
+  offsets in pixels and radians, the only form implemented; there is no
+  config switch for it) was picked because it dominated a normalized
+  form at equivalent strength on HSC edge cases. A deeper,
   lower-S/N survey might invert the ordering; the ablation should be
   repeated when that dataset lands.
 - **Auto-tuned `outer_reg_strength`.** The `strength=2.0` default was
