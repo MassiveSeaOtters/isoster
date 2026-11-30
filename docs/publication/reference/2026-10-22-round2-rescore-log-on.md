@@ -3,7 +3,8 @@
 > Scored with isoster 1.2.1, whose renderer solved pixel radii to 0.1 px. isoster 1.2.2
 > solves them to 1e-4 px (GitHub issue 1). On 8 galaxies per sample the `samp_cubic_ea`
 > `log_on` full-aperture median moved from 0.588 to 0.540 % (S4G) and from 0.609 to 0.542 %
-> (Huang2013); see `docs/03-algorithm.md`, "Current Caveats". A full rescore is pending.
+> (Huang2013); see `docs/03-algorithm.md`, "Current Caveats". Full rescore:
+> [2026-11-29 record](2026-11-29-round2-rescore-1-2-2.md); where the numbers differ, that record holds.
 
 The round-2 Huang2013 and S4G records were scored with the isoster 1.1.0 renderer, and
 their renderer set had log-linear radial interpolation or harmonics, never both. Since
