@@ -51,7 +51,9 @@ Supporting documents, in order of events:
   feature advantages measured per galaxy without truth, poster-child galaxies per
   feature, reproduction of the published SGA profiles, per-fit cost, grz forced vs
   joint colours, and three isoster issues (in-loop ISOFIT failed-ring harmonics, the
-  renderer on spiral cores, the first-isophote warning).
+  renderer on spiral cores, the first-isophote warning). Isoster arms refitted with 1.2.3 on
+  2026-11-30 (first section of the record): the residual comparisons changed, and the
+  outer regularization was found to depend on the image's flux units.
 - [Withholding noise harmonics](reference/2026-10-21-noise-harmonics-withholding.md):
   the 1.2.0 rules, a measured gradient for stored harmonics and an S/N cut in the
   renderer, tested on the mocks and SGA-2020.

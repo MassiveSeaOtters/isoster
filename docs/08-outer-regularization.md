@@ -708,6 +708,36 @@ face-on systems with `ε < 0.05`). In such cases the PA weight
 `w_pa` can be set to 0 to disable PA regularization while retaining
 center and ε damping.
 
+### 7.5 The strength depends on the image's flux units
+
+The shrink factor (2.2) contains `c_p²`, and `c_p` is proportional to
+`1/g`, the inverse intensity gradient in image units. Multiplying the
+image by a constant `k` therefore multiplies `λ w c_p²` by `1/k²`: the
+same `outer_reg_strength` damps much harder on an image in small flux
+units than on the same image in large ones. The fit is not invariant
+to the flux calibration when the feature is on (it is when the feature
+is off).
+
+Measured with `benchmarks/outer_regularization/flux_scale_dependence.py`
+(exponential mock, scale length 25 px, central intensity 100, noise
+0.05, default `outer_reg_*` settings): without the feature, scaling the
+image by 0.001 or 1000 changes no geometry value by more than 4e-14.
+With it, scaling by 1000 moves the centre by up to 0.20 px and the PA
+by up to 0.023 rad, and scaling by 0.001 leaves 21 outward rings with
+exactly the geometry of the ring before them (0 at scale 1000).
+
+This is what happened on the SGA-2020 benchmark (Legacy Survey images
+in nanomaggies, gradients far below 1 per pixel). In the first batch of
+400 galaxies the median `α` for the centre was 0.973 at 10 px and 0.999
+at 20 px, far inside the 50 px onset, and the regularized fit departed
+from the default at a median radius of 14.2 px. The three `reg_outer_*`
+settings lost the inner-zone residual against the default on 98 to
+99 % of 1,999 galaxies
+(`docs/publication/reference/2026-10-13-sga2020-bm1-round2.md`). The
+defaults were tuned on HSC coadds and carry that flux scale. Until the
+term is made scale-free, `outer_reg_strength` has to be tuned per
+survey, or the image rescaled to HSC-like units before the fit.
+
 ## 8. Usage guide
 
 ### 8.1 Minimal recommended configuration
