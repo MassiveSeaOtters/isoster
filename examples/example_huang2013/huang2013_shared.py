@@ -445,6 +445,7 @@ def ensure_isoster_style_cog_columns(profile_table: Table) -> None:
                 {
                     "sma": float(profile_table["sma"][index]),
                     "eps": float(profile_table["eps"][index]),
+                    "pa": float(profile_table["pa"][index]),
                     "intens": float(profile_table["intens"][index]),
                     "x0": float(profile_table["x0"][index]),
                     "y0": float(profile_table["y0"][index]),

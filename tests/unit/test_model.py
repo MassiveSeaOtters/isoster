@@ -537,5 +537,31 @@ class TestModel(unittest.TestCase):
         inside = (r > sma[0]) & (r < sma[-1])
         np.testing.assert_array_less(np.abs(np.hypot(x_rot, y_rot / 0.4) - r)[inside], 0.1)
 
+    def test_pixel_radius_matches_an_independent_root(self):
+        """GitHub issue 1: with shifting, flattening and twisting rings the drawn intensity
+        matches the radius found by an independent root finder (0.05 off at 0.1 px tolerance).
+        """
+        from scipy.optimize import brentq
+
+        def geometry(r):
+            r = np.clip(r, 0.1, 25)
+            return 30 + 0.12 * r, 30 - 0.08 * r, 0.15 + 0.012 * r, 0.2 + 0.035 * r
+
+        isos = []
+        for r in np.linspace(0.1, 25, 100):
+            x0, y0, eps, pa = geometry(r)
+            isos.append({"sma": r, "intens": 100 - r, "x0": x0, "y0": y0, "eps": eps, "pa": pa})
+        model = build_isoster_model((61, 61), isos, use_harmonics=False)
+        for y, x in [(30, 35), (35, 30), (23, 35), (40, 38), (25, 20)]:
+
+            def equation(r):
+                cx, cy, eps, pa = geometry(r)
+                dx, dy = x - cx, y - cy
+                return np.hypot(dx * np.cos(pa) + dy * np.sin(pa), (-dx * np.sin(pa) + dy * np.cos(pa)) / (1 - eps)) - r
+
+            self.assertAlmostEqual(model[y, x], 100 - brentq(equation, 0, 25, xtol=1e-12), delta=1e-3)
+        with self.assertRaises(ValueError):
+            build_isoster_model((61, 61), isos, radius_tolerance=0)
+
 if __name__ == "__main__":
     unittest.main()

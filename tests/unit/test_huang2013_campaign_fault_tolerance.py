@@ -558,6 +558,7 @@ def test_harmonize_method_cog_columns_builds_photutils_cog_and_prefers_it() -> N
     profile_table = Table()
     profile_table["sma"] = np.array([3.0, 4.0, 5.0], dtype=float)
     profile_table["eps"] = np.array([0.2, 0.2, 0.2], dtype=float)
+    profile_table["pa"] = np.zeros(3)
     profile_table["intens"] = np.array([2.0, 1.8, 1.5], dtype=float)
     profile_table["x0"] = np.array([10.0, 10.0, 10.0], dtype=float)
     profile_table["y0"] = np.array([10.0, 10.0, 10.0], dtype=float)

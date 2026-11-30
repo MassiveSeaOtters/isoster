@@ -318,6 +318,7 @@ model = build_isoster_model(
 - `harmonic_orders` (default `None`): When `None`, auto-detects which harmonic orders are present by scanning isophote dicts for `a{n}` keys (n >= 3). Pass an explicit list like `[3, 4]` to restrict to specific orders.
 - `use_eccentric_anomaly` (default `None`): When `None`, auto-detects from the `use_eccentric_anomaly` flag stored in isophote dicts by `fit_isophote()`. When `True`, evaluates harmonics in eccentric anomaly (psi) space; when `False`, uses position angle (phi) space. Must match the angle space used during fitting for correct reconstruction.
 - `harmonic_min_snr` (default `2.0`): draws harmonic order n of a ring only where its amplitude signal-to-noise √(aₙ² + bₙ²) / √((σ_aₙ² + σ_bₙ²) / 2) reaches this value; weaker harmonics are noise and would add it to the model. `0` draws every harmonic. The isophote list is not changed.
+- `radius_tolerance` (default `1e-4`, pixels): accuracy of each pixel's solved elliptical radius. The model intensity is accurate to about this value times the local intensity gradient per pixel. Smaller values cost render time.
 
 ## Serialization Helpers
 
@@ -446,7 +447,7 @@ Present only when `compute_cog=True` (regular fitting mode only).
 | `cog` | float | Cumulative flux from center to this SMA |
 | `cog_annulus` | float | Flux in the annulus between previous and current SMA |
 | `area_annulus` | float | Area of the annulus (corrected for negative areas) |
-| `flag_cross` | bool | Ellipse crossing detected at this isophote |
+| `flag_cross` | bool | True when the previous (inner) isophote is not entirely inside this one: the two ellipses intersect, or do not enclose one another. Computed from centre, ellipticity and position angle. A diagnostic of the fitted rings; it does not constrain the fit. |
 | `flag_negative_area` | bool | Negative annular area (geometry divergence indicator) |
 
 ### Per-Isophote Fields: Automatic LSB Geometry Lock

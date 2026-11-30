@@ -586,7 +586,7 @@ Output fields added to each isophote dict:
 | `cog` | Cumulative flux enclosed within the isophote |
 | `cog_annulus` | Annular flux contribution from this isophote |
 | `area_annulus` | Geometric area of the annular region |
-| `flag_cross` | Boolean flag for isophote crossing detection |
+| `flag_cross` | True when the previous (inner) isophote is not entirely inside this one: the two ellipses intersect, or do not enclose one another. Computed from centre, ellipticity and position angle. A diagnostic of the fitted rings; it does not constrain the fit. |
 | `flag_negative_area` | Boolean flag for negative annular area |
 
 ### When to Use Each
