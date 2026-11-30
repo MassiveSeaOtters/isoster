@@ -563,5 +563,24 @@ class TestModel(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_isoster_model((61, 61), isos, radius_tolerance=0)
 
+    def test_log_linear_survives_a_non_positive_ring(self):
+        """One ring with intensity <= 0 switches only its own two intervals to linear."""
+        sma = np.arange(1.0, 31.0)
+        intens = 1000.0 * np.exp(-sma / 4.0)
+        isos = [{"x0": 40.0, "y0": 40.0, "sma": s, "eps": 0.0, "pa": 0.0, "intens": i} for s, i in zip(sma, intens)]
+        clean = build_isoster_model((81, 81), isos, use_harmonics=False, interp_kind="log_linear")
+        isos[-3]["intens"] = -1e-3  # sma = 28
+        noisy = build_isoster_model((81, 81), isos, use_harmonics=False, interp_kind="log_linear")
+        linear = build_isoster_model((81, 81), isos, use_harmonics=False, interp_kind="linear")
+        yy, xx = np.mgrid[:81, :81] - 40.0
+        r = np.hypot(xx, yy)
+        untouched = (r < 26.9) | ((r > 29.1) & (r < 29.9))
+        np.testing.assert_allclose(noisy[untouched], clean[untouched], rtol=1e-12)
+        touched = (r > 27.1) & (r < 28.9)
+        np.testing.assert_allclose(noisy[touched], linear[touched], rtol=1e-12)
+        mid = (r > 5.2) & (r < 5.8)  # log and linear differ between positive rings
+        self.assertTrue(np.all(clean[mid] < linear[mid]))
+        self.assertTrue(np.all(np.isfinite(noisy)))
+
 if __name__ == "__main__":
     unittest.main()
