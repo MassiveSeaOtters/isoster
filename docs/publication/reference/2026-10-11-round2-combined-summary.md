@@ -24,7 +24,7 @@ summarised in words from the per-dataset `summary.md` files.
 
 | | Huang2013 | S4G |
 |---|---|---|
-| galaxies | 93 single-Sersic ellipticals (Huang et al. 2013 fits) | 300 late-type disks: Sersic bulge and disk, Ferrer bar in 260, unresolved nucleus in 130 (Salo et al. 2015) |
+| galaxies | 93 multi-component Sersic ellipticals (Huang et al. 2013 decompositions; corrected 2026-11-30 from "single-Sersic") | 300 late-type disks: Sersic bulge and disk, Ferrer bar in 260, unresolved nucleus in 130 (Salo et al. 2015) |
 | what is tested | reading an ellipse correctly | fitting ellipses to isophotes that twist and are not ellipses |
 | scenarios | noiseless at z = 0.05; wide and deep at z = 0.05, 0.20, 0.35, 0.50 | noiseless, wide and deep at z = 0.05 and 0.10 |
 | inputs | 837 | 1800 |

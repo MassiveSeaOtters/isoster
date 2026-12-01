@@ -33,7 +33,7 @@ Supporting documents, in order of events:
 - [Round-2 small-sample campaign](reference/2026-10-10-round2-small-sample-campaign.md):
   20 galaxies, the integrator and outer-zone follow-up, the self-contained sampling switch.
 - [Round-2 Huang2013 full campaign](reference/2026-10-10-round2-huang2013-full-campaign.md):
-  single-Sersic ellipticals (837 inputs, 25 arms, three tools), with the switch-radius
+  multi-component Sersic ellipticals (837 inputs, 25 arms, three tools), with the switch-radius
   study.
 - [Round-2 S4G full campaign](reference/2026-10-11-round2-s4g-full-campaign.md): the same
   arms on 300 barred disk galaxies (1800 inputs); where the harmonics matter and where the
