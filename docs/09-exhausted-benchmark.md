@@ -39,34 +39,37 @@ An explicit YAML path wins over `AUTOPROF_PYTHON`, which wins over the default;
 `~` is expanded in all three. When the venv is absent, AutoProf arms skip
 cleanly with a regeneration hint that prints the install commands.
 
-!!! warning "Settled: the AutoProf harmonic scale differs, and Prior 2 is not computable for that tool"
+:::{admonition} Settled: the AutoProf harmonic scale differs, and Prior 2 is not computable for that tool
+:class: warning
 
-    This was an open question. Part A measured it, and the answer is a real
-    mismatch rather than the ignorance recorded here before.
 
-    AutoProf's native coefficients are `a_n = -S_n / (2|b0|)` and
-    `b_n = +C_n / (2|b0|)` — raw amplitudes divided by twice the ring mean.
-    Bender normalization divides instead by `sma·|dI/da|`. These are different
-    denominators, not different conventions for the same one, so the old
-    adapter behaviour of copying the columns through unconverted was comparing
-    two different quantities under one name. Schema version 2 fixes it: the
-    native values are preserved under `autoprof_*_native` and the Bender
-    columns are NaN with a recorded reason (see §4).
+This was an open question. Part A measured it, and the answer is a real
+mismatch rather than the ignorance recorded here before.
 
-    What Part A *did* establish is that the underlying scales agree, and that
-    the apparent 13–25% AutoProf excess is nearest-pixel sampling rather than
-    scale. The agreement is radius-dependent, not uniform, and the figures are
-    in the design spec where they are bound to the archive. They are not
-    repeated here: an earlier version of this passage stated a 0.1–0.3%
-    three-tool agreement that the archive contradicts, precisely because it was
-    unguarded prose.
+AutoProf's native coefficients are `a_n = -S_n / (2|b0|)` and
+`b_n = +C_n / (2|b0|)` — raw amplitudes divided by twice the ring mean.
+Bender normalization divides instead by `sma·|dI/da|`. These are different
+denominators, not different conventions for the same one, so the old
+adapter behaviour of copying the columns through unconverted was comparing
+two different quantities under one name. Schema version 2 fixes it: the
+native values are preserved under `autoprof_*_native` and the Bender
+columns are NaN with a recorded reason (see §4).
 
-    **Consequence for Prior 2, unchanged in practice:** the cross-tool
-    harmonic score still cannot be computed for an AutoProf arm, because the
-    Bender columns it reads are NaN. Do not publish Prior 2 scores for the
-    autoprof tool. The ISOSTER-vs-`photutils` harmonic comparison is
-    unaffected. The route to filling those columns is Track 2, and no ring in
-    this campaign structurally supports it — see §4.
+What Part A *did* establish is that the underlying scales agree, and that
+the apparent 13–25% AutoProf excess is nearest-pixel sampling rather than
+scale. The agreement is radius-dependent, not uniform, and the figures are
+in the design spec where they are bound to the archive. They are not
+repeated here: an earlier version of this passage stated a 0.1–0.3%
+three-tool agreement that the archive contradicts, precisely because it was
+unguarded prose.
+
+**Consequence for Prior 2, unchanged in practice:** the cross-tool
+harmonic score still cannot be computed for an AutoProf arm, because the
+Bender columns it reads are NaN. Do not publish Prior 2 scores for the
+autoprof tool. The ISOSTER-vs-`photutils` harmonic comparison is
+unaffected. The route to filling those columns is Track 2, and no ring in
+this campaign structurally supports it — see §4.
+:::
 
 ## 1. Quick Start
 
@@ -719,7 +722,7 @@ The one-galaxy × two-arm integration smoke at
 `tests/integration/test_exhausted_smoke.py` is a self-contained
 executable example and should be kept passing as part of the regular
 test suite.
-# Evaluation update — 2026-09-23
+## Evaluation update — 2026-09-23
 
 The default inner evaluation radius is now **2 pixels**, not PSF FWHM or
 the first fitted radius. This applies to future mock and real-image tests.

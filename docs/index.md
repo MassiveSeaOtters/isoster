@@ -1,89 +1,260 @@
-# ISOSTER Documentation
+# ISOSTER
 
-Use this page as the entry point and map for project documentation.
+**ISOphote on STERoid**: fast elliptical isophote fitting for galaxy images.
 
-## Public Documents
+ISOSTER measures how the light of a galaxy is distributed by fitting a sequence of
+ellipses of growing size to its image. Each ellipse (an *isophote*) gives the mean
+intensity, the centre, the ellipticity and the position angle at that radius, plus the
+higher-order harmonics that describe boxy or disky departures from a pure ellipse. From
+these come the surface-brightness profile, the curve of growth, and a two-dimensional
+model of the galaxy.
 
-- `README.md` (repo root): quick start and public overview
-- `docs/SPEC.md`: compatibility entry point for agent workflows; points to the canonical technical specification
-- `docs/01-user-guide.md`: practical usage guidance, QA/comparison entry points, and canonical stop-code reference
-- `docs/02-configuration-reference.md`: all configuration parameters and guidelines
-- `docs/03-algorithm.md`: fitting and sampling implementation notes
-- `docs/04-architecture.md`: architecture, interfaces, and design decisions
-- `docs/05-testing.md`: testing and benchmark directives
-- `docs/06-qa-functions.md`: QA plotting functions, generation standard, usage, options, and examples
-- `docs/07-lsb-features.md`: design and implementation of the LSB auto-lock and outer-region center regularization features
-- `docs/08-outer-regularization.md`: publication-grade reference for the outer-region Tikhonov regularization (math, algorithm, config, benchmarks)
-- `docs/09-exhausted-benchmark.md`: exhausted benchmark campaign framework reference (YAML schema, arms, output layout, model-evaluation standard, scoring, adapter recipe)
-- `docs/10-multiband.md`: multi-band joint fitting — API, CLI, I/O, and benchmark notes. The default configuration is supported; the `simultaneous_*` higher-harmonic modes remain experimental, and the CLI/Schema-1 layout may still change.
+It follows the Jedrzejewski (1987) method used by `photutils.isophote`, but reads each
+ellipse from the image in one vectorized step. On a sweep of synthetic Sérsic galaxies
+it runs a median of 40 times faster than `photutils.isophote` (interquartile range 30
+to 50 times, slowest case 13 times; 237 of 243 configurations, the 6 that photutils
+could not fit are excluded). It is not a drop-in replacement: sampling, convergence
+handling, defaults and the output format differ on purpose.
 
-## Technical Chapter
+```python
+import isoster
+from isoster.config import IsosterConfig
+from astropy.io import fits
 
-A long-form, math-heavy walkthrough of ISOSTER's design,
-performance argument, and feature surface. Twelve linked pages,
-intended as a publication-style reference resource that the user
-guides above point into for deeper context.
+image = fits.getdata("galaxy.fits")
+results = isoster.fit_image(image, config=IsosterConfig(sma0=10.0, maxsma=100.0))
+model = isoster.build_isoster_model(image.shape, results["isophotes"])
+```
 
-Every timing quoted in the chapter is produced by
-`benchmarks/draft_timings/run_draft_timings.py` and checked against the
-committed archive `reference_timings.json` by `check_draft_numbers.py`,
-which runs in CI before the site is published. A number that drifts out
-of step with the archive fails the build rather than appearing as a
-measurement.
+## Start here
 
-- [`technical/1.0-overview.md`](technical/1.0-overview.md): chapter
-  framing — speed, flexibility, scientific power.
-- [`technical/1.1-algorithmic-foundation.md`](technical/1.1-algorithmic-foundation.md):
-  Jedrzejewski 1987 review and ISOSTER refinements.
-- [`technical/1.2-implementation-overview.md`](technical/1.2-implementation-overview.md):
-  module map, canonical call, output schema invariants.
-- [`technical/1.3-why-fast.md`](technical/1.3-why-fast.md): four
-  algorithmic choices behind the speed gap.
-- §1.4 feature subsections —
-  [eccentric anomaly + ISOFIT](technical/1.4.1-eccentric-anomaly-isofit.md),
-  [variance-aware fitting](technical/1.4.2-variance-aware-fitting.md),
-  [LSB outskirt strategy](technical/1.4.3-lsb-outskirts.md),
-  [batch robustness](technical/1.4.4-batch-robustness.md),
-  [multi-band joint fit](technical/1.4.5-multiband.md),
-  [diagnostics, QA, reproducibility](technical/1.4.6-diagnostics-qa.md).
-- [`technical/1.5-comparison.md`](technical/1.5-comparison.md):
-  conceptual comparison with `photutils.isophote`, AutoProf, and
-  IRAF `Isofit`.
-- [`technical/1.6-limitations-roadmap.md`](technical/1.6-limitations-roadmap.md):
-  honest accounting and development directions.
+::::{grid} 1 1 2 2
+:gutter: 3
 
-## Visual References
+:::{grid-item-card} User guide
+:link: 01-user-guide
+:link-type: doc
 
-Illustrated companion pages that summarize the pipeline and the
-configuration surface through Mermaid flowcharts. Useful as a
-quick visual lookup alongside the prose chapters above.
+Fit an image, read the results, save them, build a model and draw the quality-check
+figure. Includes the stop-code table.
+:::
 
-- [`reference/algorithm-walkthrough.md`](reference/algorithm-walkthrough.md):
-  pipeline, per-isophote loop, sampling modes, OLS / WLS, ISOFIT,
-  LSB outskirt strategies, and the stop-code reference.
-- [`reference/configuration-decision-tree.md`](reference/configuration-decision-tree.md):
-  five decision trees organized by data type, galaxy shape, S/N
-  regime, workflow, and batch robustness, plus three drop-in
-  `IsosterConfig` presets.
+:::{grid-item-card} Configuration reference
+:link: 02-configuration-reference
+:link-type: doc
 
-## Agent-Internal Documents
+Every parameter of `IsosterConfig`, with units, defaults and when to change them.
+:::
 
-Agent-internal docs live in `docs/agent/` and are not tracked in git:
+:::{grid-item-card} Which settings for my galaxy?
+:link: reference/configuration-decision-tree
+:link-type: doc
 
-The following live in a source checkout only. They are untracked or excluded
-from this site, so the paths below are not links you can follow here.
+Decision trees by data type, galaxy shape, depth and workflow, ending in ready-to-copy
+configurations.
+:::
 
-- `docs/agent/todo.md`: active execution checklist and review notes.
-- `docs/agent/lessons.md`: development lessons to avoid repeated mistakes.
-- `docs/agent/future.md`: long-term upgrades and optimization roadmap.
-- `docs/agent/qa-figures.md`: QA figure layout and style conventions.
-- `docs/agent/journal/`: chronological project journal notes.
-- `docs/agent/archive/`: obsolete or superseded documentation.
-- `docs/specs/`: designs for agreed-but-unimplemented work (tracked in git, excluded from this site).
-- `docs/archive/`: retired dated reports (tracked in git, excluded from this site).
+:::{grid-item-card} The fit in pictures
+:link: reference/algorithm-walkthrough
+:link-type: doc
 
-## Maintenance Rules
+Flowcharts of what one call to `fit_image` does, from the first ellipse to the last.
+:::
+::::
 
-- Public docs use numbered-index filenames (`NN-name.md`) and are served by mkdocs.
-- Agent-internal docs go in `docs/agent/` and are gitignored.
-- Update links in `README.md`, `mkdocs.yml`, and `CLAUDE.md` when files move.
+## How it works
+
+::::{grid} 1 1 2 2
+:gutter: 3
+
+:::{grid-item-card} Algorithm notes
+:link: 03-algorithm
+:link-type: doc
+
+How ellipses are sampled, how the geometry is updated, when a fit is declared
+converged, and how harmonics and their errors are measured.
+:::
+
+:::{grid-item-card} Architecture
+:link: 04-architecture
+:link-type: doc
+
+The modules, the interfaces between them, the result format, and the design decisions
+behind them. This is the project's specification.
+:::
+
+:::{grid-item-card} Technical chapter
+:link: technical/1.0-overview
+:link-type: doc
+
+A twelve-page, equation-level account of the method, the reasons for its speed, and
+each feature. Every timing in it is checked against an archived measurement before the
+site is published.
+:::
+
+:::{grid-item-card} Why it is fast
+:link: technical/1.3-why-fast
+:link-type: doc
+
+The four choices that account for the speed difference from `photutils.isophote`.
+:::
+::::
+
+## Features
+
+::::{grid} 1 1 2 2
+:gutter: 3
+
+:::{grid-item-card} Elongated galaxies and higher harmonics
+:link: technical/1.4.1-eccentric-anomaly-isofit
+:link-type: doc
+
+Sampling in eccentric anomaly for flattened galaxies, and fitting higher-order
+harmonics together with the geometry.
+:::
+
+:::{grid-item-card} Using a variance map
+:link: technical/1.4.2-variance-aware-fitting
+:link-type: doc
+
+Weighted fits and error bars that come from the pixel noise when a variance map is
+supplied.
+:::
+
+:::{grid-item-card} Faint outskirts
+:link: 07-lsb-features
+:link-type: doc
+
+Keeping the geometry stable where the galaxy fades into the noise: the automatic
+geometry lock and the outer regularization
+([full reference](08-outer-regularization.md)).
+:::
+
+:::{grid-item-card} Several bands at once
+:link: 10-multiband
+:link-type: doc
+
+One shared geometry fitted to all bands together, or one band's geometry applied to
+the others (forced photometry).
+:::
+
+:::{grid-item-card} Quality-check figures
+:link: 06-qa-functions
+:link-type: doc
+
+The plotting functions that show image, model, residual and profiles on one page.
+:::
+
+:::{grid-item-card} Large samples
+:link: technical/1.4.4-batch-robustness
+:link-type: doc
+
+Safeguards for unattended runs on many galaxies: a retry when the first ellipse
+fails, limits on how far the geometry may move per step, and a noise floor for
+convergence.
+:::
+::::
+
+## Validation and limits
+
+::::{grid} 1 1 2 2
+:gutter: 3
+
+:::{grid-item-card} Testing and benchmarks
+:link: 05-testing
+:link-type: doc
+
+How the code is tested and how benchmark numbers are produced and archived.
+:::
+
+:::{grid-item-card} Benchmark campaigns
+:link: 09-exhausted-benchmark
+:link-type: doc
+
+The framework that runs many settings of ISOSTER, photutils and AutoProf on the same
+galaxies and scores them.
+:::
+
+:::{grid-item-card} Comparison with other tools
+:link: technical/1.5-comparison
+:link-type: doc
+
+What matches `photutils.isophote`, AutoProf and IRAF `Isofit`, and what does not.
+:::
+
+:::{grid-item-card} Limitations and roadmap
+:link: technical/1.6-limitations-roadmap
+:link-type: doc
+
+What ISOSTER does not do well yet, and what is planned.
+:::
+::::
+
+## For contributors
+
+The [specification entry point](SPEC.md) says which document is authoritative for each
+topic and records the standard this site follows.
+
+These live in a source checkout only; they are not pages of this site.
+
+- `docs/agent/`: working notes of the coding agents (to-do list, lessons, journal). Not
+  tracked in git.
+- `docs/specs/`: designs for agreed work that is not implemented yet. Tracked.
+- `docs/archive/`: retired dated reports. Tracked.
+- `docs/publication/`: material for the paper. Tracked.
+
+Maintenance rules:
+
+- Public pages use numbered file names (`NN-name.md`) and are built into this site by
+  Sphinx with MyST Markdown and the note-style Furo profile
+  (`docs/html_documentation_guide.md`; configuration in `docs/conf.py`).
+- A new public page must be added to one of the tables of contents at the end of
+  `docs/index.md`; the build fails on a page that is in none of them. Add a card above
+  if readers should find it from the home page.
+- Update links in `README.md`, `docs/index.md` and `CLAUDE.md` when files move.
+
+```{toctree}
+:caption: Guides
+:maxdepth: 1
+:hidden:
+
+Specification <SPEC>
+User guide <01-user-guide>
+Configuration <02-configuration-reference>
+Algorithm <03-algorithm>
+Architecture <04-architecture>
+Testing <05-testing>
+QA functions <06-qa-functions>
+LSB features <07-lsb-features>
+Outer regularization <08-outer-regularization>
+Exhausted benchmark <09-exhausted-benchmark>
+Multi-band <10-multiband>
+```
+
+```{toctree}
+:caption: Technical chapter
+:maxdepth: 1
+:hidden:
+
+technical/1.0-overview
+technical/1.1-algorithmic-foundation
+technical/1.2-implementation-overview
+technical/1.3-why-fast
+technical/1.4.1-eccentric-anomaly-isofit
+technical/1.4.2-variance-aware-fitting
+technical/1.4.3-lsb-outskirts
+technical/1.4.4-batch-robustness
+technical/1.4.5-multiband
+technical/1.4.6-diagnostics-qa
+technical/1.5-comparison
+technical/1.6-limitations-roadmap
+```
+
+```{toctree}
+:caption: Visual references
+:maxdepth: 1
+:hidden:
+
+reference/algorithm-walkthrough
+reference/configuration-decision-tree
+```

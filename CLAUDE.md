@@ -19,6 +19,7 @@ ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical is
 - Generated artifacts must be written under `outputs/` and not mixed into source folders.
 - **Folder-name shorthand**: `benchmark_xxx` always means `benchmarks/xxx/`, `example_xxx` always means `examples/xxx/`, `test_xxx` always means `tests/xxx/`. Never create a sibling `benchmark_xxx/` at repo root — drop straight under the corresponding parent. Generated artifacts go under `outputs/benchmark_xxx/` etc., which stays gitignored.
 - Use `uv` as the default tool for dependency management and environment execution.
+- **Documentation site**: for science and technical HTML documentation, use note-style as defined in `docs/html_documentation_guide.md`. Its implementation here is Sphinx, MyST Markdown, and customized Furo (`docs/conf.py`). The adopted guide version and the project-specific decisions are recorded in `docs/SPEC.md`. Preserve source provenance, page file names, and working links; a new public page must be listed in a table of contents in `docs/index.md`. Gate every documentation commit with `uv run sphinx-build -E -W --keep-going -b html docs _build/html`.
 - **Normalize harmonics exactly once, and know which path you are on.** The two
   code paths normalize at *different* points, so a second normalization is easy to
   add by accident and hard to see in a figure.
@@ -76,8 +77,9 @@ uv run pytest tests/ -v
 # CLI usage
 uv run isoster image.fits --output isophotes.fits --config config.yaml
 
-# Build docs
-uv run mkdocs serve
+# Build docs (note-style: Sphinx + MyST + Furo; see docs/html_documentation_guide.md)
+uv run sphinx-build -E -W --keep-going -b html docs _build/html
+uv run python -m http.server 8765 --directory _build/html --bind 127.0.0.1
 ```
 
 ## uv Workflow Rules
@@ -92,7 +94,7 @@ Follow these rules for all Python environment and dependency work in this reposi
    - `uv run pytest ...`
    - `uv run python ...`
    - `uv run isoster ...`
-   - `uv run mkdocs ...`
+   - `uv run sphinx-build ...`
 5. When adding/removing dependencies, update `pyproject.toml` and then run:
    - `uv lock`
    - `uv sync --extra dev --extra docs`
@@ -101,11 +103,11 @@ Follow these rules for all Python environment and dependency work in this reposi
    use dependency markers in `pyproject.toml` (for example `python_version >= '3.9'`).
 8. Minimum verification after dependency changes:
    - `uv run pytest --collect-only -q`
-   - `uv run mkdocs --version`
+   - `uv run sphinx-build --version`
 
 ## Documentation Index
 
-### Public docs (tracked, served by mkdocs)
+### Public docs (tracked, built by Sphinx with the note-style profile)
 
 | Document | Description |
 |----------|-------------|
@@ -122,7 +124,8 @@ Follow these rules for all Python environment and dependency work in this reposi
 | `docs/08-outer-regularization.md` | Publication-grade reference for the outer-region Tikhonov regularization: math, algorithm, config, benchmarks |
 | `docs/09-exhausted-benchmark.md` | Exhausted benchmark campaign framework: YAML schema, arm sentinels, output layout, composite score, adapter recipe |
 | `docs/10-multiband.md` | Multi-band isoster: joint free fit as a complement to forced photometry; API, Schema 1 column reference, joint-solver math, demo. Default config is supported; `simultaneous_*` harmonics are experimental and warn; the CLI/Schema-1 layout is still unstable. |
-| `docs/SPEC.md` | Short pointer to the architecture source of truth |
+| `docs/SPEC.md` | Short pointer to the architecture source of truth; records the documentation-site standard |
+| `docs/html_documentation_guide.md` | The note-style rule book (copy of version 0.6). Tracked, not published as a page. |
 | `docs/publication/` | Paper material. `README.md` is the status of the evidence; `reference/` holds one dated record per benchmark campaign or experiment, and a later record supersedes an earlier one (each superseded record says so at its top). |
 | `docs/technical/1.0`–`1.6` | Long-form technical chapter. **Tracked and published.** Every timing in it is produced by `benchmarks/draft_timings/run_draft_timings.py` and checked against `reference_timings.json` by `check_draft_numbers.py`, which gates the docs CI job. Do not hand-edit a quoted number: re-archive and let the checker print the replacements. |
 

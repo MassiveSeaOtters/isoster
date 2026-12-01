@@ -17,11 +17,11 @@ docs/agent/
 #   reference/*.pdf, *.txt  — third-party published papers. Large, and not ours
 #                             to redistribute. Keep on disk only.
 #   html/, latex/outputs/,
-#   latex/manuscript.pdf    — build products of build-html.py and pdflatex.
+#   latex/manuscript.pdf    — build products of pdflatex (html/ came from the removed build-html.py).
 #   draft-superseded-*/     — dead copies retained pending manual deletion.
 #
 # Note these files are tracked but still NOT published on the docs site;
-# mkdocs.yml excludes publication/ from the build.
+# docs/conf.py excludes publication/ from the build.
 docs/publication/reference/*.pdf
 docs/publication/reference/*.txt
 docs/publication/html/
@@ -29,7 +29,7 @@ docs/publication/latex/outputs/
 docs/publication/latex/manuscript.pdf
 docs/publication/draft-superseded-*/
 
-# Generated site (mkdocs build output)
+# Generated site (Sphinx output is _build/; site/ was the old mkdocs output)
 site/
 
 # Dropbox conflicted copies
@@ -112,3 +112,4 @@ coverage.xml
 # Translations
 *.mo
 *.pot
+_build/

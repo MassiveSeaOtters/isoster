@@ -19,7 +19,7 @@ composes cleanly with all sampling modes. The high-level tree is
 therefore a stack of yes/no questions, not a tree with mutually
 exclusive leaves.
 
-```mermaid
+```{mermaid}
 flowchart TD
     Start([Start configuration]) --> Q1{"A. variance / invvar<br/>map available?"}
     Q1 -- yes --> WLS["Pass variance_map=…<br/>→ WLS path, exact errors"]
@@ -56,7 +56,7 @@ The single biggest config decision is whether you can supply
 per-pixel variances. If your survey pipeline gives you an inverse
 variance map (HSC, DECaLS, SDSS, …), use it.
 
-```mermaid
+```{mermaid}
 flowchart LR
     Img[2-D image only] --> OLS["fit_image(image, mask=…, config=…)"]
     OLS --> OLSOut["OLS:<br/>cov = (AᵀA)⁻¹·σ²_res<br/>errors from fit residuals"]
@@ -65,29 +65,32 @@ flowchart LR
     WLS --> WLSOut["WLS:<br/>cov = (AᵀWA)⁻¹  (exact)<br/>errors from variance map<br/>cosmic rays auto-down-weighted"]
 ```
 
-!!! example "If you have a variance map"
-    ```python
-    variance_map = np.where(invvar > 0, 1.0 / invvar, np.nan)
-    results = fit_image(image, mask=mask, config=config, variance_map=variance_map)
-    ```
+:::{admonition} If you have a variance map
+:class: tip
 
-    Leave `invvar == 0` pixels as `NaN` rather than substituting a
-    large finite value like `1e30`: ISOSTER marks non-finite entries
-    invalid and drops them from the fit, whereas a finite `1e30` is
-    valid and stays in the ring, inflating the reported gradient
-    error by orders of magnitude instead of removing the pixel.
+```python
+variance_map = np.where(invvar > 0, 1.0 / invvar, np.nan)
+results = fit_image(image, mask=mask, config=config, variance_map=variance_map)
+```
 
-    WLS error bars are not systematically larger or smaller than OLS:
-    under independent samples with a common, correctly specified
-    variance the two have the same expected covariance, and they
-    diverge only where those assumptions fail. What WLS buys is error
-    bars traceable to a stated noise model rather than to residual
-    scatter that mixes photon noise with unfitted structure. The OLS
-    path is byte-identical when
-    `variance_map=None`, so there is no downside to passing one
-    when it exists. See
-    [variance-aware fitting](../technical/1.4.2-variance-aware-fitting.md)
-    in the technical chapter.
+Leave `invvar == 0` pixels as `NaN` rather than substituting a
+large finite value like `1e30`: ISOSTER marks non-finite entries
+invalid and drops them from the fit, whereas a finite `1e30` is
+valid and stays in the ring, inflating the reported gradient
+error by orders of magnitude instead of removing the pixel.
+
+WLS error bars are not systematically larger or smaller than OLS:
+under independent samples with a common, correctly specified
+variance the two have the same expected covariance, and they
+diverge only where those assumptions fail. What WLS buys is error
+bars traceable to a stated noise model rather than to residual
+scatter that mixes photon noise with unfitted structure. The OLS
+path is byte-identical when
+`variance_map=None`, so there is no downside to passing one
+when it exists. See
+[variance-aware fitting](../technical/1.4.2-variance-aware-fitting.md)
+in the technical chapter.
+:::
 
 ## 3. Branch B — what kind of galaxy?
 
@@ -96,7 +99,7 @@ default (uniform-in-φ sampling with post-hoc higher harmonics) is
 good for round-ish ellipticals; everything else has a recommended
 upgrade.
 
-```mermaid
+```{mermaid}
 flowchart TD
     G([What does the galaxy look like?]) --> Round{"Mostly round,<br/>eps &lt; 0.3?"}
     Round -- yes --> Default["Defaults are fine.<br/>compute_deviations = True<br/>for a3, b3, a4, b4 post-hoc."]
@@ -108,55 +111,64 @@ flowchart TD
     Shape -- "no strong structure" --> Edge
 ```
 
-!!! example "Default — round-ish elliptical or low-eps spiral"
-    ```python
-    config = IsosterConfig(
-        sma0=10.0, maxsma=120.0,
-        compute_deviations=True,    # a3, b3, a4, b4 post-hoc
-    )
-    ```
+:::{admonition} Default — round-ish elliptical or low-eps spiral
+:class: tip
 
-    Post-hoc higher harmonics are cheap and correct on
-    low-to-moderate ellipticity.
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=120.0,
+    compute_deviations=True,    # a3, b3, a4, b4 post-hoc
+)
+```
 
-!!! example "High ellipticity (eps > 0.3) and edge-on disks"
-    ```python
-    config = IsosterConfig(
-        sma0=10.0, maxsma=200.0,
-        use_eccentric_anomaly=True, # step ψ uniformly, not the position angle
-        compute_deviations=True,
-        maxgerr=1.0,                # relax for high-eps gradient noise
-    )
-    ```
+Post-hoc higher harmonics are cheap and correct on
+low-to-moderate ellipticity.
+:::
 
-    Uniform-in-φ sampling under-samples the major axis on highly
-    elliptical isophotes. Stepping ψ instead distributes samples more
-    evenly, though not exactly uniformly in arc length. The harmonics
-    are then fitted in ψ and the geometry update consumes those
-    coefficients directly — there is no conversion back to φ — which
-    is correct rather than approximate. The output schema is
-    unchanged. See
-    [eccentric anomaly + ISOFIT](../technical/1.4.1-eccentric-anomaly-isofit.md)
-    in the technical chapter.
+:::{admonition} High ellipticity (eps > 0.3) and edge-on disks
+:class: tip
 
-!!! example "X-shaped / peanut bulges (and barred galaxies with strong m=4/m=6)"
-    ```python
-    config = IsosterConfig(
-        sma0=10.0, maxsma=200.0,
-        use_eccentric_anomaly=True,
-        simultaneous_harmonics=True,
-        isofit_mode="in_loop",
-        harmonic_orders=[3, 4, 6],
-    )
-    ```
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=200.0,
+    use_eccentric_anomaly=True, # step ψ uniformly, not the position angle
+    compute_deviations=True,
+    maxgerr=1.0,                # relax for high-eps gradient noise
+)
+```
 
-    Higher-order harmonics genuinely interact with geometry on
-    these galaxies. Fitting them jointly inside the iteration loop
-    (true ISOFIT, Ciambur 2015) absorbs the cross-correlations and
-    produces cleaner RMS estimates than the post-hoc path, at
-    ~25–35% extra cost. `isofit_mode='original'` reproduces
-    Ciambur's original variant (post-hoc joint solve) and is useful
-    as a consistency check.
+Uniform-in-φ sampling under-samples the major axis on highly
+elliptical isophotes. Stepping ψ instead distributes samples more
+evenly, though not exactly uniformly in arc length. The harmonics
+are then fitted in ψ and the geometry update consumes those
+coefficients directly — there is no conversion back to φ — which
+is correct rather than approximate. The output schema is
+unchanged. See
+[eccentric anomaly + ISOFIT](../technical/1.4.1-eccentric-anomaly-isofit.md)
+in the technical chapter.
+:::
+
+:::{admonition} X-shaped / peanut bulges (and barred galaxies with strong m=4/m=6)
+:class: tip
+
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=200.0,
+    use_eccentric_anomaly=True,
+    simultaneous_harmonics=True,
+    isofit_mode="in_loop",
+    harmonic_orders=[3, 4, 6],
+)
+```
+
+Higher-order harmonics genuinely interact with geometry on
+these galaxies. Fitting them jointly inside the iteration loop
+(true ISOFIT, Ciambur 2015) absorbs the cross-correlations and
+produces cleaner RMS estimates than the post-hoc path, at
+~25–35% extra cost. `isofit_mode='original'` reproduces
+Ciambur's original variant (post-hoc joint solve) and is useful
+as a consistency check.
+:::
 
 ## 4. Branch C — what S/N regime am I pushing into?
 
@@ -166,7 +178,7 @@ contamination become real problems. ISOSTER offers a layered set
 of responses ranging from "do nothing different" to "freeze
 geometry past a detected LSB transition."
 
-```mermaid
+```{mermaid}
 flowchart TD
     R([How far into the LSB do you push?]) --> HSB{"High-S/N only,<br/>sma ≲ R_e?"}
     HSB -- yes --> Hsb["Defaults.<br/>integrator = 'mean'"]
@@ -181,74 +193,86 @@ flowchart TD
 outward iteration; the auto-lock is a one-way hard switch. They
 compose: soft pre-lock, hard post-lock.*
 
-!!! example "Mid-S/N (μ ≲ 27 mag arcsec⁻²)"
-    ```python
-    config = IsosterConfig(
-        sma0=10.0, maxsma=200.0,
-        integrator="adaptive",
-        lsb_sma_threshold=80.0,     # switch to median past this SMA
-    )
-    ```
+:::{admonition} Mid-S/N (μ ≲ 27 mag arcsec⁻²)
+:class: tip
 
-    Median is more robust against the asymmetric tails of the
-    intensity distribution in the LSB regime, but loses some
-    information in the interior. Adaptive mode keeps the
-    harmonic-fit mean inside and the robust median outside the
-    threshold.
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=200.0,
+    integrator="adaptive",
+    lsb_sma_threshold=80.0,     # switch to median past this SMA
+)
+```
 
-!!! example "Deep, clean field — hard auto-lock"
-    ```python
-    config = IsosterConfig(
-        sma0=10.0, maxsma=300.0,
-        integrator="adaptive",
-        lsb_sma_threshold=100.0,
-        lsb_auto_lock=True,
-        lsb_auto_lock_maxgerr=0.3,
-        lsb_auto_lock_debounce=2,
-        lsb_auto_lock_integrator="median",
-        debug=True,                 # required for detector diagnostics
-    )
-    result = fit_image(image, mask=mask, config=config, variance_map=variance)
-    print("lock committed at sma =", result["lsb_auto_lock_sma"])
-    ```
+Median is more robust against the asymmetric tails of the
+intensity distribution in the LSB regime, but loses some
+information in the interior. Adaptive mode keeps the
+harmonic-fit mean inside and the robust median outside the
+threshold.
+:::
 
-    The detector freezes `x0`, `y0`, `eps`, `pa` at the last clean
-    isophote before the gradient diagnostics break down, so the
-    LSB tail cannot drift. The lock is one-way per fit and only
-    affects outward growth. See
-    [LSB outskirt strategy](../technical/1.4.3-lsb-outskirts.md)
-    in the technical chapter.
+:::{admonition} Deep, clean field — hard auto-lock
+:class: tip
 
-!!! example "Deep, contaminated field — soft regularization + hard lock"
-    ```python
-    config = IsosterConfig(
-        sma0=10.0, maxsma=300.0,
-        integrator="adaptive",
-        lsb_sma_threshold=100.0,
-        # Hard lock (kicks in late)
-        lsb_auto_lock=True,
-        debug=True,
-        # Soft pre-lock regularization
-        use_outer_center_regularization=True,
-        outer_reg_sma_onset=150.0,    # ~0.5 maxsma
-        outer_reg_sma_width=20.0,
-        outer_reg_strength=2.0,
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-    )
-    ```
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=300.0,
+    integrator="adaptive",
+    lsb_sma_threshold=100.0,
+    lsb_auto_lock=True,
+    lsb_auto_lock_maxgerr=0.3,
+    lsb_auto_lock_debounce=2,
+    lsb_auto_lock_integrator="median",
+    debug=True,                 # required for detector diagnostics
+)
+result = fit_image(image, mask=mask, config=config, variance_map=variance)
+print("lock committed at sma =", result["lsb_auto_lock_sma"])
+```
 
-    The soft Tikhonov damping starts gently pulling the outward
-    fit toward a flux-weighted inner reference well before the
-    hard lock would commit. This bounds drift caused by faint
-    companions, scattered light, or nearby bright sources, without
-    freezing geometry prematurely. The two features are
-    independent — either can be used alone.
+The detector freezes `x0`, `y0`, `eps`, `pa` at the last clean
+isophote before the gradient diagnostics break down, so the
+LSB tail cannot drift. The lock is one-way per fit and only
+affects outward growth. See
+[LSB outskirt strategy](../technical/1.4.3-lsb-outskirts.md)
+in the technical chapter.
+:::
 
-!!! warning "Conflict with explicit fixes"
-    `lsb_auto_lock=True` raises a `ValidationError` if combined
-    with `fix_center=True`, `fix_pa=True`, or `fix_eps=True` —
-    those switches make the lock trivially equivalent to ordinary
-    fixed-geometry fitting.
+:::{admonition} Deep, contaminated field — soft regularization + hard lock
+:class: tip
+
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=300.0,
+    integrator="adaptive",
+    lsb_sma_threshold=100.0,
+    # Hard lock (kicks in late)
+    lsb_auto_lock=True,
+    debug=True,
+    # Soft pre-lock regularization
+    use_outer_center_regularization=True,
+    outer_reg_sma_onset=150.0,    # ~0.5 maxsma
+    outer_reg_sma_width=20.0,
+    outer_reg_strength=2.0,
+    outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
+)
+```
+
+The soft Tikhonov damping starts gently pulling the outward
+fit toward a flux-weighted inner reference well before the
+hard lock would commit. This bounds drift caused by faint
+companions, scattered light, or nearby bright sources, without
+freezing geometry prematurely. The two features are
+independent — either can be used alone.
+:::
+
+:::{admonition} Conflict with explicit fixes
+:class: warning
+
+`lsb_auto_lock=True` raises a `ValidationError` if combined
+with `fix_center=True`, `fix_pa=True`, or `fix_eps=True` —
+those switches make the lock trivially equivalent to ordinary
+fixed-geometry fitting.
+:::
 
 ## 5. Branch D — free fit, template, or multi-band?
 
@@ -256,7 +280,7 @@ Three workflow patterns dominate, and ISOSTER routes them through
 exactly two code paths. Multi-band is the one decision that takes
 you out of `isoster.fit_image` entirely.
 
-```mermaid
+```{mermaid}
 flowchart TD
     W([Workflow]) --> Single{"Single-band<br/>discovery fit?"}
     Single -- yes --> SF["fit_image(image, mask=…, config=…)<br/>→ free geometry from scratch"]
@@ -272,36 +296,42 @@ flowchart TD
 | Template-based forced | `fit_image(image, …, template=…)` | Sampling mode, harmonic mode, WLS apply. *Auto-lock and outer-region regularization are silently inactive* (warnings emitted). |
 | Multi-band joint free | `isoster.multiband.fit_image_multiband(…)` | Detailed in the [multi-band chapter](../technical/1.4.5-multiband.md). |
 
-!!! warning "Forced-photometry caveats"
-    The LSB auto-lock and outer-region regularization are wired
-    only into the regular-mode driver. With `template=…` they emit
-    a `UserWarning` and silently do nothing. Build the template
-    geometry under a clean free fit; let the forced pass just
-    extract.
+:::{admonition} Forced-photometry caveats
+:class: warning
+
+The LSB auto-lock and outer-region regularization are wired
+only into the regular-mode driver. With `template=…` they emit
+a `UserWarning` and silently do nothing. Build the template
+geometry under a clean free fit; let the forced pass just
+extract.
+:::
 
 ## 6. Branch E — batch / robustness knobs
 
 For unattended batch processing (a survey or mock catalogue), two
 flags make the failure modes much more graceful.
 
-!!! example "Recommended batch defaults"
-    ```python
-    config = IsosterConfig(
-        sma0=10.0, maxsma=200.0,
-        max_retry_first_isophote=5,  # retry with perturbed sma0/eps/pa
-        permissive_geometry=True,    # do not poison geometry on one bad iso
-        first_isophote_fail_count=3, # emit FIRST_FEW_ISOPHOTE_FAILURE after 3
-    )
-    ```
+:::{admonition} Recommended batch defaults
+:class: tip
 
-    `max_retry_first_isophote` retries the anchor isophote with
-    perturbed starting geometry (different `sma0`, `eps`, `pa`)
-    when the first fit returns an unacceptable stop code. Without
-    it, a single bad anchor causes the whole fit to silently fall
-    back to just the central pixel. `permissive_geometry=True`
-    propagates the latest fit's geometry even on failure, so one
-    bad isophote does not poison every subsequent SMA in the
-    growth loop.
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=200.0,
+    max_retry_first_isophote=5,  # retry with perturbed sma0/eps/pa
+    permissive_geometry=True,    # do not poison geometry on one bad iso
+    first_isophote_fail_count=3, # emit FIRST_FEW_ISOPHOTE_FAILURE after 3
+)
+```
+
+`max_retry_first_isophote` retries the anchor isophote with
+perturbed starting geometry (different `sma0`, `eps`, `pa`)
+when the first fit returns an unacceptable stop code. Without
+it, a single bad anchor causes the whole fit to silently fall
+back to just the central pixel. `permissive_geometry=True`
+propagates the latest fit's geometry even on failure, so one
+bad isophote does not poison every subsequent SMA in the
+growth loop.
+:::
 
 ## 7. Suggested starting presets
 

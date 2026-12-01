@@ -6,7 +6,6 @@ on:
       - main
     paths:
       - "docs/**"
-      - "mkdocs.yml"
       - ".github/workflows/docs.yml"
       - "benchmarks/draft_timings/**"
       - "benchmarks/performance/reference_speedup.json"
@@ -34,7 +33,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # gh-deploy needs full history to push to gh-pages
+          fetch-depth: 0  # ghp-import pushes to the gh-pages branch
 
       - name: Install uv
         uses: astral-sh/setup-uv@v3
@@ -101,7 +100,8 @@ jobs:
           uv run python benchmarks/timing/check_accuracy_thresholds.py --self-test
 
       - name: Build site (strict)
-        run: uv run mkdocs build --strict
+        # note-style gate: re-read every source, fail on any warning.
+        run: uv run sphinx-build -E -W --keep-going -b html docs _build/html
 
       - name: Configure git identity
         run: |
@@ -109,4 +109,5 @@ jobs:
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Deploy to gh-pages branch
-        run: uv run mkdocs gh-deploy --force --no-history
+        # -n writes .nojekyll, without which GitHub Pages drops the _static folder.
+        run: uv run ghp-import --no-jekyll --no-history --force --push _build/html

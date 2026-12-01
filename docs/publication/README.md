@@ -88,7 +88,7 @@ one machine only.
 | `manuscript-only/` | Sections excised from the public docs because the experiments have not been performed (§1.4.4.8, §1.4.5.9); `huang2013-scientific-analysis.md` there is a round-1 draft marked superseded |
 | `literature/` | Literature notes for the introduction |
 | `latex/` | AASTeX manuscript sources (`.tex`, `.bib`, class/style files) |
-| `references.bib`, `build-html.py` | Bibliography and the HTML preview builder |
+| `references.bib` | Bibliography |
 | `three-way-timing-benchmark-reference.md` | Detailed Stage 4 process, conditions, results, and caveats supporting the paper's short benchmark description |
 
 Deliberately **not** tracked (see `.gitignore`):

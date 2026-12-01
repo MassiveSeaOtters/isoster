@@ -196,7 +196,7 @@ of comparisons.
 - < 0.5 Re (effective radius)
 - 0.5-4 Re
 - 4-8 Re
-# Publication evaluation aperture (2026-09-23)
+## Publication evaluation aperture (2026-09-23)
 
 All future publication benchmark evaluation and QA use a fixed elliptical
 inner radial cut of **2 pixels**, independent of PSF FWHM. This applies to
