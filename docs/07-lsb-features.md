@@ -154,14 +154,14 @@ ellipticity and the position angle:
 sigma_amp = 1-sigma error of a geometry harmonic amplitude on this ring
 sigma_p   = |c_p| * sigma_amp      1-sigma uncertainty of parameter p
 tau_p     = tolerance of p         (centre: a fraction of sma, times sma)
-alpha_p   = lambda * w_p * (sigma_p / tau_p)^2
-            / (1 + lambda * w_p * (sigma_p / tau_p)^2)
+alpha_p   = lambda * (sigma_p / tau_p)^2
+            / (1 + lambda * (sigma_p / tau_p)^2)
 step_p    = (1 - alpha_p) * free step
 ```
 
 `c_p` is the factor that turns a harmonic amplitude into a step of
-parameter `p` (it contains 1 / gradient), `lambda` is
-`outer_reg_strength` and `w_p` is `outer_reg_weights[p]`. Where the data
+parameter `p` (it contains 1 / gradient) and `lambda` is
+`outer_reg_strength`. Where the data
 fix a parameter much better than its tolerance, `alpha_p` is close to 0
 and the ring moves freely. Where they do not, `alpha_p` approaches 1 and
 the ring stays near the previous one. The full formula, with every
@@ -199,12 +199,18 @@ fit's error) into a loss (1.21). Both were removed in 1.3.0, together
 with `outer_reg_mode`, `outer_reg_ref_sma_factor` and the reference
 result keys.
 
-**All three parameters are damped by default.** The default weights are
-`{"center": 1.0, "eps": 1.0, "pa": 1.0}`, in single-band and multi-band
-fits. In the outskirts all four harmonic amplitudes are noise of similar
-size; damping the centre alone only moves the random walk into the
-ellipticity and the position angle. Set a weight to `0.0` only when that
-parameter should intentionally stay undamped.
+**All three parameters are damped by default**, in single-band and
+multi-band fits. In the outskirts all four harmonic amplitudes are noise
+of similar size; damping the centre alone only moves the random walk
+into the ellipticity and the position angle. Set a tolerance to
+`float("inf")` only when that parameter should intentionally stay
+undamped.
+
+**The tolerance is the only per-parameter setting.** Releases up to
+1.2.x also had a per-parameter weight (`outer_reg_weights`). It was
+removed in 1.3.0 because under the new rule a weight would only rescale
+the tolerance: a weight `w` is the same as dividing that parameter's
+tolerance by `sqrt(w)`.
 
 **`geometry_convergence` is switched on.** A damped ring is not allowed
 to chase its harmonic amplitudes below the usual convergence threshold,
@@ -264,11 +270,8 @@ reuses that config in forced-photo mode should see a clear message.
 ### `fix_center=True`
 
 The centre part of the outer regularization acts on the steps of
-`(x0, y0)`; if those are fixed, it has nothing to do. The config
-validator emits a `UserWarning` when
-`use_outer_center_regularization=True` is combined with
-`fix_center=True` and a positive centre weight (and likewise for
-`fix_eps` and `fix_pa`), so the user knows that part is inert.
+`(x0, y0)`; if those are fixed, it has nothing to do. The same holds for
+`fix_eps` and `fix_pa`. No warning is emitted for these combinations.
 
 
 The auto-lock cannot be combined with `fix_center=True` (or `fix_eps`,
@@ -394,16 +397,16 @@ has no section numbers). Key pieces:
   - `outer_reg_strength: float = 3.0`
   - `outer_reg_tolerance: dict = {"center": 0.05, "eps": 0.05, "pa": 0.1}`
     — `center` as a fraction of sma, `eps` dimensionless, `pa` in
-    radians. All three keys are required and must be positive.
-  - `outer_reg_weights: dict = {"center": 1.0, "eps": 1.0, "pa": 1.0}` —
-    per-parameter multipliers of the strength. Set one to `0.0` only
-    when that parameter should intentionally remain undamped.
+    radians. All three keys are required and must be positive. Set one
+    to `float("inf")` only when that parameter should intentionally
+    remain undamped.
   - `outer_reg_sma_onset: Optional[float] = None` — optional ramp in
     radius; `None` means no ramp.
   - `outer_reg_sma_width: Optional[float] = None` — width of that ramp;
     `None` means `0.4 * outer_reg_sma_onset`.
-  - Removed in 1.3.0: `outer_reg_mode` and `outer_reg_ref_sma_factor`.
-    Passing either raises an error that says so.
+  - Removed in 1.3.0: `outer_reg_mode`, `outer_reg_ref_sma_factor` and
+    `outer_reg_weights`. Passing any of them raises an error that says
+    so.
 
 
 - LSB auto-lock fields:
@@ -414,14 +417,8 @@ has no section numbers). Key pieces:
 
 - Validators for the two blocks:
   - `outer_reg_sma_onset < sma0` → warn.
-  - `outer_reg_tolerance` with a missing key or a non-positive value →
-    raises; `outer_reg_weights` with an unknown key → raises.
-  - `fix_center=True` with `outer_reg_weights["center"] > 0` → warn
-    (there is no centre step to damp).
-  - `fix_eps=True` with `outer_reg_weights["eps"] > 0` → warn.
-  - `fix_pa=True` with `outer_reg_weights["pa"] > 0` → warn.
-  - `use_outer_center_regularization=True` with all weights zero → warn
-    (feature is a no-op).
+  - `outer_reg_tolerance` with a missing key, an unknown key or a
+    non-positive value → raises.
   - `use_outer_center_regularization=True` with `simultaneous_harmonics=True`
     → warn (the step damping is not connected to the joint ISOFIT fit, so
     the feature is skipped).
@@ -477,13 +474,14 @@ flag is set and then returns through the forced-photo driver
 
 The per-isophote fitter owns the step damping.
 
-- `_tikhonov_alpha(coeff, lambda_sma, weight)` in `isoster/_shared.py`
+- `_tikhonov_alpha(coeff, lambda_sma)` in `isoster/_shared.py`
   (the name is historical) returns the shrink fraction
-  `alpha = lambda·w·coeff² / (1 + lambda·w·coeff²)` in `[0, 1)`, with
+  `alpha = lambda·coeff² / (1 + lambda·coeff²)` in `[0, 1)`, with
   `coeff = sigma_p / tau_p`. 0 leaves the step untouched; values near 1
-  nearly freeze it.
+  nearly freeze it. An infinite tolerance gives `coeff = 0` and so
+  `alpha = 0`.
 
-- `fit_isophote` reads the settings once per isophote: the weights, the
+- `fit_isophote` reads the settings once per isophote: the
   tolerances (the centre's multiplied by `sma`) and the strength (times
   the optional ramp). The damping is on for outward rings only and is
   off under `simultaneous_harmonics=True`.
@@ -499,8 +497,8 @@ The per-isophote fitter owns the step damping.
   harmonics) then shrinks its step:
 
   ```python
-  if outer_damp_on and weight > 0:
-      alpha = _tikhonov_alpha(coeff * sigma_amp / tolerance, strength, weight)
+  if outer_damp_on:
+      alpha = _tikhonov_alpha(coeff * sigma_amp / tolerance, strength)
       step = (1 - alpha) * step
   ```
 
@@ -532,7 +530,7 @@ trigger, debounce, anchor mutation, marker keys, result-dict keys,
 forced-photo guard, compatibility with existing modes.
 `tests/integration/test_outer_center_regularization.py` covers the outer
 regularization: defaults, config warnings and errors, a fit with all
-weights zero equal to the free fit, reduced step scatter, the lock still
+tolerances infinite equal to the free fit, reduced step scatter, the lock still
 firing with the feature on, the forced-photo guard.
 `tests/unit/test_regularization_scale_free.py` checks that the fit does
 not change when the image is multiplied by a constant (outer and central

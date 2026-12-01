@@ -107,12 +107,12 @@ s_p = \frac{\sigma_p}{\tau_p}
 $$
 
 $$
-\alpha_p = \frac{\lambda \, w_p \, s_p^2}{1 + \lambda \, w_p \, s_p^2}
+\alpha_p = \frac{\lambda \, s_p^2}{1 + \lambda \, s_p^2}
 $$
 
 $$
 \Delta p = (1 - \alpha_p) \, \Delta p_{\rm free}
-= \frac{\Delta p_{\rm free}}{1 + \lambda \, w_p \, s_p^2}
+= \frac{\Delta p_{\rm free}}{1 + \lambda \, s_p^2}
 $$
 
 The symbols:
@@ -122,10 +122,9 @@ The symbols:
 | $\sigma_{\rm amp}$ | 1-sigma error of a geometry harmonic amplitude on this ring: the square root of the mean of the four variances of the first- and second-harmonic amplitudes | image flux |
 | $c_p$ | the factor that turns a harmonic amplitude into a step of parameter $p$ (it contains 1 / gradient) | px / flux for the centre, 1 / flux for `eps`, rad / flux for `pa` |
 | $\sigma_p$ | 1-sigma uncertainty of parameter $p$ on this ring | px, dimensionless, rad |
-| $\tau_p$ | tolerance of parameter $p$ (`outer_reg_tolerance`): the change the data must be able to detect before the ring moves freely. For the centre it is a fraction of the semi-major axis, multiplied by the semi-major axis | px, dimensionless, rad |
+| $\tau_p$ | tolerance of parameter $p$ (`outer_reg_tolerance`): the change the data must be able to detect before the ring moves freely. For the centre it is a fraction of the semi-major axis, multiplied by the semi-major axis. An infinite tolerance gives $s_p = 0$ and leaves the parameter undamped | px, dimensionless, rad |
 | $s_p$ | uncertainty in units of the tolerance | none |
 | $\lambda$ | `outer_reg_strength`, optionally multiplied by a ramp in radius ([section 4](#4-why-noise-scaling-replaces-the-onset-radius)) | none |
-| $w_p$ | `outer_reg_weights[p]`; 0 leaves the parameter undamped | none |
 | $\Delta p_{\rm free}$ | the step the fit would take without the feature | px, dimensionless, rad |
 
 The step factors $c_p$ are the standard ones of the method, with $g$ the
@@ -151,7 +150,7 @@ The tolerance has no flux units. Every quantity in $\alpha_p$ is a
 ratio of two numbers in the same units.
 
 **How to read the numbers.** The step is multiplied by
-$1 / (1 + \lambda w_p s_p^2)$:
+$1 / (1 + \lambda s_p^2)$:
 
 | $s_p$ (uncertainty / tolerance) | step factor, strength 3 | step factor, strength 10 |
 |---:|---:|---:|
@@ -216,8 +215,7 @@ those of the free fit.
 |---|---|---|
 | `use_outer_center_regularization` | `False` | Switch the feature on. The name is historical; the centre, `eps` and `pa` are all damped. |
 | `outer_reg_strength` | `3.0` | $\lambda$ in [section 3](#3-the-rule). `10` is the stronger setting. `0` damps nothing. |
-| `outer_reg_tolerance` | `{"center": 0.05, "eps": 0.05, "pa": 0.1}` | $\tau_p$: `center` as a fraction of the semi-major axis, `eps` dimensionless, `pa` in radians. All three keys are required and must be positive. |
-| `outer_reg_weights` | `{"center": 1.0, "eps": 1.0, "pa": 1.0}` | $w_p$. Set a key to `0` to leave that parameter undamped. Unknown keys are rejected. |
+| `outer_reg_tolerance` | `{"center": 0.05, "eps": 0.05, "pa": 0.1}` | $\tau_p$: `center` as a fraction of the semi-major axis, `eps` dimensionless, `pa` in radians. All three keys are required and must be positive. A smaller value damps that parameter more; `float("inf")` (`.inf` in YAML) leaves it undamped. |
 | `outer_reg_sma_onset` | `None` | Optional radius (pixels) of a ramp on the strength. `None` means no ramp. |
 | `outer_reg_sma_width` | `None` | Width (pixels) of that ramp; `None` means 0.4 × onset. Used only when the onset is set. |
 
@@ -230,9 +228,6 @@ is added.
 
 **Warnings issued when the configuration is built:**
 
-- a positive weight on a parameter that is fixed (`fix_center`,
-  `fix_eps`, `fix_pa`): there is no step to damp;
-- all three weights zero: the feature does nothing;
 - `outer_reg_sma_onset < sma0`: the ramp is already past its midpoint
   on the first ring;
 - `simultaneous_harmonics=True`: the damping is skipped
@@ -489,10 +484,14 @@ galaxy with a real outer twist:
 config = IsosterConfig(
     x0=x0, y0=y0, sma0=10.0, eps=0.2, pa=0.5,
     use_outer_center_regularization=True,
-    outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 0.0},
+    outer_reg_tolerance={"center": 0.05, "eps": 0.05, "pa": float("inf")},
     geometry_convergence=True,
 )
 ```
+
+An infinite tolerance means no change of that parameter is ever
+"too small to measure", so its steps are never shrunk. The other two
+keys keep their default values here.
 
 **Changing a tolerance.** A smaller tolerance damps that parameter
 earlier (at higher signal-to-noise); a larger one damps it later. All
@@ -544,8 +543,24 @@ A variance map is recommended whenever one exists (section 7).
 | result keys `outer_reg_x0_ref`, `outer_reg_y0_ref`, `outer_reg_eps_ref`, `outer_reg_pa_ref` | removed | There is no inner reference any more. Remove code that reads them. |
 | `outer_reg_strength` default `2.0` | default `3.0`, new meaning | An old value does not carry over. Start from the default. |
 | `outer_reg_sma_onset` default `50.0` | default `None` | Drop it unless you want the ramp. |
-| multi-band `outer_reg_weights` default `{1, 0, 0}` | `{1, 1, 1}` | Nothing, unless you relied on the old default. |
+| `outer_reg_weights` (single-band default `{1, 1, 1}`, multi-band default `{1, 0, 0}`) | removed | Delete it. Passing it raises an error that says "removed in 1.3.0". All three parameters are damped by default, in single-band and multi-band. See the note below the table for the equivalent tolerance. |
 | no tolerance | `outer_reg_tolerance` | Keep the default to start. |
+
+**Replacing `outer_reg_weights`.** The weights were removed because
+under the 1.3.0 rule they would duplicate the tolerances: only the
+combination strength × weight / tolerance² would enter the rule. A weight $w$ on a
+parameter with tolerance $\tau$ is the same as a tolerance
+$\tau / \sqrt{w}$ with no weight:
+
+- weight `1`: keep the tolerance;
+- weight `0` (parameter left undamped): set that tolerance to
+  `float("inf")` (`.inf` in a YAML file);
+- weight above 1 (damp that parameter more): lower the tolerance;
+- weight between 0 and 1 (damp it less): raise the tolerance.
+
+This equivalence is about the form of the 1.3.0 rule only. The
+strength itself changed meaning in 1.3.0, so a 1.2.x configuration
+does not carry over number for number in any case.
 
 If you used `outer_reg_mode="solver"` to hold the outer rings to the
 inner shape, use `fix_center` / `fix_eps` / `fix_pa`, the automatic LSB

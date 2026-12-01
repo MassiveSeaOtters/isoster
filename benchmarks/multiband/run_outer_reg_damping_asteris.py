@@ -13,10 +13,10 @@ cutout (object 37484563299062823 by default) and writes:
 
 Configurations:
 1. ``baseline``        — ``use_outer_center_regularization=False``.
-2. ``center-only``     — feature on, ``weights={center: 1, eps: 0, pa: 0}``
-   (the historical single-band default before the {1,1,1} extension).
-3. ``all-axes``        — feature on, ``weights={center: 1, eps: 1, pa: 1}``
-   (Stage-B default; damps all four geometry parameters and prevents
+2. ``center-only``     — feature on, ``outer_reg_tolerance`` infinite for
+   eps and pa, so only the centre is damped.
+3. ``all-axes``        — feature on, default ``outer_reg_tolerance``
+   (damps all four geometry parameters and prevents
    the selector-asymmetry failure mode where center-only damping
    redirects the outer random walk into eps/pa).
 
@@ -48,12 +48,17 @@ HSC_ZP = 27.0
 HSC_PIXEL_SCALE_ARCSEC = 0.168
 ASTERIS_OBJ_ID = "37484563299062823"
 
-# (label, use_outer_reg, weights). Order matters — drives column order
+# Per-parameter tolerances of the outer regularization. ``ALL_AXES`` is the
+# package default; an infinite tolerance leaves that parameter undamped.
+ALL_AXES_TOLERANCE = {"center": 0.05, "eps": 0.05, "pa": 0.1}
+CENTER_ONLY_TOLERANCE = {"center": 0.05, "eps": float("inf"), "pa": float("inf")}
+
+# (label, use_outer_reg, tolerance). Order matters — drives column order
 # in the comparison panel.
 DAMPING_CONFIGS = (
-    ("baseline", False, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
-    ("center-only", True, {"center": 1.0, "eps": 0.0, "pa": 0.0}),
-    ("all-axes", True, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
+    ("baseline", False, ALL_AXES_TOLERANCE),
+    ("center-only", True, CENTER_ONLY_TOLERANCE),
+    ("all-axes", True, ALL_AXES_TOLERANCE),
 )
 
 
@@ -102,7 +107,7 @@ def _uniform_variance_map(image: np.ndarray) -> np.ndarray:
 
 def _build_cfg(
     bands: List[str], h: int, w: int, *,
-    use_outer_reg: bool, weights: Dict[str, float],
+    use_outer_reg: bool, tolerance: Dict[str, float],
 ) -> IsosterConfigMB:
     with warnings.catch_warnings():
         # Suppress the geometry_convergence auto-enable warning during
@@ -117,7 +122,7 @@ def _build_cfg(
             use_outer_center_regularization=use_outer_reg,
             outer_reg_sma_onset=80.0,
             outer_reg_strength=2.0,
-            outer_reg_weights=weights,
+            outer_reg_tolerance=tolerance,
         )
 
 
@@ -245,9 +250,9 @@ def run(
 
     results_by_label: Dict[str, dict] = {}
     stats_by_label: Dict[str, dict] = {}
-    for label, on, weights in DAMPING_CONFIGS:
+    for label, on, tolerance in DAMPING_CONFIGS:
         print(f"=== Running asteris {obj_id} with config={label!r} ===")
-        cfg = _build_cfg(DEMO_BANDS, h, w, use_outer_reg=on, weights=weights)
+        cfg = _build_cfg(DEMO_BANDS, h, w, use_outer_reg=on, tolerance=tolerance)
         res = fit_image_multiband(
             images=images, masks=mask, config=cfg, variance_maps=variance_maps,
         )

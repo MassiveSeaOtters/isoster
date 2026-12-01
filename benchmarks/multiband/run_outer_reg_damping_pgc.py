@@ -11,8 +11,10 @@ writes:
 
 Configurations match the asteris demo:
 1. ``baseline`` — feature off.
-2. ``center-only`` — ``weights={center: 1, eps: 0, pa: 0}``.
-3. ``all-axes`` — ``weights={center: 1, eps: 1, pa: 1}`` (Stage-B default).
+2. ``center-only`` — ``outer_reg_tolerance`` infinite for eps and pa, so
+   only the centre is damped.
+3. ``all-axes`` — the default ``outer_reg_tolerance``; centre, eps and pa
+   are all damped.
 
 Uses the LegacySurvey real invvar maps (no MAD-bias risk in
 sky-std). The PGC006669 cutout's outer-LSB regime is the ideal real-
@@ -44,16 +46,22 @@ from isoster.multiband import (
     plot_qa_summary_mb,
 )
 
+# Per-parameter tolerances of the outer regularization. ``ALL_AXES`` is the
+# package default; an infinite tolerance leaves that parameter undamped.
+ALL_AXES_TOLERANCE = {"center": 0.05, "eps": 0.05, "pa": 0.1}
+CENTER_ONLY_TOLERANCE = {"center": 0.05, "eps": float("inf"), "pa": float("inf")}
+
+# (label, use_outer_reg, tolerance).
 DAMPING_CONFIGS = (
-    ("baseline", False, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
-    ("center-only", True, {"center": 1.0, "eps": 0.0, "pa": 0.0}),
-    ("all-axes", True, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
+    ("baseline", False, ALL_AXES_TOLERANCE),
+    ("center-only", True, CENTER_ONLY_TOLERANCE),
+    ("all-axes", True, ALL_AXES_TOLERANCE),
 )
 
 
 def _build_cfg(
     bands: List[str], maxsma: float, *,
-    use_outer_reg: bool, weights: Dict[str, float],
+    use_outer_reg: bool, tolerance: Dict[str, float],
 ) -> IsosterConfigMB:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -67,7 +75,7 @@ def _build_cfg(
             use_outer_center_regularization=use_outer_reg,
             outer_reg_sma_onset=40.0,  # PGC's outer LSB transition
             outer_reg_strength=2.0,
-            outer_reg_weights=weights,
+            outer_reg_tolerance=tolerance,
         )
 
 
@@ -182,9 +190,9 @@ def run(galaxy_dir: Path, galaxy_prefix: str, out_dir: Path) -> None:
 
     results_by_label: Dict[str, dict] = {}
     stats_by_label: Dict[str, dict] = {}
-    for label, on, weights in DAMPING_CONFIGS:
+    for label, on, tolerance in DAMPING_CONFIGS:
         print(f"=== Running PGC006669 with config={label!r} ===")
-        cfg = _build_cfg(bands, maxsma, use_outer_reg=on, weights=weights)
+        cfg = _build_cfg(bands, maxsma, use_outer_reg=on, tolerance=tolerance)
         res = fit_image_multiband(
             cutout.images, masks_per_band, cfg, variance_maps=cutout.variances,
         )

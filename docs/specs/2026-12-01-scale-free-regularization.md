@@ -37,17 +37,18 @@ On every iteration of an outward ring:
                                            (px for the centre, 1 for eps, rad for PA)
     tau_p     = tolerance of parameter p   (centre: fraction of sma, times sma;
                                             eps: dimensionless; PA: radians)
-    alpha_p   = lambda * w_p * (sigma_p / tau_p)^2 / (1 + lambda * w_p * (sigma_p / tau_p)^2)
+    alpha_p   = lambda * (sigma_p / tau_p)^2 / (1 + lambda * (sigma_p / tau_p)^2)
     step_p    = (1 - alpha_p) * free step
 
 `lambda = outer_reg_strength`, optionally multiplied by the logistic ramp in sma when
 `outer_reg_sma_onset` is set. Every quantity in `alpha_p` is a ratio of two numbers in
 the same units, so the fit does not change when the image is multiplied by a constant.
 Where the data fix a parameter much better than its tolerance the ring moves freely;
-where they do not, it stays near the previous ring.
+where they do not, it stays near the previous ring. An infinite tolerance gives
+`sigma_p / tau_p = 0` and leaves that parameter undamped.
 
 Defaults: `outer_reg_strength = 3.0`, `outer_reg_tolerance = {"center": 0.05, "eps": 0.05,
-"pa": 0.1}`, `outer_reg_weights = {1, 1, 1}`, `outer_reg_sma_onset = None` (no ramp; the
+"pa": 0.1}`, `outer_reg_sma_onset = None` (no ramp; the
 noise scaling replaces it). `geometry_convergence` stays auto-enabled: shrunk steps end a
 ring through geometry stability.
 
@@ -64,6 +65,13 @@ ring through geometry stability.
   fixed reference by another route (the fit records whichever iteration is closest to
   the reference). At strength 1, with it the ellipticity errors in the faint zone were
   1.21 times the free fit's; without it, 0.80.
+- **The per-parameter weights** (`outer_reg_weights`). 2026-12-01, by the user's
+  decision: dropped because they duplicate the tolerances. Only
+  strength x weight / tolerance^2 entered the rule, so a weight `w` with tolerance `tau`
+  is the same as a tolerance `tau / sqrt(w)`, and a weight of 0 is an infinite tolerance.
+  Passing `outer_reg_weights` raises the same "removed in 1.3.0" error as the other
+  removed options. (The tables below were measured with all weights equal to 1, which is
+  the rule as it now stands.)
 
 ### 3. Central regularization
 
@@ -194,7 +202,7 @@ and 10.0 %. It adds the reference machinery back for little gain and was not ado
    `outer_reg_sma_onset` optional, default None; remove `outer_reg_mode`,
    `outer_reg_ref_sma_factor` and the experimental switches.
 2. `isoster/fitting.py`: `sigma_amp` per iteration; damping through
-   `_tikhonov_alpha(c_p * sigma_amp / tau_p, lambda, w_p)`; remove the outer selector
+   `_tikhonov_alpha(c_p * sigma_amp / tau_p, lambda)`; remove the outer selector
    penalty, the pull branches and the reference arguments; central penalty times
    `sigma_amp`.
 3. `isoster/driver.py`: remove `_build_outer_reference` and the reference result keys.

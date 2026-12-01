@@ -1705,19 +1705,12 @@ def fit_isophote_mb(
 
     # --- Outer regularization (step damping) setup, once per isophote ---
     # Same rule as single-band ``isoster.fitting.fit_isophote``: outward rings
-    # only, strength times per-parameter weight, optional logistic ramp in
+    # only, strength with an optional logistic ramp in
     # sma. Skipped under simultaneous_in_loop, whose wider joint solve has
     # no damping hook.
     outer_damp_on = False
     outer_damp_lambda = 0.0
-    outer_damp_w_center = 0.0
-    outer_damp_w_eps = 0.0
-    outer_damp_w_pa = 0.0
     if config.use_outer_center_regularization and not going_inwards and not simul_in_loop:
-        _ow = config.outer_reg_weights
-        outer_damp_w_center = float(_ow.get("center", 0.0))
-        outer_damp_w_eps = float(_ow.get("eps", 0.0))
-        outer_damp_w_pa = float(_ow.get("pa", 0.0))
         # Tolerances: the centre's is a fraction of sma; eps and PA are absolute.
         _tol = config.outer_reg_tolerance
         outer_damp_tau_center = float(_tol["center"]) * sma
@@ -2695,9 +2688,9 @@ def fit_isophote_mb(
                 coeff_c_major = 1.0 / grad_joint
                 aux_minor = -A1 * coeff_c_minor * damping
                 aux_major = -B1 * coeff_c_major * damping
-                if outer_damp_on and outer_damp_w_center > 0.0:
-                    alpha_minor = _tikhonov_alpha(coeff_c_minor * reg_center, outer_damp_lambda, outer_damp_w_center)
-                    alpha_major = _tikhonov_alpha(coeff_c_major * reg_center, outer_damp_lambda, outer_damp_w_center)
+                if outer_damp_on:
+                    alpha_minor = _tikhonov_alpha(coeff_c_minor * reg_center, outer_damp_lambda)
+                    alpha_major = _tikhonov_alpha(coeff_c_major * reg_center, outer_damp_lambda)
                     aux_minor = (1.0 - alpha_minor) * aux_minor
                     aux_major = (1.0 - alpha_major) * aux_major
                 if config.clip_max_shift is not None:
@@ -2715,8 +2708,8 @@ def fit_isophote_mb(
                     denom = -1e-10
                 coeff_pa = 2.0 * (1.0 - eps) / sma / grad_joint / denom
                 pa_corr = A2 * coeff_pa * damping
-                if outer_damp_on and outer_damp_w_pa > 0.0:
-                    alpha_pa = _tikhonov_alpha(coeff_pa * reg_pa, outer_damp_lambda, outer_damp_w_pa)
+                if outer_damp_on:
+                    alpha_pa = _tikhonov_alpha(coeff_pa * reg_pa, outer_damp_lambda)
                     pa_corr = (1.0 - alpha_pa) * pa_corr
                 if config.clip_max_pa is not None:
                     pa_corr = float(np.clip(pa_corr, -config.clip_max_pa, config.clip_max_pa))
@@ -2724,8 +2717,8 @@ def fit_isophote_mb(
             if not config.fix_eps:
                 coeff_eps = 2.0 * (1.0 - eps) / sma / grad_joint
                 eps_corr = B2 * coeff_eps * damping
-                if outer_damp_on and outer_damp_w_eps > 0.0:
-                    alpha_eps = _tikhonov_alpha(coeff_eps * reg_eps, outer_damp_lambda, outer_damp_w_eps)
+                if outer_damp_on:
+                    alpha_eps = _tikhonov_alpha(coeff_eps * reg_eps, outer_damp_lambda)
                     eps_corr = (1.0 - alpha_eps) * eps_corr
                 if config.clip_max_eps is not None:
                     eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))
@@ -2741,8 +2734,8 @@ def fit_isophote_mb(
             if max_idx == 0 and not config.fix_center:
                 coeff = (1.0 - eps) / grad_joint
                 aux = -max_amp * coeff * damping
-                if outer_damp_on and outer_damp_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda, outer_damp_w_center)
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
                     aux = (1.0 - alpha) * aux
                 if config.clip_max_shift is not None:
                     aux = float(np.clip(aux, -config.clip_max_shift, config.clip_max_shift))
@@ -2751,8 +2744,8 @@ def fit_isophote_mb(
             elif max_idx == 1 and not config.fix_center:
                 coeff = 1.0 / grad_joint
                 aux = -max_amp * coeff * damping
-                if outer_damp_on and outer_damp_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda, outer_damp_w_center)
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
                     aux = (1.0 - alpha) * aux
                 if config.clip_max_shift is not None:
                     aux = float(np.clip(aux, -config.clip_max_shift, config.clip_max_shift))
@@ -2764,8 +2757,8 @@ def fit_isophote_mb(
                     denom = -1e-10
                 coeff = 2.0 * (1.0 - eps) / sma / grad_joint / denom
                 pa_corr = max_amp * coeff * damping
-                if outer_damp_on and outer_damp_w_pa > 0.0:
-                    alpha = _tikhonov_alpha(coeff * reg_pa, outer_damp_lambda, outer_damp_w_pa)
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_pa, outer_damp_lambda)
                     pa_corr = (1.0 - alpha) * pa_corr
                 if config.clip_max_pa is not None:
                     pa_corr = float(np.clip(pa_corr, -config.clip_max_pa, config.clip_max_pa))
@@ -2773,8 +2766,8 @@ def fit_isophote_mb(
             elif max_idx == 3 and not config.fix_eps:
                 coeff = 2.0 * (1.0 - eps) / sma / grad_joint
                 eps_corr = max_amp * coeff * damping
-                if outer_damp_on and outer_damp_w_eps > 0.0:
-                    alpha = _tikhonov_alpha(coeff * reg_eps, outer_damp_lambda, outer_damp_w_eps)
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_eps, outer_damp_lambda)
                     eps_corr = (1.0 - alpha) * eps_corr
                 if config.clip_max_eps is not None:
                     eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))

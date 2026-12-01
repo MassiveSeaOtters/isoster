@@ -113,6 +113,12 @@ benchmarks/exhausted/
 - `configs/campaign.publication_single_band_round1.yaml` — the approved compact
   publication roster against the new, read-only campaign mock folders.
 
+The round-1 publication configs (the two above and the dated
+`campaign.publication_*_2026_09_*.yaml` files) read the mock folder
+`publication_single_band_round1_2026_08_28`, which was purged on 2026-11-30.
+They are kept as the record of what round 1 ran and cannot be rerun; round 2
+(`campaign.round2_*.yaml`) superseded them.
+
 ## Arm roster reference
 
 | File | Tool | Arms |

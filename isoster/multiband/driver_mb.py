@@ -12,10 +12,10 @@ single-band :func:`isoster.driver.fit_image` orchestration:
 
 LSB auto-lock and the outer regularization are ported from the
 single-band driver with multi-band semantics: the lock trigger surface
-is the joint combined gradient, the lock anchor is the converged shared
-geometry, and the outer-reference geometry is a flux-weighted mean over
-inward isophotes (weights = reference-band intensity, circular mean on
-``2*pa`` for the PA; see ``docs/10-multiband.md``).
+is the joint combined gradient and the lock anchor is the converged
+shared geometry. The outer regularization needs no driver state: it
+damps each outward geometry step against the ring's own noise inside
+the per-isophote fitter (see ``docs/10-multiband.md``).
 B=1 input delegates to the existing :func:`isoster.driver.fit_image`
 and returns the legacy single-band schema unmodified (decision D14).
 """
@@ -343,7 +343,6 @@ def _delegate_single_band(
         lsb_auto_lock_integrator=config_mb.lsb_auto_lock_integrator,
         use_outer_center_regularization=config_mb.use_outer_center_regularization,
         outer_reg_strength=config_mb.outer_reg_strength,
-        outer_reg_weights=config_mb.outer_reg_weights,
         outer_reg_tolerance=config_mb.outer_reg_tolerance,
         outer_reg_sma_onset=config_mb.outer_reg_sma_onset,
         outer_reg_sma_width=config_mb.outer_reg_sma_width,

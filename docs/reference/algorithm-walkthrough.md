@@ -284,7 +284,7 @@ remainder of outward growth.
 ```{mermaid}
 flowchart TD
     Outward([Outward growth iteration]) --> OR{"use_outer_center<br/>_regularization?"}
-    OR -- yes --> Ramp["Per iteration, per parameter p:<br/>σ_p = 1σ uncertainty of p on this ring<br/>(from the noise of the harmonic amplitudes)<br/>s = σ_p / tolerance_p<br/>step × 1 / (1 + strength · weight · s²)"]
+    OR -- yes --> Ramp["Per iteration, per parameter p:<br/>σ_p = 1σ uncertainty of p on this ring<br/>(from the noise of the harmonic amplitudes)<br/>s = σ_p / tolerance_p<br/>step × 1 / (1 + strength · s²)"]
     Ramp --> AL
     OR -- no --> AL
     AL{"lsb_auto_lock?"}
@@ -320,8 +320,9 @@ hard freeze after it.*
 - The damping is applied in the geometry-update equations (after
   the harmonic fit, before the `clip_max_*` caps), on outward
   rings only. It is skipped under `simultaneous_harmonics=True`.
-- Per-parameter weights `outer_reg_weights={"center", "eps", "pa"}`
-  let you damp some parameters and leave others free.
+- The tolerance is set per parameter (`"center"`, `"eps"`, `"pa"`).
+  A smaller tolerance damps that parameter more; a tolerance of
+  `float("inf")` leaves it free.
 - There is no reference geometry and no onset radius by default
   (`outer_reg_sma_onset=None`). The pull toward an inner reference
   of 1.2.x (`outer_reg_mode="solver"`) was removed in 1.3.0.

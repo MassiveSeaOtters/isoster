@@ -128,13 +128,13 @@ def _prepare_mask_float(mask):
     return mask.astype(np.float64)
 
 
-def _tikhonov_alpha(coeff, lambda_sma, weight):
+def _tikhonov_alpha(coeff, lambda_sma):
     """Return the fraction ``alpha`` in [0, 1) by which a geometry step is shrunk.
 
     The outer regularization multiplies the free step of a parameter by
     ``1 - alpha`` with
 
-        alpha = lambda * w * coeff^2 / (1 + lambda * w * coeff^2)
+        alpha = lambda * coeff^2 / (1 + lambda * coeff^2)
 
     where ``coeff = sigma_p / tau_p`` is the 1-sigma uncertainty of the
     parameter on this ring divided by its tolerance. The ratio has no units,
@@ -152,23 +152,21 @@ def _tikhonov_alpha(coeff, lambda_sma, weight):
     lambda_sma : float
         Regularization strength at this sma (``outer_reg_strength``, times
         the optional logistic ramp).
-    weight : float
-        Per-parameter weight from ``config.outer_reg_weights``.
 
     Returns
     -------
     float
         The shrink fraction, in ``[0, 1)``.
     """
-    if weight <= 0.0 or lambda_sma <= 0.0:
+    if lambda_sma <= 0.0:
         return 0.0
     coeff_sq = coeff * coeff
     if coeff_sq == 0.0 or not np.isfinite(coeff_sq):
         return 0.0
-    denom = 1.0 + lambda_sma * weight * coeff_sq
+    denom = 1.0 + lambda_sma * coeff_sq
     if denom <= 0.0 or not np.isfinite(denom):
         return 0.0
-    return lambda_sma * weight * coeff_sq / denom
+    return lambda_sma * coeff_sq / denom
 
 
 # ---------------------------------------------------------------------------

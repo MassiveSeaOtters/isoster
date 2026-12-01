@@ -3,8 +3,9 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
-# Options removed in 1.3.0 with the pull toward an inner reference geometry.
-_REMOVED_OPTIONS = ("outer_reg_mode", "outer_reg_ref_sma_factor")
+# Options removed in 1.3.0: the pull toward an inner reference geometry, and the
+# per-parameter weights (redundant with the per-parameter tolerances).
+_REMOVED_OPTIONS = ("outer_reg_mode", "outer_reg_ref_sma_factor", "outer_reg_weights")
 
 
 def _reject_removed_options(data):
@@ -15,17 +16,15 @@ def _reject_removed_options(data):
                 raise ValueError(
                     f"`{name}` was removed in 1.3.0: the outer regularization now only damps "
                     f"geometry steps against the ring's own noise (see outer_reg_strength and "
-                    f"outer_reg_tolerance). Delete `{name}` from the configuration."
+                    f"outer_reg_tolerance; a tolerance of infinity leaves that parameter undamped). "
+                    f"Delete `{name}` from the configuration."
                 )
     return data
 
 
-def _check_outer_reg_dicts(weights, tolerance):
-    """Validate the keys of ``outer_reg_weights`` and the keys and values of ``outer_reg_tolerance``."""
+def _check_outer_reg_tolerance(tolerance):
+    """Validate the keys and values of ``outer_reg_tolerance``."""
     axes = {"center", "eps", "pa"}
-    unknown = set(weights.keys()) - axes
-    if unknown:
-        raise ValueError(f"outer_reg_weights contains unknown keys: {sorted(unknown)}. Valid keys: {sorted(axes)}")
     if set(tolerance.keys()) != axes:
         raise ValueError(f"outer_reg_tolerance must have exactly the keys {sorted(axes)}, got {sorted(tolerance)}")
     for axis, value in tolerance.items():
@@ -329,7 +328,7 @@ class IsosterConfig(BaseModel):
         ge=0.0,
         description="Strength of the outer regularization. With s = (1-sigma uncertainty "
         "of a parameter on this ring) / (its tolerance), the step is multiplied by "
-        "1 / (1 + strength * weight * s^2). Default 3.0 reduces the outer wander of the "
+        "1 / (1 + strength * s^2). Default 3.0 reduces the outer wander of the "
         "geometry without a measurable cost in the residual; 10 is a stronger setting.",
     )
     outer_reg_tolerance: dict = Field(
@@ -337,14 +336,8 @@ class IsosterConfig(BaseModel):
         description="Geometry change the data must be able to detect before a ring moves "
         "freely: 'center' as a fraction of sma, 'eps' dimensionless, 'pa' in radians. A "
         "ring whose 1-sigma uncertainty on a parameter equals the tolerance has that "
-        "step halved at strength 1 and weight 1. All three keys are required and must "
-        "be positive.",
-    )
-    outer_reg_weights: dict = Field(
-        default_factory=lambda: {"center": 1.0, "eps": 1.0, "pa": 1.0},
-        description="Per-parameter multipliers of outer_reg_strength (keys 'center', "
-        "'eps', 'pa'). Default {1, 1, 1} treats the three alike; 0 leaves that parameter "
-        "undamped.",
+        "step halved at strength 1. All three keys are required and must "
+        "be positive; float('inf') leaves that parameter undamped.",
     )
     outer_reg_sma_onset: Optional[float] = Field(
         default=None,
@@ -449,7 +442,7 @@ class IsosterConfig(BaseModel):
         unknown_keys = set(self.central_reg_weights.keys()) - valid_reg_keys
         if unknown_keys:
             raise ValueError(f"central_reg_weights contains unknown keys: {unknown_keys}. Valid keys: {valid_reg_keys}")
-        _check_outer_reg_dicts(self.outer_reg_weights, self.outer_reg_tolerance)
+        _check_outer_reg_tolerance(self.outer_reg_tolerance)
 
         # --- Soft warnings for likely misconfigurations ---
 
@@ -522,40 +515,6 @@ class IsosterConfig(BaseModel):
                     f"outer_reg_sma_onset ({self.outer_reg_sma_onset}) < sma0 ({self.sma0}): "
                     f"the outer regularization is already at more than half strength on the "
                     f"first outward ring, so the onset has little effect.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            if self.fix_center and float(self.outer_reg_weights.get("center", 0.0)) > 0.0:
-                warnings.warn(
-                    "use_outer_center_regularization=True with fix_center=True and "
-                    "outer_reg_weights['center']>0: the center is frozen, so there is "
-                    "no center step to damp. Set outer_reg_weights['center']=0 "
-                    "or disable fix_center to silence this warning.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            if self.fix_eps and float(self.outer_reg_weights.get("eps", 0.0)) > 0.0:
-                warnings.warn(
-                    "outer_reg_weights['eps']>0 with fix_eps=True: ellipticity is "
-                    "frozen, so there is no eps step to damp. Set "
-                    "outer_reg_weights['eps']=0 or disable fix_eps.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            if self.fix_pa and float(self.outer_reg_weights.get("pa", 0.0)) > 0.0:
-                warnings.warn(
-                    "outer_reg_weights['pa']>0 with fix_pa=True: position angle is "
-                    "frozen, so there is no pa step to damp. Set "
-                    "outer_reg_weights['pa']=0 or disable fix_pa.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            all_zero = all(float(self.outer_reg_weights.get(k, 0.0)) <= 0.0 for k in ("center", "eps", "pa"))
-            if all_zero:
-                warnings.warn(
-                    "use_outer_center_regularization=True but all outer_reg_weights "
-                    "are zero: no step is damped and the feature is "
-                    "inert. Set at least one of center/eps/pa to a positive value.",
                     UserWarning,
                     stacklevel=2,
                 )

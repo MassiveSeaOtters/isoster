@@ -104,7 +104,7 @@ MULTIBAND_REGULARIZATIONS = {
     # name: (pixel noise of the mock, config options that switch the regularization on)
     "outer": (
         NOISE_SIGMA,
-        dict(use_outer_center_regularization=True, outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0}),
+        dict(use_outer_center_regularization=True),
     ),
     "central": (
         2.0,
@@ -166,7 +166,14 @@ def test_outer_damping_is_negligible_on_bright_rings():
     np.testing.assert_allclose(regularized_geometry, free_geometry, rtol=0.0, atol=1e-4)
 
 
-@pytest.mark.parametrize("removed", [{"outer_reg_mode": "solver"}, {"outer_reg_ref_sma_factor": 2.0}])
+@pytest.mark.parametrize(
+    "removed",
+    [
+        {"outer_reg_mode": "solver"},
+        {"outer_reg_ref_sma_factor": 2.0},
+        {"outer_reg_weights": {"center": 1.0, "eps": 1.0, "pa": 1.0}},
+    ],
+)
 @pytest.mark.parametrize("config_class", [IsosterConfig, IsosterConfigMB])
 def test_removed_options_raise_a_clear_error(config_class, removed):
     required = {"bands": ["g", "r"], "reference_band": "g"} if config_class is IsosterConfigMB else {}
@@ -180,5 +187,4 @@ def test_outer_regularization_defaults():
         config = IsosterConfig(use_outer_center_regularization=True, geometry_convergence=True)
     assert config.outer_reg_strength == 3.0
     assert config.outer_reg_tolerance == {"center": 0.05, "eps": 0.05, "pa": 0.1}
-    assert config.outer_reg_weights == {"center": 1.0, "eps": 1.0, "pa": 1.0}
     assert config.outer_reg_sma_onset is None

@@ -130,10 +130,14 @@ arms:
     outer_reg_strength: 10.0
   reg_outer_center_heavy_5x:
     use_outer_center_regularization: true
-    outer_reg_weights:
-      center: 5.0
-      eps: 1.0
-      pa: 1.0
+    # Five times the default damping of the centre. The removed
+    # outer_reg_weights option expressed this as weight 5; the same thing is
+    # the default centre tolerance divided by sqrt(5): 0.05 / sqrt(5).
+    # (Use `.inf` for a tolerance to leave that parameter undamped.)
+    outer_reg_tolerance:
+      center: 0.022360679774997897
+      eps: 0.05
+      pa: 0.1
   lsb_autolock:
     lsb_auto_lock: true
 

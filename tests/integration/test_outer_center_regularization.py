@@ -7,7 +7,7 @@ Covers:
 - On a contaminated noisy galaxy the outer center drift and the ring-to-ring
   PA scatter drop with the feature on.
 - The fit runs when there are no inward isophotes.
-- Config validation (warnings for onset < sma0, frozen parameters, zero weights).
+- Config validation (warnings for onset < sma0; infinite tolerances leave a parameter undamped).
 - LSB auto-lock still fires when both features are active.
 - Forced-photometry guard: the feature must warn and no-op when a template
   is provided.
@@ -407,7 +407,7 @@ class TestForcedPhotometryGuard:
         assert "use_outer_center_regularization" not in result
 
 
-# --- outer_reg_weights (center / eps / pa) coverage ------------------------
+# --- per-parameter damping (center / eps / pa) coverage --------------------
 
 
 def _count_saturated_outer_eps_steps(isophotes, sma_threshold, clip_max_eps, frac=0.9):
@@ -428,12 +428,12 @@ def _count_saturated_outer_eps_steps(isophotes, sma_threshold, clip_max_eps, fra
     return int(np.sum(deps >= frac * clip_max_eps))
 
 
-class TestFullWeightsSuppressEpsSaturation:
+class TestFullDampingSuppressesEpsSaturation:
     """On a contaminated noisy galaxy, damping the center alone can leave
     saturated (clipped) ring-to-ring eps steps in the outskirts. Damping eps
     and PA as well should not increase their number."""
 
-    def test_full_weights_reduce_eps_saturation(self):
+    def test_full_damping_reduces_eps_saturation(self):
         image = _make_contaminated_truncated_galaxy()
         base = dict(
             x0=100.0,
@@ -450,16 +450,13 @@ class TestFullWeightsSuppressEpsSaturation:
             outer_reg_strength=5.0,
         )
 
+        # An infinite tolerance leaves that parameter undamped.
         cfg_center_only = IsosterConfig(
             **base,
             **outer_kwargs,
-            outer_reg_weights={"center": 1.0, "eps": 0.0, "pa": 0.0},
+            outer_reg_tolerance={"center": 0.05, "eps": float("inf"), "pa": float("inf")},
         )
-        cfg_full = IsosterConfig(
-            **base,
-            **outer_kwargs,
-            outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-        )
+        cfg_full = IsosterConfig(**base, **outer_kwargs)
 
         res_center = fit_image(image, None, cfg_center_only)
         res_full = fit_image(image, None, cfg_full)
@@ -473,49 +470,9 @@ class TestFullWeightsSuppressEpsSaturation:
             res_full["isophotes"], sma_threshold=30.0, clip_max_eps=clip_max_eps
         )
         assert n_sat_full <= n_sat_center, (
-            f"full weights should not produce MORE saturated delta eps steps: "
+            f"damping all three should not produce MORE saturated delta eps steps: "
             f"center-only={n_sat_center}, full={n_sat_full}"
         )
-
-
-class TestOuterRegWeightsValidation:
-    """Config-level warnings for degenerate weight combinations."""
-
-    def test_all_zero_weights_warns(self):
-        with pytest.warns(UserWarning, match="all outer_reg_weights are zero"):
-            IsosterConfig(
-                x0=100.0,
-                y0=100.0,
-                sma0=10.0,
-                maxsma=40.0,
-                use_outer_center_regularization=True,
-                outer_reg_weights={"center": 0.0, "eps": 0.0, "pa": 0.0},
-            )
-
-    def test_fix_eps_with_eps_weight_warns(self):
-        with pytest.warns(UserWarning, match="fix_eps=True"):
-            IsosterConfig(
-                x0=100.0,
-                y0=100.0,
-                sma0=10.0,
-                maxsma=40.0,
-                fix_eps=True,
-                eps=0.3,
-                use_outer_center_regularization=True,
-                outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 0.0},
-            )
-
-    def test_fix_pa_with_pa_weight_warns(self):
-        with pytest.warns(UserWarning, match="fix_pa=True"):
-            IsosterConfig(
-                x0=100.0,
-                y0=100.0,
-                sma0=10.0,
-                maxsma=40.0,
-                fix_pa=True,
-                use_outer_center_regularization=True,
-                outer_reg_weights={"center": 1.0, "eps": 0.0, "pa": 1.0},
-            )
 
 
 # --- step damping coverage ---------------------------------------------------
@@ -545,11 +502,6 @@ def _pa_step_std_outer(result, sma_threshold):
 class TestStepDamping:
     """Tests for the step damping of the outer regularization."""
 
-    def test_default_weights_are_full(self):
-        """Default outer_reg_weights damp center, eps, and pa uniformly."""
-        cfg = IsosterConfig(x0=100.0, y0=100.0, maxsma=40.0)
-        assert cfg.outer_reg_weights == {"center": 1.0, "eps": 1.0, "pa": 1.0}
-
     def test_sma_width_auto_computes_when_none(self):
         """outer_reg_sma_width defaults to None and is auto-computed as
         0.4 * onset inside the fitting code. Expert users can still set it."""
@@ -570,30 +522,31 @@ class TestStepDamping:
         )
         assert cfg_explicit.outer_reg_sma_width == 15.0
 
-    def test_zero_weights_equals_no_reg(self):
-        """With all weights zero the fit must reproduce the unregularized
-        fit exactly: no step is damped."""
+    def test_infinite_tolerances_equal_no_reg(self):
+        """A tolerance of infinity leaves that parameter undamped, so with all
+        three infinite the fit must reproduce the unregularized fit exactly."""
         image = _make_contaminated_truncated_galaxy()
         # The feature auto-enables geometry_convergence, so the flag-off run
         # carries it explicitly to keep the two fits comparable.
         base = dict(x0=100.0, y0=100.0, sma0=8.0, minsma=2.0, maxsma=90.0, astep=0.15, geometry_convergence=True)
         cfg_off = IsosterConfig(**base)
-        cfg_zero = IsosterConfig(
+        infinity = float("inf")
+        cfg_infinite = IsosterConfig(
             **base,
             use_outer_center_regularization=True,
             outer_reg_strength=5.0,
-            outer_reg_weights={"center": 0.0, "eps": 0.0, "pa": 0.0},
+            outer_reg_tolerance={"center": infinity, "eps": infinity, "pa": infinity},
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             res_off = fit_image(image, None, cfg_off)
-            res_zero = fit_image(image, None, cfg_zero)
+            res_infinite = fit_image(image, None, cfg_infinite)
         iso_off = res_off["isophotes"]
-        iso_zero = res_zero["isophotes"]
-        assert len(iso_off) == len(iso_zero)
-        for a, b in zip(iso_off, iso_zero):
+        iso_infinite = res_infinite["isophotes"]
+        assert len(iso_off) == len(iso_infinite)
+        for a, b in zip(iso_off, iso_infinite):
             for key in ("x0", "y0", "eps", "pa", "sma"):
-                assert a[key] == b[key], f"zero weights diverged from no-reg at key={key}"
+                assert a[key] == b[key], f"infinite tolerances diverged from no-reg at key={key}"
 
     def test_damping_mode_reduces_pa_step_variance(self):
         """On the contaminated mock the damping should yield a smaller
@@ -607,7 +560,6 @@ class TestStepDamping:
             outer_reg_sma_onset=30.0,
             outer_reg_sma_width=8.0,
             outer_reg_strength=5.0,
-            outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -638,26 +590,28 @@ class TestStepDamping:
 class TestTikhonovAlphaHelper:
     """Unit-level sanity checks for the _tikhonov_alpha shrink fraction."""
 
-    def test_alpha_zero_when_weight_zero(self):
+    def test_alpha_zero_when_tolerance_infinite(self):
+        """The fitters pass ``coeff = sigma_p / tau_p``; an infinite tolerance
+        gives ``coeff = 0`` and so no damping."""
         from isoster.fitting import _tikhonov_alpha
 
-        assert _tikhonov_alpha(coeff=1.0, lambda_sma=2.0, weight=0.0) == 0.0
+        assert _tikhonov_alpha(coeff=1.0 / float("inf"), lambda_sma=2.0) == 0.0
 
     def test_alpha_zero_when_lambda_zero(self):
         from isoster.fitting import _tikhonov_alpha
 
-        assert _tikhonov_alpha(coeff=1.0, lambda_sma=0.0, weight=1.0) == 0.0
+        assert _tikhonov_alpha(coeff=1.0, lambda_sma=0.0) == 0.0
 
     def test_alpha_in_unit_interval(self):
         from isoster.fitting import _tikhonov_alpha
 
-        for coeff, lam, w in [(0.5, 1.0, 1.0), (3.0, 5.0, 2.0), (1e-6, 100.0, 100.0)]:
-            a = _tikhonov_alpha(coeff, lam, w)
+        for coeff, lam in [(0.5, 1.0), (3.0, 10.0), (1e-6, 1e4)]:
+            a = _tikhonov_alpha(coeff, lam)
             assert 0.0 <= a < 1.0
 
     def test_alpha_monotone_in_lambda(self):
         from isoster.fitting import _tikhonov_alpha
 
-        a_low = _tikhonov_alpha(coeff=1.0, lambda_sma=0.1, weight=1.0)
-        a_hi = _tikhonov_alpha(coeff=1.0, lambda_sma=10.0, weight=1.0)
+        a_low = _tikhonov_alpha(coeff=1.0, lambda_sma=0.1)
+        a_hi = _tikhonov_alpha(coeff=1.0, lambda_sma=10.0)
         assert a_hi > a_low

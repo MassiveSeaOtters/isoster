@@ -86,7 +86,7 @@ whether the feature you want is available in this code path.
 |---|---|---|
 | 1 | Joint multi-band fit (shared geometry, per-band intensities + harmonics) | ✅ shipped |
 | A | `integrator='median'` for `intens_<b>` (decoupled mode) | ✅ shipped |
-| B | `outer_reg_*` step damping measured against the ring's own noise (1.3.0 rule; default `outer_reg_weights = {1, 1, 1}`, as in single-band) | ✅ shipped |
+| B | `outer_reg_*` step damping measured against the ring's own noise (1.3.0 rule; centre, eps and PA all damped by default, as in single-band) | ✅ shipped |
 | C | `lsb_auto_lock` family (matrix-mode lock, anchor capture, debounce) | ✅ shipped |
 | D | `compute_cog` per-band curve-of-growth + `sky_offsets` post-hoc kwarg | ✅ shipped |
 | F | `central_reg_*` (central geometry penalty, in noise units since 1.3.0) | ✅ shipped |
@@ -966,7 +966,7 @@ parameter on the ring:
 sigma_amp = 1-sigma error of a shared geometry harmonic amplitude
             (root mean of the four variances, from the joint fit's covariance)
 s_p       = |c_p| * sigma_amp / tolerance_p
-step_p    = free step / (1 + outer_reg_strength * outer_reg_weights[p] * s_p^2)
+step_p    = free step / (1 + outer_reg_strength * s_p^2)
 ```
 
 ``c_p`` is the factor that turns a harmonic amplitude into a step of
@@ -982,24 +982,27 @@ Two things to know in multi-band:
 - The step damping is not applied under
   ``multiband_higher_harmonics='simultaneous_in_loop'`` (no warning is
   emitted for that combination).
-- The default weights are ``{1, 1, 1}`` since 1.3.0 (they were
-  ``{1, 0, 0}`` in 1.2.x).
+- The centre, the ellipticity and the position angle are all damped by
+  default since 1.3.0 (in 1.2.x only the centre was). To leave one
+  undamped, set its tolerance to ``float("inf")``.
 
-Six fields:
+Five fields:
 
 | Field | Default | Notes |
 |---|---|---|
 | ``use_outer_center_regularization`` | ``False`` | Master toggle. |
 | ``outer_reg_strength`` | ``3.0`` | Strength of the damping; ``10`` is a stronger setting. |
-| ``outer_reg_tolerance`` | ``{center: 0.05, eps: 0.05, pa: 0.1}`` | Change the data must be able to detect before a ring moves freely: ``center`` as a fraction of sma, ``eps`` dimensionless, ``pa`` in radians. All three keys required, all positive. |
-| ``outer_reg_weights`` | ``{center: 1, eps: 1, pa: 1}`` | Per-parameter multipliers of the strength; 0 leaves that parameter undamped. Unknown keys are rejected. |
+| ``outer_reg_tolerance`` | ``{center: 0.05, eps: 0.05, pa: 0.1}`` | Change the data must be able to detect before a ring moves freely: ``center`` as a fraction of sma, ``eps`` dimensionless, ``pa`` in radians. All three keys required, all positive; a smaller value damps that parameter more and ``float("inf")`` leaves it undamped. |
 | ``outer_reg_sma_onset`` | ``None`` | Optional radius (pixels) of a logistic ramp on the strength. ``None``: no ramp; the noise scaling alone keeps bright rings free. |
 | ``outer_reg_sma_width`` | ``None`` (auto = ``0.4 * onset``) | Width of that ramp; only used when the onset is set. |
 
-**Removed in 1.3.0.** ``outer_reg_mode`` and
-``outer_reg_ref_sma_factor`` no longer exist; passing either raises an
-error that says "removed in 1.3.0". The reference geometry built by the
-driver was removed with them.
+**Removed in 1.3.0.** ``outer_reg_mode``,
+``outer_reg_ref_sma_factor`` and ``outer_reg_weights`` no longer exist;
+passing any of them raises an error that says "removed in 1.3.0". The
+reference geometry built by the driver was removed with the first two.
+The weights duplicated the tolerances: a weight ``w`` is the same as
+dividing that parameter's tolerance by ``sqrt(w)``, and a weight of 0 is
+a tolerance of ``float("inf")``.
 
 **Auto-enable.** With ``use_outer_center_regularization=True`` and
 default ``geometry_convergence=False``, the validator emits a
@@ -1009,13 +1012,9 @@ isophotes with no change to recorded geometry — pure cost.
 Suppress the warning by setting ``geometry_convergence=True``
 explicitly.
 
-**Sanity warnings.** The validator also emits warnings for:
-
-- ``outer_reg_sma_onset < sma0`` (the ramp is already past its midpoint
-  on the first ring).
-- All ``outer_reg_weights`` zero (feature is inert).
-- ``fix_<axis>=True`` with ``outer_reg_weights[<axis>]>0`` (the
-  parameter is frozen, so there is no step to damp).
+**Sanity warning.** The validator also emits a warning for
+``outer_reg_sma_onset < sma0`` (the ramp is already past its midpoint
+on the first ring).
 
 **Benchmarks.** The Asteris timing table and the PGC006669 strength ×
 weights sweep that stood here were measured with the 1.2.x rule and

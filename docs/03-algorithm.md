@@ -98,7 +98,7 @@ With the default `geometry_update_mode="largest"`, the dominant first/second har
 
 Constraint flags (`fix_center`, `fix_pa`, `fix_eps`) zero the corresponding harmonic terms in the dominance selection step.
 
-With `use_outer_center_regularization=True`, each step of an outward ring is then multiplied by `1 / (1 + strength * weight * s^2)`, where `s` is the 1-sigma uncertainty of that parameter on the ring (its step-per-amplitude factor times `sigma_amp`) divided by its tolerance (`outer_reg_tolerance`). The factor is applied before the `clip_max_*` caps. Inward rings are never damped, and the feature is skipped under `simultaneous_harmonics=True`. See `docs/08-outer-regularization.md`.
+With `use_outer_center_regularization=True`, each step of an outward ring is then multiplied by `1 / (1 + strength * s^2)`, where `s` is the 1-sigma uncertainty of that parameter on the ring (its step-per-amplitude factor times `sigma_amp`) divided by its tolerance (`outer_reg_tolerance`). The factor is applied before the `clip_max_*` caps. Inward rings are never damped, and the feature is skipped under `simultaneous_harmonics=True`. See `docs/08-outer-regularization.md`.
 
 `geometry_update_mode="simultaneous"` applies all four corrections in every iteration instead; the total center shift is then clipped at `max(clip_max_shift, 0.05*sma)`.
 

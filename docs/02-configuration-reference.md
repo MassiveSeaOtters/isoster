@@ -3,7 +3,7 @@
 ## Overview
 
 `IsosterConfig` is a Pydantic model that defines all tunable parameters for the isophote
-fitting algorithm. It contains 66 parameters organized into the 14 sections below, covering
+fitting algorithm. It contains 65 parameters organized into the 14 sections below, covering
 geometry initialization, fitting control, quality control, output options, and advanced
 algorithm modes.
 
@@ -437,7 +437,7 @@ ring's own data can measure the parameter:
 
 ```
 s_p  = (1-sigma uncertainty of parameter p on this ring) / (tolerance of p)
-step = free step / (1 + outer_reg_strength * outer_reg_weights[p] * s_p^2)
+step = free step / (1 + outer_reg_strength * s_p^2)
 ```
 
 A bright ring, which measures the parameter much better than the
@@ -456,22 +456,24 @@ limitations: `docs/08-outer-regularization.md`.
 |-----------|---------|------|-------------|
 | `use_outer_center_regularization` | `False` | `bool` | Enable the outer regularization. When `False`, the fit is unchanged. |
 | `outer_reg_strength` | `3.0` | `float` (≥ 0) | Strength of the damping (formula above). The default reduces the outer wander of the geometry without a measurable cost in the residual; `10` is a stronger setting. |
-| `outer_reg_tolerance` | `{'center': 0.05, 'eps': 0.05, 'pa': 0.1}` | `dict` | Geometry change the data must be able to detect before a ring moves freely: `center` as a fraction of sma, `eps` dimensionless, `pa` in radians. A ring whose 1-sigma uncertainty on a parameter equals the tolerance has that step halved at strength 1 and weight 1. All three keys are required and must be positive. |
-| `outer_reg_weights` | `{'center': 1.0, 'eps': 1.0, 'pa': 1.0}` | `dict` | Per-parameter multipliers of `outer_reg_strength`. `0` leaves that parameter undamped. Unknown keys are rejected. |
+| `outer_reg_tolerance` | `{'center': 0.05, 'eps': 0.05, 'pa': 0.1}` | `dict` | Geometry change the data must be able to detect before a ring moves freely: `center` as a fraction of sma, `eps` dimensionless, `pa` in radians. A ring whose 1-sigma uncertainty on a parameter equals the tolerance has that step halved at strength 1. A smaller tolerance damps that parameter more. All three keys are required and must be positive; `float('inf')` (`.inf` in YAML) leaves that parameter undamped. |
 | `outer_reg_sma_onset` | `None` | `float` (> 0) or `None` | Optional radius (pixels) at which the feature switches on. `None`: the full strength applies at every outward ring, and the noise scaling alone keeps bright rings free. When set, the strength is multiplied by `1 / (1 + exp(-(sma - onset) / width))`. |
 | `outer_reg_sma_width` | `None` | `float` (> 0) or `None` | Width (pixels) of that ramp; only used when `outer_reg_sma_onset` is set. `None` means `0.4 * outer_reg_sma_onset`. |
 
 **Removed in 1.3.0:** `outer_reg_mode` and `outer_reg_ref_sma_factor`
-(the pull toward an inner reference geometry). Passing either raises an
-error that says "removed in 1.3.0"; delete it from the configuration.
-See `docs/08-outer-regularization.md`, section 9.
+(the pull toward an inner reference geometry), and `outer_reg_weights`
+(the per-parameter weights, which duplicated the tolerances: a weight
+`w` is the same as dividing that parameter's tolerance by `sqrt(w)`, and
+a weight of `0` is a tolerance of `float('inf')`). Passing any of them
+raises an error that says "removed in 1.3.0"; delete it from the
+configuration. See `docs/08-outer-regularization.md`, section 9.
 
 **Interaction notes:**
 
 - **With `lsb_auto_lock`**: the two can be used together. The regularization damps the rings before the lock fires; after the lock the geometry is fixed and there is nothing left to damp.
 - **Outward rings only**: inward rings are never damped.
 - **`outer_reg_sma_onset < sma0`**: the ramp is already past its midpoint on the first ring, so the onset has little effect; a `UserWarning` is emitted at config time.
-- **Fixed geometry flags**: a positive weight on a fixed parameter is inert because that parameter never moves; a `UserWarning` is emitted at config time for `fix_center`, `fix_pa`, or `fix_eps` when the corresponding `outer_reg_weights` entry is positive. A `UserWarning` is also emitted when all three weights are zero.
+- **Fixed geometry flags**: a parameter held by `fix_center`, `fix_pa`, or `fix_eps` never moves, so there is no step to damp for it. No warning is emitted.
 - **Forced photometry unaffected**: the feature applies only to regular `fit_image` calls. When combined with template-based forced photometry, `fit_image` emits a `UserWarning` and the feature is silently inactive.
 - **Sampling / harmonic modes**: no interaction with `use_eccentric_anomaly`. With `simultaneous_harmonics=True` the feature is skipped for the whole fit, because the step damping is not connected to the joint ISOFIT fit; a `UserWarning` is emitted at config time.
 - **`geometry_convergence`**: enabling this feature sets `geometry_convergence=True`, with a `UserWarning` if it was left at `False`. A damped ring ends when its geometry stops changing.

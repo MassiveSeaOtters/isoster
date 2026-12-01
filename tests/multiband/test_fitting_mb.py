@@ -989,7 +989,6 @@ def test_fit_isophote_mb_outer_damping_negligible_on_bright_ring():
             geometry_convergence=True,
             use_outer_center_regularization=True,
             outer_reg_strength=10.0,
-            outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
         )
     out_off = fit_isophote_mb(
         images=[img, img],
@@ -1046,7 +1045,6 @@ def test_fit_isophote_mb_outer_damping_active_on_faint_ring():
             outer_reg_sma_onset=10.0,
             outer_reg_sma_width=2.0,
             outer_reg_strength=8.0,  # strong damper for a clear signal
-            outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
         )
     seed_geom = {"x0": 128.0, "y0": 128.0, "eps": 0.2, "pa": 0.0}
 

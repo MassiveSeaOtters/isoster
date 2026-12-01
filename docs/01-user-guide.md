@@ -176,7 +176,7 @@ The lock is wired only into the regular-mode driver. When combined with template
 
 ### Outer Region Center Regularization
 
-The automatic LSB lock is a hard switch: once the detector trips, the geometry is frozen. The outer regularization is a *soft* complement that never freezes anything. On every outward ring it shrinks each geometry step (center, ellipticity, position angle) according to how well that ring's own data can measure the parameter. A bright ring moves freely; a ring lost in the noise stays close to the ring before it. (The name of the switch is historical: all three parameters are damped, through `outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0}`. Set a weight to `0.0` to leave that parameter undamped.)
+The automatic LSB lock is a hard switch: once the detector trips, the geometry is frozen. The outer regularization is a *soft* complement that never freezes anything. On every outward ring it shrinks each geometry step (center, ellipticity, position angle) according to how well that ring's own data can measure the parameter. A bright ring moves freely; a ring lost in the noise stays close to the ring before it. (The name of the switch is historical: all three parameters are damped. To leave one of them undamped, set its entry in `outer_reg_tolerance` to `float("inf")`.)
 
 **When to turn it on.** The feature is disabled by default. Turn it on when the geometry of the faint outer rings wanders because of noise. On 200 SGA-2020 galaxies the default strength cut the outer wander of the geometry by about a third without a measurable cost in the image residual; on mocks with a known answer it reduced the ellipticity and position-angle errors of the faint rings to about 0.6 of the free fit's and did no harm to the bright rings.
 
@@ -205,7 +205,7 @@ How it works:
 
 1. On each iteration of an outward ring, the fit takes the 1-sigma error of the geometry harmonic amplitudes on that ring and converts it into a 1-sigma uncertainty of each geometry parameter.
 2. That uncertainty is divided by a tolerance (`outer_reg_tolerance`; default 0.05 of the semi-major axis for the center, 0.05 for the ellipticity, 0.1 rad for the position angle). Call the ratio `s`.
-3. The step of that parameter is multiplied by `1 / (1 + outer_reg_strength * weight * s**2)`.
+3. The step of that parameter is multiplied by `1 / (1 + outer_reg_strength * s**2)`. A smaller tolerance damps that parameter more; a tolerance of `float("inf")` gives `s = 0` and leaves it undamped.
 4. Both numbers in the ratio have the same units, so the fit does not change when the image is multiplied by a constant. (Up to 1.2.4 it did.)
 5. When `lsb_auto_lock=True` fires, the geometry of the remaining rings is fixed and the regularization has nothing left to damp.
 
@@ -221,12 +221,12 @@ Interaction with existing flags:
 
 - **Independent from `lsb_auto_lock`**: either can run alone or both together.
 - **`outer_reg_sma_onset`** (optional, default `None`): a radius in pixels at which the feature ramps on. It is not needed, because the noise scaling already leaves bright rings free. If it is set below `sma0`, a `UserWarning` is emitted.
-- **Fixed geometry flags**: a positive weight on a fixed parameter is inert because that parameter never moves; a `UserWarning` is emitted at config time for `fix_center`, `fix_pa`, or `fix_eps` when the corresponding `outer_reg_weights` entry is positive.
+- **Fixed geometry flags**: a parameter held by `fix_center`, `fix_pa`, or `fix_eps` never moves, so there is no step to damp for it. No warning is emitted.
 - **Forced photometry (`template=[...]`)**: the feature is wired only into the regular-mode driver. When combined with a template, `fit_image` emits a `UserWarning` and the feature is silently inactive.
 - **Sampling / harmonic modes**: no interaction with `use_eccentric_anomaly`. With `simultaneous_harmonics=True` the feature is skipped for the whole fit, and a `UserWarning` is emitted at config time.
 - **`geometry_convergence`**: enabling the feature sets `geometry_convergence=True`, with a `UserWarning` if it was left at `False`.
 
-**Coming from 1.2.x.** `outer_reg_mode`, `outer_reg_ref_sma_factor` and the result keys `outer_reg_x0_ref`, `outer_reg_y0_ref`, `outer_reg_eps_ref`, `outer_reg_pa_ref` were removed in 1.3.0; passing a removed option raises an error. The strength has a new meaning and an old value does not carry over. See `docs/08-outer-regularization.md` for the formula, the evidence and the migration table.
+**Coming from 1.2.x.** `outer_reg_mode`, `outer_reg_ref_sma_factor`, `outer_reg_weights` and the result keys `outer_reg_x0_ref`, `outer_reg_y0_ref`, `outer_reg_eps_ref`, `outer_reg_pa_ref` were removed in 1.3.0; passing a removed option raises an error. The strength has a new meaning and an old value does not carry over. See `docs/08-outer-regularization.md` for the formula, the evidence and the migration table.
 
 ### Using Variance Maps (WLS Fitting)
 

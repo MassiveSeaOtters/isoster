@@ -35,7 +35,7 @@ from typing import Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field, model_validator
 
-from ..config import _check_outer_reg_dicts, _reject_removed_options
+from ..config import _check_outer_reg_tolerance, _reject_removed_options
 
 # Band-name regex: must start with a letter, then letters/digits/underscores
 # only. Hyphens and other punctuation are rejected so that band strings
@@ -525,7 +525,7 @@ class IsosterConfigMB(BaseModel):
         ge=0.0,
         description="Strength of the outer regularization. With s = (1-sigma "
         "uncertainty of a parameter on this ring) / (its tolerance), the step "
-        "is multiplied by ``1 / (1 + strength * weight * s^2)``. Default 3.0 "
+        "is multiplied by ``1 / (1 + strength * s^2)``. Default 3.0 "
         "as in single-band; 10 is a stronger setting.",
     )
     outer_reg_tolerance: Dict[str, float] = Field(
@@ -534,16 +534,8 @@ class IsosterConfigMB(BaseModel):
         "ring moves freely: ``center`` as a fraction of sma, ``eps`` "
         "dimensionless, ``pa`` in radians. A ring whose 1-sigma uncertainty "
         "on a parameter equals the tolerance has that step halved at "
-        "strength 1 and weight 1. All three keys are required and must be "
-        "positive.",
-    )
-    outer_reg_weights: Dict[str, float] = Field(
-        default_factory=lambda: {"center": 1.0, "eps": 1.0, "pa": 1.0},
-        description="Per-parameter multipliers of ``outer_reg_strength`` "
-        "(keys ``center``, ``eps``, ``pa``); 0 leaves that parameter "
-        "undamped and unknown keys are rejected. Default ``{1, 1, 1}``, as in "
-        "single-band: the noise scaling already leaves well-measured "
-        "parameters free.",
+        "strength 1. All three keys are required and must be positive; "
+        "``float('inf')`` leaves that parameter undamped.",
     )
     outer_reg_sma_onset: Optional[float] = Field(
         default=None,
@@ -881,7 +873,7 @@ class IsosterConfigMB(BaseModel):
             )
 
         # --- Outer regularization sanity ---
-        _check_outer_reg_dicts(self.outer_reg_weights, self.outer_reg_tolerance)
+        _check_outer_reg_tolerance(self.outer_reg_tolerance)
         if self.use_outer_center_regularization:
             if self.outer_reg_sma_onset is not None and self.outer_reg_sma_onset < self.sma0:
                 warnings.warn(
@@ -889,26 +881,6 @@ class IsosterConfigMB(BaseModel):
                     f"({self.sma0}): the outer regularization is already at "
                     f"more than half strength on the first outward ring, so "
                     f"the onset has little effect.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            for axis in ("center", "eps", "pa"):
-                fixed = {"center": "fix_center", "eps": "fix_eps", "pa": "fix_pa"}[axis]
-                if getattr(self, fixed) and float(self.outer_reg_weights.get(axis, 0.0)) > 0.0:
-                    warnings.warn(
-                        f"outer_reg_weights[{axis!r}]>0 with {fixed}=True: "
-                        f"the {axis} parameter is frozen, so there is no "
-                        f"{axis} step to damp. Set "
-                        f"outer_reg_weights[{axis!r}]=0 or disable {fixed}.",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-            if all(float(self.outer_reg_weights.get(k, 0.0)) <= 0.0 for k in ("center", "eps", "pa")):
-                warnings.warn(
-                    "use_outer_center_regularization=True but all "
-                    "outer_reg_weights are zero: no step is damped and the "
-                    "feature is inert. Set at least one of "
-                    "center/eps/pa to a positive value.",
                     UserWarning,
                     stacklevel=2,
                 )

@@ -66,22 +66,6 @@ def test_native_output_pa_is_still_converted_once(tmp_path):
     assert rows[0]["pa"] == pytest.approx(np.deg2rad(30))
 
 
-def test_reference_phase_does_not_mutate_full_campaign():
-    from benchmarks.exhausted.campaigns.run_autoprof_pa_correction import phase_plan
-    from benchmarks.exhausted.orchestrator.config_loader import load_campaign
-
-    try:
-        plan = load_campaign("benchmarks/exhausted/configs/campaign.publication_autoprof_pa_gate_2026_09_11.yaml")
-    except FileNotFoundError as exc:
-        # The round-1 mock images this campaign reads were purged on 2026-11-30.
-        pytest.skip(f"campaign data not on disk: {exc}")
-    reference = phase_plan(plan, "isoster")
-    assert reference.tools["isoster"].enabled
-    assert not reference.tools["autoprof"].enabled
-    assert not reference.raw["tools"]["autoprof"]["enabled"]
-    assert plan.tools["autoprof"].enabled and plan.raw["tools"]["autoprof"]["enabled"]
-
-
 def test_background_audit_distinguishes_retry_trigger_from_policy():
     from benchmarks.exhausted.campaigns.run_autoprof_pa_correction import requested_options
     from benchmarks.exhausted.fitters.autoprof_fitter import _small_image_fallback_delta
