@@ -17,7 +17,7 @@ docs/agent/
 #   reference/*.pdf, *.txt  — third-party published papers. Large, and not ours
 #                             to redistribute. Keep on disk only.
 #   html/, latex/outputs/,
-#   latex/manuscript.pdf    — build products of build-html.py and pdflatex.
+#   latex/manuscript.pdf    — build products of pdflatex (html/ came from the removed build-html.py).
 #   draft-superseded-*/     — dead copies retained pending manual deletion.
 #
 # Note these files are tracked but still NOT published on the docs site;
