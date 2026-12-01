@@ -818,7 +818,9 @@ def _fit_image_template_forced_mb(
         "loose_validity": config.loose_validity,
         "multiband_higher_harmonics": config.multiband_higher_harmonics,
         "harmonic_orders": list(config.harmonic_orders),
-        "harmonics_shared": config.multiband_higher_harmonics != "independent",
+        # Forced mode always measures per-band, already-normalized harmonics
+        # (_attach_per_band_harmonics), so nothing may normalize them again at plot time.
+        "harmonics_shared": False,
         # Stage-H: surface forced-mode metadata so downstream tooling
         # can detect the workflow and show appropriate banners.
         "forced_photometry_mode": True,
@@ -895,8 +897,8 @@ def fit_image_multiband(
         ``'reference_band'``, ``'band_weights'``, ``'variance_mode'``,
         ``'fit_per_band_intens_jointly'``, ``'loose_validity'``,
         ``'multiband_higher_harmonics'``, ``'harmonic_orders'``, and
-        ``'harmonics_shared'`` (False only when
-        ``multiband_higher_harmonics='independent'``).
+        ``'harmonics_shared'`` (False when
+        ``multiband_higher_harmonics='independent'``, and always in forced mode).
         Conditional keys: ``'first_isophote_failure'`` when the anchor
         and all retry/probe attempts fail, ``'first_isophote_retry_log'``
         when first-isophote retries were attempted, and

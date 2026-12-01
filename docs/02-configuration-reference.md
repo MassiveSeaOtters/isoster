@@ -3,7 +3,7 @@
 ## Overview
 
 `IsosterConfig` is a Pydantic model that defines all tunable parameters for the isophote
-fitting algorithm. It contains 62 parameters organized into the 14 sections below, covering
+fitting algorithm. It contains 67 parameters organized into the 14 sections below, covering
 geometry initialization, fitting control, quality control, output options, and advanced
 algorithm modes.
 
@@ -75,7 +75,7 @@ Semi-major axis stepping and bounds.
 - When `minsma <= 0.0`, a central pixel (SMA=0) result is prepended automatically.
 - Geometric growth (default) gives denser sampling near the center and sparser sampling
   at large radii. Linear growth gives uniform spacing.
-- Validated: `maxsma > minsma` when both are specified.
+- Validated: `maxsma >= minsma` when both are specified (a smaller `maxsma` is an error).
 
 ---
 
@@ -99,7 +99,8 @@ Iteration limits and convergence criteria.
 - When `sigma_bg` is provided, it establishes a hard lower bound on the convergence
   threshold: `max(rms, sigma_bg / sqrt(N))`. This prevents the solver from chasing
   vanishing asymmetries in the noise floor where `rms` might naturally dip below
-  the photon noise limit.
+  the photon noise limit. Without a variance map, `sigma_bg**2` is also a floor on the
+  residual variance that scales the geometry and harmonic error bars.
 - `use_corrected_errors=True` (default) includes the radial gradient uncertainty term
   in the geometric error formulas. This correctly inflates error bars in LSB regions
   where gradient measurement is uncertain, preventing the reported "false confidence"
@@ -109,11 +110,11 @@ Iteration limits and convergence criteria.
 - `'none'` uses a constant threshold (legacy behavior).
 - `'sqrt_sma'` multiplies by `sqrt(sma)`.
 - `use_lazy_gradient=True` (default) calculates the radial gradient only on the first
-  iteration and reuses it for subsequent iterations. This is measured: on the reference fit the lazy path performs **60 gradient evaluations against 414** for the classical path, with a median wall-clock saving of $24\%$ (IQR $23.0$–$24.1\%$) across eighteen sessions. See [`technical/1.3`](technical/1.3-why-fast.md); the figures are produced by `benchmarks/draft_timings/` and checked against its committed archive.
+  iteration and reuses it for subsequent iterations. This is measured: on the reference fit the lazy path performs **61 gradient evaluations against 423** for the classical path, with a median wall-clock saving of $21\%$ (IQR $20.0$–$21.6\%$) across eighteen sessions. See [`technical/1.3`](technical/1.3-why-fast.md); the figures are produced by `benchmarks/draft_timings/` and checked against its committed archive.
   The gradient is re-evaluated if convergence stalls for 3 iterations. Note this is a
   fast *approximation*, not an exact reformulation: converged geometries differ from
   the `use_lazy_gradient=False` reference, negligibly at high S/N but by up to
-  $2.6\sigma$ on the worst isophote at $S/N = 10$.
+  $2.5\sigma$ on the worst isophote at $S/N = 10$.
 - `minit` iterations always run before the convergence criterion is checked.
 - Validated: `minit <= maxit`.
 
@@ -130,7 +131,7 @@ Controls how geometry corrections are applied during iteration.
 | `clip_max_shift` | `5.0` | `Optional[float]` (> 0) | Maximum allowed center shift (pixels) per iteration. `None` to disable. |
 | `clip_max_pa` | `0.5` | `Optional[float]` (> 0) | Maximum allowed PA change (radians) per iteration. `None` to disable. |
 | `clip_max_eps` | `0.1` | `Optional[float]` (> 0) | Maximum allowed ellipticity change per iteration. `None` to disable. |
-| `geometry_convergence` | `False` | `bool` | Enable secondary convergence based on geometry stability. |
+| `geometry_convergence` | `False` | `bool` | Enable secondary convergence based on geometry stability. Set to `True` automatically (with a `UserWarning`) when `use_outer_center_regularization=True`. |
 | `geometry_tolerance` | `0.01` | `float` (> 0) | Threshold for geometry convergence metric. |
 | `geometry_stable_iters` | `3` | `int` (>= 2) | Consecutive stable iterations required for geometry convergence. |
 | `permissive_geometry` | `False` | `bool` | Enable photutils-style "best effort" geometry updates that continue even from failed fits. |
@@ -141,7 +142,7 @@ Controls how geometry corrections are applied during iteration.
   `geometry_update_mode='simultaneous'` for stability. Use `1.0` for undamped legacy
   behavior.
 - **Gradient SNR Damping**: `isoster` dynamically reduces `geometry_damping` in low surface brightness regions when the radial gradient is noisy (SNR < 3). This stabilizes the solver in the outer disk without affecting performance in high-S/N regions.
-- **Step Clipping**: `clip_max_shift`, `clip_max_pa`, and `clip_max_eps` provide hard limits on per-iteration geometry changes. This prevents noise-induced "catastrophic jumps" that poison the geometry for all subsequent SMAs. These are safeguards and default values are relaxed enough to not interfere with real structural variations.
+- **Step Clipping**: `clip_max_shift`, `clip_max_pa`, and `clip_max_eps` provide hard limits on per-iteration geometry changes. This prevents noise-induced "catastrophic jumps" that poison the geometry for all subsequent SMAs. These are safeguards and default values are relaxed enough to not interfere with real structural variations. In `'simultaneous'` mode the centre limit applies to the length of the whole shift vector and is `max(clip_max_shift, 0.05 * sma)`.
 - `'largest'` mode (default) matches isofit/photutils coordinate-descent behavior.
   `'simultaneous'` updates x0, y0, PA, and eps every iteration, typically converging
   in fewer iterations but requiring lower damping.
@@ -164,9 +165,9 @@ Sigma clipping and data quality thresholds.
 |-----------|---------|------|-------------|
 | `sclip` | `3.0` | `float` (> 0) | Symmetric sigma clipping threshold. |
 | `nclip` | `1` | `int` (>= 0) | Number of sigma clipping iterations. `0` disables clipping. |
-| `sclip_low` | `None` | `Optional[float]` | Lower (negative) sigma clipping threshold. Overrides `sclip` on the low side when set. |
-| `sclip_high` | `None` | `Optional[float]` | Upper (positive) sigma clipping threshold. Overrides `sclip` on the high side when set. |
-| `fflag` | `0.5` | `float` (0-1) | Maximum fraction of flagged data points (masked + sigma-clipped). Exceeding this triggers stop_code=1. |
+| `sclip_low` | `None` | `Optional[float]` | Sigma clipping threshold on the low side, given as a positive number of sigma. Overrides `sclip` on the low side when set. |
+| `sclip_high` | `None` | `Optional[float]` | Sigma clipping threshold on the high side, given as a positive number of sigma. Overrides `sclip` on the high side when set. |
+| `fflag` | `0.5` | `float` (0-1) | Maximum fraction of sigma-clipped sample points (masked points are removed during sampling and do not count). Exceeding this triggers stop_code=1. |
 | `maxgerr` | `0.5` | `float` (> 0) | Maximum relative error in the local radial gradient. Exceeding this triggers stop_code=-1. A converged ring whose relative gradient error exceeds it (or is undefined) stores zero harmonics (1.2.0). |
 
 **Interaction notes:**
@@ -200,8 +201,8 @@ Fix individual geometry parameters during iterative fitting.
   predetermined geometry (still iterates for convergence unless using `template`).
 - Constraints are respected by both `'largest'` and `'simultaneous'`
   `geometry_update_mode`.
-- When `compute_cog=True`, fixing all three affects crossing detection logic in the
-  curve-of-growth module.
+- The curve-of-growth crossing flag (`compute_cog=True`) is computed from the ring
+  geometry alone and does not read these switches; rings with fixed geometry never cross.
 
 ---
 
@@ -212,7 +213,7 @@ Sampling mode for high-ellipticity isophotes.
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
 | `use_eccentric_anomaly` | `False` | `bool` | Step the eccentric anomaly (psi) uniformly instead of the position angle, distributing samples more evenly around an elongated ellipse. |
-| `sampling_interpolation` | `"cubic"` | `str` | How ring samples are read from the image. `cubic` (default since 1.1.0): a prefiltered cubic B-spline computed once per image, exact at pixel centres and close to the profile between them. `bilinear` (default before 1.1.0): the four surrounding pixels, which overestimates a steep convex profile between pixel centres. On PSF-convolved mocks (harmonic-off log-linear models, isoster 1.2.2 renderer) the cubic read halves the truth error of single-Sersic ellipticals (1.268 → 0.620 %) and lowers that of barred disks by 25 % (1.462 → 1.098 %), with no failures; it is more than 20 % worse on 4 of 2,637 inputs, all on the noisiest images, where a cubic read being about 20 % noisier than a bilinear one outweighs its smaller bias. Cost: about twice the per-ring read time, which is 1 to 3 % of a whole fit at the campaign medians (harmonics on) and up to about 50 % on a bare fit of a small image where the ring reads dominate, plus a one-time spline prefilter of the whole image at about 20 ms per megapixel (4 ms for a 500 px cutout, 0.37 s for a 4000 px frame), so fit cutouts rather than full mosaics. See `docs/publication/reference/2026-10-11-round2-combined-summary.md` and the 2026-10-22 rescore (`2026-10-22-round2-rescore-log-on.md`). Multi-band fits read with the same kernel through `IsosterConfigMB.sampling_interpolation`. Non-finite pixels are excluded from the rings through the mask and replaced by their nearest finite neighbour before the prefilter, so a hole disturbs nearby rings no more than under a bilinear read (0.03 % against 0.15 % if it were zeroed). |
+| `sampling_interpolation` | `"cubic"` | `str` | How ring samples are read from the image. `cubic` (default since 1.1.0): a prefiltered cubic B-spline computed once per image, exact at pixel centres and close to the profile between them. `bilinear` (default before 1.1.0): the four surrounding pixels, which overestimates a steep convex profile between pixel centres. On PSF-convolved mocks (harmonic-off log-linear models, isoster 1.2.2 renderer) the cubic read halves the truth error of single-Sersic ellipticals (1.268 → 0.620 %) and lowers that of barred disks by 25 % (1.462 → 1.098 %), with no failures; it is more than 20 % worse on 4 of 2,637 inputs, all on the noisiest images, where a cubic read being about 20 % noisier than a bilinear one outweighs its smaller bias. Cost: about twice the per-ring read time, which is 1 to 3 % of a whole fit at the campaign medians (harmonics on) and up to about 50 % on a bare fit of a small image where the ring reads dominate, plus a one-time spline prefilter of the whole image at about 20 ms per megapixel (4 ms for a 500 px cutout, 0.37 s for a 4000 px frame), so fit cutouts rather than full mosaics. See `docs/publication/reference/2026-10-11-round2-combined-summary.md` and the 2026-11-29 rescore (`2026-11-29-round2-rescore-1-2-2.md`). Multi-band fits read with the same kernel through `IsosterConfigMB.sampling_interpolation`. Non-finite pixels are excluded from the rings through the mask and replaced by their nearest finite neighbour before the prefilter, so a hole disturbs nearby rings no more than under a bilinear read (0.03 % against 0.15 % if it were zeroed). |
 | `sampling_cubic_min_sma` | `0.0` | `float` | In `cubic` mode, rings with sma below this value (pixels) are still read bilinearly, which avoids spline ringing around a core sharper than the pixel grid. `0` uses cubic everywhere. |
 | `sampling_cubic_max_sma` | `0.0` | `float` | In `cubic` mode, rings with sma above this value (pixels) are read bilinearly. A bilinear read averages the four surrounding pixels and carries about 20 % less noise than a cubic read (`benchmarks/exhausted/analysis/ring_noise_response.py`), with no bias where the profile is flat on the pixel scale. `0` keeps cubic out to the last ring. Needs a size prior; prefer the two self-contained triggers below. |
 | `sampling_cubic_max_relative_rms` | `0.0` | `float` | In `cubic` mode, once the relative scatter of the samples along the ring, `rms / intens`, exceeds this value on two consecutive outward rings, every remaining outward ring is read bilinearly (one-way switch; inward rings are untouched). The ring's own statistics decide where noise outweighs the bilinear read bias, so no galaxy size is needed. `0.1` (per-sample signal-to-noise below 10) fires at a median 2.2 Re on the Huang2013 mocks and matches the 2 Re oracle. `0` disables. The fit result reports the switch radius as `sampling_switch_sma`. |
@@ -256,8 +257,8 @@ Sampling mode for high-ellipticity isophotes.
   ring noise over the part of the galaxy that stays cubic. Lowering the threshold never
   made any zone worse than plain cubic on the mocks.
 - `build_isoster_model()` auto-detects whether eccentric anomaly was used from the
-  isophote dicts (presence of `'use_eccentric_anomaly'` key). Can be overridden
-  explicitly.
+  isophote dicts (the value of the `'use_eccentric_anomaly'` key, which free-fit and
+  forced-photometry rows both carry). Can be overridden explicitly.
 
 ---
 
@@ -275,14 +276,17 @@ Controls for simultaneous harmonic fitting following Ciambur (2015).
 
 - When `simultaneous_harmonics=False` (default), higher-order harmonics (a3, b3, a4, b4,
   etc.) are fitted post-hoc after geometry convergence. Orders 1-2 are always used
-  internally for geometry updates.
+  internally for geometry updates. The stored harmonics are measured on the samples and
+  gradient of the best iteration, the one whose geometry and intensity the ring reports
+  (1.2.4; earlier versions used the last iteration's samples).
 - When `simultaneous_harmonics=True`, higher-order harmonics are fitted jointly with
   geometry harmonics inside the iteration loop. This accounts for cross-correlations and
   yields cleaner RMS estimates.
 - `isofit_mode='in_loop'` fits all orders simultaneously inside the loop (more
   aggressive). `isofit_mode='original'` matches Ciambur (2015): 5-parameter fit inside
-  the loop for geometry, then simultaneous post-hoc fit for higher orders. `isofit_mode`
-  is only meaningful when `simultaneous_harmonics=True`.
+  the loop for geometry, then simultaneous post-hoc fit for higher orders; that post-hoc
+  fit runs only when `compute_deviations=True`. `isofit_mode` is only meaningful when
+  `simultaneous_harmonics=True`.
 - In every mode, harmonics are reported only for rings with stop code 0 or 2 whose
   relative gradient error is within `maxgerr`; other rings store 0.0 for `a_n`, `b_n`
   and their errors. (Before 1.1.2, `in_loop` kept the joint-fit values of rings that
@@ -336,12 +340,14 @@ Toggle optional output quantities.
 
 **Interaction notes:**
 
-- `compute_deviations` controls the post-hoc harmonic deviation calculation. This is
-  independent of `simultaneous_harmonics`, which controls joint fitting inside the
-  iteration loop.
-- When `simultaneous_harmonics=True`, deviations for the specified `harmonic_orders` are
-  computed as part of the joint fit. `compute_deviations=True` additionally computes
-  deviations post-hoc (which may differ slightly from the simultaneous values).
+- `compute_deviations` controls the post-hoc harmonic deviation calculation, run once
+  after the geometry has converged.
+- With `simultaneous_harmonics=True` and `isofit_mode='in_loop'`, the stored harmonics are
+  those of the joint fit and no second, post-hoc set is computed; `compute_deviations`
+  then matters only for a ring whose joint fit fell back to five parameters. With
+  `isofit_mode='original'` the higher orders come from the post-hoc simultaneous fit,
+  which runs only when `compute_deviations=True`; with `compute_deviations=False` the
+  columns are present but hold 0.0.
 - See the "Photometry Outputs" section below for details on `full_photometry` vs
   `compute_cog`.
 
@@ -382,7 +388,7 @@ Single-pass free-then-locked outward growth. Starts in free mode, commits a lock
 **Interaction notes:**
 
 - **Conflict with geometry locks**: `lsb_auto_lock=True` raises `ValidationError` when combined with `fix_center=True`, `fix_pa=True`, or `fix_eps=True`. The auto-lock is meaningful only when outward growth starts from free geometry.
-- **`debug` requirement**: the detector reads `grad`, `grad_error`, and `grad_r_error` off each isophote dict. If the caller leaves `debug=False`, isoster emits a `UserWarning` and internally promotes `debug=True` for the duration of the fit.
+- **`debug` requirement**: the detector reads `grad`, `grad_error` and the stop code off each isophote dict. If the caller leaves `debug=False`, isoster emits a `UserWarning` and internally promotes `debug=True` for the duration of the fit.
 - **Lock anchor**: the isophote immediately *before* the trigger streak — not the trigger isophote itself, whose geometry may already have drifted.
 - **One-way state machine**: once the lock commits, the mode stays locked for the remainder of outward growth. Inward growth and the central pixel are never locked.
 - **Forced photometry unaffected**: the auto-lock applies only to regular `fit_image` calls. When combined with template-based forced photometry (`template=[...]`), `fit_image` emits a `UserWarning` and the feature is silently inactive.
@@ -418,7 +424,7 @@ The regular-mode driver always runs the inward loop before the outward loop. The
 | `outer_reg_strength` | `2.0` | `float` (≥ 0) | Saturated Tikhonov amplitude. Benchmarked as a reasonable default on HSC edge cases; increase for heavier damping when outskirts are dominated by contamination. |
 | `outer_reg_weights` | `{'center': 1.0, 'eps': 1.0, 'pa': 1.0}` | `dict` | Per-axis damping weights for center, ellipticity, and PA. Unknown axes are ignored by the fitter but should be avoided; zero disables damping on that axis. |
 | `outer_reg_mode` | `'damping'` | `'damping'` or `'solver'` | `damping` shrinks harmonic geometry steps without a reference pull. `solver` also pulls toward the frozen inner reference and is more biasing. |
-| `outer_reg_ref_sma_factor` | `2.0` | `float` (> 1) | Inner reference window: only inward isophotes with `sma <= sma0 * factor` contribute to the flux-weighted reference mean. |
+| `outer_reg_ref_sma_factor` | `2.0` | `float` (> 1) | Inner reference window: only inward isophotes with `sma <= sma0 * factor` contribute to the flux-weighted reference mean. `sma0` here is the radius of the anchor ring actually used, which differs from the configured value after a first-isophote retry. |
 
 **Interaction notes:**
 
@@ -430,7 +436,8 @@ The regular-mode driver always runs the inward loop before the outward loop. The
 - **`minsma >= sma0`**: no inward isophotes exist, reference falls back to the anchor; a `UserWarning` is emitted.
 - **Fixed geometry flags**: a positive weight on a fixed axis is inert because that axis never moves; a `UserWarning` is emitted at config time for `fix_center`, `fix_pa`, or `fix_eps` when the corresponding `outer_reg_weights` entry is positive.
 - **Forced photometry unaffected**: the feature applies only to regular `fit_image` calls. When combined with template-based forced photometry, `fit_image` emits a `UserWarning` and the feature is silently inactive.
-- **Sampling / harmonic modes**: agnostic to `use_eccentric_anomaly`, `simultaneous_harmonics`, and isofit-style modes, because the penalty rides the same `effective_amp` rail in the best-iteration selector.
+- **Sampling / harmonic modes**: agnostic to `use_eccentric_anomaly`. With `simultaneous_harmonics=True` the step damping (and the `solver` pull) is not applied, because the Tikhonov term is not wired into the joint ISOFIT solve; only the selector-level penalty on `effective_amp` acts, and a `UserWarning` is emitted at config time.
+- **`geometry_convergence`**: enabling this feature sets `geometry_convergence=True`, with a `UserWarning` if it was left at `False`.
 
 Result dict additions when `use_outer_center_regularization=True`:
 
@@ -452,7 +459,7 @@ the driver retry with perturbed starting conditions before declaring failure.
 
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
-| `max_retry_first_isophote` | `3` | `int` (0-20) | Maximum retry attempts for the first isophote when it fails (stop code not in `{0, 1, 2}`). Each attempt perturbs `sma0` and/or the initial geometry (`eps`, `pa`). `0` disables retry. |
+| `max_retry_first_isophote` | `3` | `int` (0-20) | Maximum retry attempts for the first isophote when it fails (stop code not in `{0, 1, 2}`). Each attempt perturbs `sma0` and/or the initial geometry (`eps`, `pa`). `0` disables retry. The schedule holds 10 entries, so values above 10 add nothing. |
 | `first_isophote_fail_count` | `3` | `int` (1-10) | Number of consecutive initial isophotes that must all fail before declaring `FIRST_FEW_ISOPHOTE_FAILURE`. Default 3 means the first isophote at `sma0` plus the next 2 growth steps must all have unacceptable stop codes. |
 
 **Interaction notes:**
@@ -529,8 +536,12 @@ profile. This is the IRAF `ellipse` forced-mode equivalent for multiband analysi
 
 The `template` argument accepts:
 - A results dict (e.g., from a previous `fit_image()` call)
-- A file path (str/Path) to a FITS file saved by `isophote_results_to_fits()`
+- A file path (str/Path) to a FITS file saved by `isophote_results_to_fits()`, or to an
+  ASDF file saved by `isophote_results_to_asdf()` (chosen by the `.asdf` extension)
 - A list of isophote dicts containing at least `sma`, `x0`, `y0`, `eps`, and `pa`.
+
+A results dict or a results file also carries the `sampling_switch_sma` of the fit that
+wrote it; forced mode then switches from cubic to bilinear reads at the same radius.
 
 ```python
 # Fit reference band
@@ -550,9 +561,16 @@ config parameters have no effect in forced mode:
 - `sclip_low`, `sclip_high` (only symmetric `sclip` is used)
 - `fflag` (no flagging check)
 - `full_photometry` (aperture photometry not computed)
-- `compute_errors` (all errors set to 0.0)
-- `compute_deviations` (all deviations set to 0.0)
+- `compute_errors` (the geometry errors `x0_err`, `y0_err`, `eps_err`, `pa_err` are 0.0;
+  `intens_err` and the harmonic errors are still computed)
 - `compute_cog` (curve-of-growth not computed in forced extraction)
+- `integrator='adaptive'` (treated as `'mean'`); with a variance map the intensity is the
+  inverse-variance weighted mean whatever the integrator
+- `maxgerr` (the regular fit's rule that zeroes the harmonics of a ring with a poorly
+  measured gradient is not applied; a forced harmonic is the measured value or `NaN`)
+
+`compute_deviations` is honoured: forced mode measures `a_n`, `b_n` and their errors on
+each fixed ring (see the User Guide, "Higher harmonics in forced mode").
 
 ---
 
@@ -585,9 +603,12 @@ Output fields added to each isophote dict:
 |-------|-------------|
 | `cog` | Cumulative flux enclosed within the isophote |
 | `cog_annulus` | Annular flux contribution from this isophote |
-| `area_annulus` | Geometric area of the annular region |
+| `area_annulus` | Area this ring adds beyond the largest ellipse inside it; never negative, so a ring smaller than an inner one adds nothing and the next ring is not counted twice (1.2.4) |
 | `flag_cross` | True when the previous (inner) isophote is not entirely inside this one: the two ellipses intersect, or do not enclose one another. Computed from centre, ellipticity and position angle. A diagnostic of the fitted rings; it does not constrain the fit. |
-| `flag_negative_area` | Boolean flag for negative annular area |
+| `flag_negative_area` | True when the ellipse area decreases from the previous ring to this one |
+
+The crossing test reads `pa`, `x0` and `y0` on every row as well as `sma` and `eps`, so a
+row list passed to `isoster.cog.compute_cog` directly must carry all five.
 
 ### When to Use Each
 
@@ -606,7 +627,7 @@ Ring intensities are read through `scipy.ndimage.map_coordinates` with the kerne
 `sampling_interpolation`: a prefiltered cubic B-spline (`order=3`) by default since 1.1.0,
 or bilinear (`order=1`) on request. Variance maps are always read bilinearly, masks with
 nearest-neighbour lookup, and aperture photometry always reads the raw image. The
-multi-band path reads bilinearly and does not yet honour `sampling_interpolation`.
+multi-band path reads with the same kernel through `IsosterConfigMB.sampling_interpolation`.
 
 ### Mean Integrator (`integrator='mean'`)
 
@@ -624,6 +645,8 @@ Gaussian-asymptotic median factor `√(π/2) ≈ 1.25` (the median is a noisier
 estimator than the mean for Gaussian noise). This `√(π/2)` scaling now applies uniformly to
 `intens_err` whether or not a `variance_map` is supplied — an earlier version applied it
 only when no variance map was given, understating the reported intensity error under WLS.
+Forced photometry is the exception: with a variance map it reports the inverse-variance
+weighted mean and its error whatever the integrator.
 
 The reported ring **gradient** does not use this weighted-intensity path at all: it always
 uses an unweighted mean or median of the same two rings, with a matching error formula
@@ -660,29 +683,24 @@ the annular width.
 ## Known Limitations
 
 The following limitations are documented based on the current implementation state.
-Cross-references point to `future.md`, an internal planning document that is not part
-of the public docs tree.
 
-1. **Template-based forced mode drops most output fields.** The `template` mode
-   produces isophote dicts with zero-valued errors, zero deviations, and no aperture
-   photometry. Only intensity, RMS, and geometry fields are meaningful.
-   (See future.md: "Typed isophote result schema".)
+1. **Template-based forced mode reports fewer fields.** The `template` mode produces
+   isophote dicts with zero-valued geometry errors and no aperture photometry.
+   Intensity, RMS, geometry and, with `compute_deviations=True`, the higher harmonics
+   are measured. There is no typed result schema that marks which fields a mode fills.
 
 2. **No stop-code filtering in model builder.** `build_isoster_model()` accepts all
    rows with `sma > 0` and finite intensity/geometry values regardless of stop code.
    Rows with non-finite `intens`, `x0`, `y0`, `eps`, or `pa` are dropped automatically,
    but stop codes are not consulted; users should pre-filter isophotes by stop code
    before model reconstruction for best results.
-   (See future.md: "Model builder robustness against low-quality rows".)
 
 3. **CLI exposes only a subset of config.** Advanced options (eccentric anomaly, ISOFIT
    harmonics, CoG, permissive geometry) are not available via CLI flags. Use the Python
    API or a YAML config file.
-   (See future.md: "CLI option parity with advanced config features".)
 
 4. **Serial template-based execution.** Template-based forced mode processes
    each SMA sequentially. No parallel execution path exists.
-   (See future.md: "Parallel forced/template execution path".)
 
 5. **Central regularization requires previous isophote.** The regularization penalty
    compares against the previous isophote's geometry. It has no effect on the first
@@ -690,9 +708,12 @@ of the public docs tree.
 
 6. **Gradient estimator is tightly coupled.** The current gradient computation uses a
    fixed two-radius finite-difference scheme. Alternative estimators are not configurable.
-   (See future.md: "Gradient estimator redesign".)
+   The difference is one-sided (outward, between `sma` and the next radius step, as in
+   photutils). On a convex profile it underestimates `|dI/da|`, so normalized harmonic
+   amplitudes are biased high by `x / (1 - exp(-x))` with `x = astep * sma / h` for an
+   exponential of scale length `h`: 5 % at one scale length and 22 % at four for the
+   default `astep=0.1` (measured).
 
 7. **Fixed sampling density formula.** Sampling density follows
    `max(64, int(2 * pi * sma))` and does not adapt to ellipticity, S/N, or local
    curvature.
-   (See future.md: "Adaptive sampling density with error controls".)

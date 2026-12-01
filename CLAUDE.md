@@ -122,6 +122,8 @@ Follow these rules for all Python environment and dependency work in this reposi
 | `docs/08-outer-regularization.md` | Publication-grade reference for the outer-region Tikhonov regularization: math, algorithm, config, benchmarks |
 | `docs/09-exhausted-benchmark.md` | Exhausted benchmark campaign framework: YAML schema, arm sentinels, output layout, composite score, adapter recipe |
 | `docs/10-multiband.md` | Multi-band isoster: joint free fit as a complement to forced photometry; API, Schema 1 column reference, joint-solver math, demo. Default config is supported; `simultaneous_*` harmonics are experimental and warn; the CLI/Schema-1 layout is still unstable. |
+| `docs/SPEC.md` | Short pointer to the architecture source of truth |
+| `docs/publication/` | Paper material. `README.md` is the status of the evidence; `reference/` holds one dated record per benchmark campaign or experiment, and a later record supersedes an earlier one (each superseded record says so at its top). |
 | `docs/technical/1.0`–`1.6` | Long-form technical chapter. **Tracked and published.** Every timing in it is produced by `benchmarks/draft_timings/run_draft_timings.py` and checked against `reference_timings.json` by `check_draft_numbers.py`, which gates the docs CI job. Do not hand-edit a quoted number: re-archive and let the checker print the replacements. |
 
 ### Agent-internal docs (untracked, in `docs/agent/`)

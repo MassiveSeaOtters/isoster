@@ -1,5 +1,7 @@
 # Round-2 small-sample campaign: does cubic ring sampling close the gap?
 
+> Scored with the isoster renderer of 2026-10-10 (before the renderer changes of 1.1.1 to 1.2.2) and not rescored. For current full-sample numbers see the [2026-10-22 rescore](2026-10-22-round2-rescore-log-on.md) and the [2026-11-29 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md); where they differ, those records hold.
+
 Three tools, 13 arms, 20 Huang2013 galaxies, all nine scenarios, on the PSF-convolved
 round-2 mocks. Branch `review/isoster-autoprof-gap-20261009`; campaign
 `/Volumes/galaxy/isophote/publication_single_band_round2_2026_10_10/fits/round2_small_sample_2026_10_10`,

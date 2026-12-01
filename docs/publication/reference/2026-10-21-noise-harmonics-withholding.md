@@ -1,5 +1,7 @@
 # Withholding noise harmonics: mock truth and SGA-2020 residuals
 
+> Scored with isoster 1.1.2, before the 1.2.1 and 1.2.2 renderer changes. Current mock numbers: [2026-11-29 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md); where they differ, that record holds.
+
 Experiment of 2026-10-21, isoster 1.1.2, branch `experiment/withhold-noise-harmonics`.
 Question left open by the 1.1.2 fix (failed rings no longer carry harmonics): converged
 rings can still carry harmonics that are noise, either because the ring's gradient was not

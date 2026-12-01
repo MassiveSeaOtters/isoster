@@ -1,6 +1,6 @@
 # Publication workspace
 
-## Status of the record (2026-10-11)
+## Status of the record (2026-11-29)
 
 The mock images used before 2026-10-10 (round 1) were generated without PSF
 convolution, so every accuracy result measured on them is superseded.
@@ -21,7 +21,9 @@ log-linear harmonics-on renderer added, in
 record holds.
 Those were rescored again under isoster 1.2.2 (model pixel radii solved to 1e-4 px instead
 of 0.1 px) in [Round-2 rescore under 1.2.2](reference/2026-11-29-round2-rescore-1-2-2.md),
-which holds the current headline numbers.
+which holds the current headline numbers. That record notes one caveat: isoster 1.2.3
+changed log-linear rendering next to rings with non-positive intensity, and the records
+are not rescored for it.
 
 Supporting documents, in order of events:
 
@@ -31,7 +33,7 @@ Supporting documents, in order of events:
 - [Round-2 small-sample campaign](reference/2026-10-10-round2-small-sample-campaign.md):
   20 galaxies, the integrator and outer-zone follow-up, the self-contained sampling switch.
 - [Round-2 Huang2013 full campaign](reference/2026-10-10-round2-huang2013-full-campaign.md):
-  single-Sersic ellipticals (837 inputs, 25 arms, three tools), with the switch-radius
+  multi-component Sersic ellipticals (837 inputs, 25 arms, three tools), with the switch-radius
   study.
 - [Round-2 S4G full campaign](reference/2026-10-11-round2-s4g-full-campaign.md): the same
   arms on 300 barred disk galaxies (1800 inputs); where the harmonics matter and where the
@@ -49,7 +51,9 @@ Supporting documents, in order of events:
   feature advantages measured per galaxy without truth, poster-child galaxies per
   feature, reproduction of the published SGA profiles, per-fit cost, grz forced vs
   joint colours, and three isoster issues (in-loop ISOFIT failed-ring harmonics, the
-  renderer on spiral cores, the first-isophote warning).
+  renderer on spiral cores, the first-isophote warning). Isoster arms refitted with 1.2.3 on
+  2026-11-30 (first section of the record): the residual comparisons changed, and the
+  outer regularization was found to depend on the image's flux units.
 - [Withholding noise harmonics](reference/2026-10-21-noise-harmonics-withholding.md):
   the 1.2.0 rules, a measured gradient for stored harmonics and an S/N cut in the
   renderer, tested on the mocks and SGA-2020.
@@ -58,6 +62,8 @@ Supporting documents, in order of events:
 - [Round-2 rescore](reference/2026-10-22-round2-rescore-log-on.md): both mock campaigns
   under 1.2.1 with the log-linear harmonics-on renderer; the headline numbers, each
   tool's best model, and where the harmonics help.
+- [Round-2 rescore under 1.2.2](reference/2026-11-29-round2-rescore-1-2-2.md): the same
+  fits scored again with model pixel radii solved to 1e-4 px; the current headline numbers.
 
 Round-1 reports are kept in [`reference/round1-no-psf/`](reference/round1-no-psf/README.md)
 with a note on what carries over (the timing benchmark, the AutoProf setup corrections,

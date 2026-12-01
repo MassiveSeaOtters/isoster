@@ -79,6 +79,8 @@ from this site, so the paths below are not links you can follow here.
 - `docs/agent/qa-figures.md`: QA figure layout and style conventions.
 - `docs/agent/journal/`: chronological project journal notes.
 - `docs/agent/archive/`: obsolete or superseded documentation.
+- `docs/specs/`: designs for agreed-but-unimplemented work (tracked in git, excluded from this site).
+- `docs/archive/`: retired dated reports (tracked in git, excluded from this site).
 
 ## Maintenance Rules
 

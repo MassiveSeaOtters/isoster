@@ -1,5 +1,7 @@
 # Renderer radius solve on twisting isophotes (issue 2)
 
+> Describes the 1.2.1 solve (bisection to 0.01 px where the fixed-point steps miss by more than 0.1 px). isoster 1.2.2 solves every pixel to 1e-4 px; current mock numbers are in the [2026-11-29 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md), which holds where they differ.
+
 Investigation of 2026-10-21, isoster 1.2.0, branch `analysis/issue2-renderer-spiral-cores`;
 fixed in 1.2.1. Issue 2 of the SGA-2020 round-2 record
 (`2026-10-13-sga2020-bm1-round2.md`): the same photutils fit read 2.05 sigma in the inner

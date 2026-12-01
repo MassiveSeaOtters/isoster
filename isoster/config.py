@@ -166,7 +166,7 @@ class IsosterConfig(BaseModel):
         "a steep profile between them. 'bilinear' (the default before 1.1.0) averages the "
         "four surrounding pixels, which overestimates a steep convex profile between pixel "
         "centres: on PSF-convolved mocks it doubled the truth error of single-Sersic "
-        "ellipticals and raised that of barred disks by a fifth. Cubic costs about twice "
+        "ellipticals and raised that of barred disks by a third. Cubic costs about twice "
         "the per-ring read time (1 to 3 % of a whole fit at the round-2 campaign medians "
         "with harmonics on, up to about 50 % on a bare fit of a small image where the ring "
         "reads dominate) plus a one-time prefilter of the whole image, about 20 ms per "
