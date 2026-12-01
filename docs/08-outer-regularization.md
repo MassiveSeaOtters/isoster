@@ -390,10 +390,11 @@ Strength 30 costs more (inner-zone loss on 15.5 % of galaxies).
 
 Nine HSC images with bright neighbours, haloes and blends (the galaxy
 loaders of `examples/run_cross_galaxy_outer_reg_sweep.py`). The first
-three columns are medians over the nine: the centre drift on the rings
-beyond 10 px, and the largest ring-to-ring step of the position angle
-and of the ellipticity. The last column counts steps that reached the
-hard cap.
+three columns are medians over the nine: the largest centre offset of
+any ring beyond 10 px from the first such ring, and the largest
+ring-to-ring step of the position angle and of the ellipticity. The last
+column is the total over the nine galaxies of ring-to-ring steps within
+10 % of the per-iteration step cap (`clip_max_pa`, `clip_max_eps`).
 
 | setting | drift (px) | PA step (deg) | eps step | capped steps (PA, eps) |
 |---|---:|---:|---:|---|

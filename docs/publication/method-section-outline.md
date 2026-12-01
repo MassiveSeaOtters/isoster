@@ -1,5 +1,8 @@
 # Detailed outline for the Isoster Methods section
 
+> Note (2026-12-01): the outer regularization described here (inner reference, pull mode,
+> selector penalty) was replaced in isoster 1.3.0; see `docs/08-outer-regularization.md`.
+
 Date: 2026-08-11  
 Target: concise ApJ software/method paper  
 Status: outline only; no prose has been added to `manuscript.tex`
