@@ -315,6 +315,37 @@ class IsosterConfig(BaseModel):
         "to 0 to disable damping on that axis (rare). Units: center in "
         "pixel^2, eps dimensionless^2, pa radian^2.",
     )
+    outer_reg_normalization: str = Field(
+        default="noise",
+        pattern="^(noise|radius|legacy)$",
+        description="EXPERIMENTAL switch (branch feature/scale-free-regularization). "
+        "'noise': steps are measured against the ring's own geometry uncertainty and "
+        "outer_reg_tolerance. 'radius': amplitudes are normalized by sma * gradient. "
+        "'legacy': the pre-1.3 rule, which depends on the image's flux units.",
+    )
+    outer_reg_reference: str = Field(
+        default="inner",
+        pattern="^(inner|previous)$",
+        description="EXPERIMENTAL. Geometry the regularization refers to: 'inner' is the "
+        "frozen flux-weighted mean of the inner isophotes, 'previous' is the previous ring.",
+    )
+    outer_reg_selector: str = Field(
+        default="linear",
+        pattern="^(linear|none|map)$",
+        description="EXPERIMENTAL. Penalty in the best-iteration selector: 'linear' adds it "
+        "to |amplitude|, 'map' adds it in quadrature, 'none' leaves the selector alone.",
+    )
+    outer_reg_anchor_center: bool = Field(
+        default=False,
+        description="EXPERIMENTAL. Pull the centre toward the inner reference (eps and pa are only damped).",
+    )
+    outer_reg_tolerance: dict = Field(
+        default_factory=lambda: {"center": 0.05, "eps": 0.05, "pa": 0.1},
+        description="Geometry change the data must be able to detect before the outer "
+        "regularization lets a ring move freely: center as a fraction of sma, eps "
+        "dimensionless, pa in radians. A ring whose 1-sigma uncertainty on a parameter "
+        "equals the tolerance has its step halved at strength 1.",
+    )
     outer_reg_mode: str = Field(
         default="damping",
         pattern="^(damping|solver)$",

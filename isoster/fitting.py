@@ -71,7 +71,23 @@ def compute_central_regularization_penalty(current_geom, previous_geom, sma, con
     return penalty
 
 
-def compute_outer_center_regularization_penalty(current_geom, reference_geom, sma, config):
+def _outer_reg_scales(config, sma, sigma_amp, gradient):
+    """Return ``(center_scale, eps_scale, pa_scale, amplitude_unit)`` for the outer regularization.
+
+    A geometry offset divided by its scale is dimensionless; ``amplitude_unit`` converts
+    a dimensionless penalty into the flux units of a harmonic amplitude, so it can be
+    added to ``|max_amp|`` in the best-iteration selector.
+    """
+    mode = config.outer_reg_normalization
+    if mode == "legacy":
+        return 1.0, 1.0, 1.0, 1.0
+    if mode == "radius":
+        return sma, 1.0, 1.0, abs(sma * gradient)
+    tol = config.outer_reg_tolerance
+    return float(tol["center"]) * sma, float(tol["eps"]), float(tol["pa"]), sigma_amp
+
+
+def compute_outer_center_regularization_penalty(current_geom, reference_geom, sma, config, sigma_amp=1.0, gradient=1.0):
     """
     Compute ramp-up penalty for outer-region drift suppression.
 
@@ -116,24 +132,25 @@ def compute_outer_center_regularization_penalty(current_geom, reference_geom, sm
     w_eps = float(weights.get("eps", 0.0))
     w_pa = float(weights.get("pa", 0.0))
 
+    s_center, s_eps, s_pa, amplitude_unit = _outer_reg_scales(config, sma, sigma_amp, gradient)
     penalty = 0.0
 
     if w_center > 0.0:
         delta_x0 = current_geom["x0"] - reference_geom["x0"]
         delta_y0 = current_geom["y0"] - reference_geom["y0"]
-        penalty += w_center * (delta_x0**2 + delta_y0**2)
+        penalty += w_center * (delta_x0**2 + delta_y0**2) / s_center**2
 
     if w_eps > 0.0 and "eps" in reference_geom:
         delta_eps = current_geom["eps"] - reference_geom["eps"]
-        penalty += w_eps * delta_eps**2
+        penalty += w_eps * (delta_eps / s_eps) ** 2
 
     if w_pa > 0.0 and "pa" in reference_geom:
         # pa is defined mod pi (axis-like); wrap the residual onto (-pi/2, pi/2].
         delta_pa = current_geom["pa"] - reference_geom["pa"]
         delta_pa = ((delta_pa + 0.5 * np.pi) % np.pi) - 0.5 * np.pi
-        penalty += w_pa * delta_pa**2
+        penalty += w_pa * (delta_pa / s_pa) ** 2
 
-    return lambda_sma * penalty
+    return lambda_sma * penalty * amplitude_unit
 
 
 # Built once: forced photometry is called per isophote, and constructing a
@@ -1406,6 +1423,7 @@ def fit_isophote(
     #               but saturated clipped steps are suppressed in the outer.
     outer_solver_on = False
     outer_solver_use_pull = False
+    outer_pull_center = False
     outer_solver_w_center = 0.0
     outer_solver_w_eps = 0.0
     outer_solver_w_pa = 0.0
@@ -1424,6 +1442,8 @@ def fit_isophote(
         outer_solver_w_center = float(_ow.get("center", 0.0))
         outer_solver_w_eps = float(_ow.get("eps", 0.0))
         outer_solver_w_pa = float(_ow.get("pa", 0.0))
+        if cfg.outer_reg_reference == "previous" and previous_geometry is not None:
+            outer_reference_geom = {k: previous_geometry[k] for k in ("x0", "y0", "eps", "pa")}
         outer_solver_x0_ref = float(outer_reference_geom["x0"])
         outer_solver_y0_ref = float(outer_reference_geom["y0"])
         outer_solver_eps_ref = float(outer_reference_geom.get("eps", eps))
@@ -1434,6 +1454,7 @@ def fit_isophote(
         outer_solver_lambda = cfg.outer_reg_strength / (1.0 + np.exp(-(sma - _onset) / _width))
         outer_solver_on = outer_solver_lambda >= 1e-6
         outer_solver_use_pull = cfg.outer_reg_mode == "solver"
+        outer_pull_center = outer_solver_use_pull or cfg.outer_reg_anchor_center
 
     for i in range(maxit):
         niter = i + 1
@@ -1622,6 +1643,14 @@ def fit_isophote(
         else:
             model = harmonic_function(angles, coeffs)
         rms = np.std(intens - model)
+        # 1-sigma error of a geometry harmonic amplitude on this ring (flux units): the
+        # yardstick that makes both regularizations independent of the image's units.
+        if cov_matrix is not None:
+            sigma_amp = float(np.sqrt(np.mean(np.diagonal(cov_matrix)[1:5])))
+            if variances is None:
+                sigma_amp *= rms  # OLS returns (A^T A)^-1, not yet a covariance
+        else:
+            sigma_amp = rms * np.sqrt(2.0 / max(len(intens), 1))
         harmonics = [A1, B1, A2, B2]
         if fix_center:
             harmonics[0] = harmonics[1] = 0
@@ -1641,10 +1670,19 @@ def fit_isophote(
         # The frozen reference comes from the driver (built once from inward
         # isophotes). It ramps up outward via a logistic in sma and applies
         # per-axis weights to center, ellipticity, and PA.
-        outer_reg_penalty = compute_outer_center_regularization_penalty(current_geom, outer_reference_geom, sma, cfg)
+        outer_reg_penalty = compute_outer_center_regularization_penalty(
+            current_geom, outer_reference_geom, sma, cfg, sigma_amp=sigma_amp, gradient=gradient
+        )
 
         # Effective amplitude includes regularization penalties.
-        effective_amp = abs(max_amp) + reg_penalty + outer_reg_penalty
+        if cfg.outer_reg_selector == "none":
+            outer_reg_penalty = 0.0
+        if cfg.outer_reg_selector == "map" and outer_reg_penalty > 0.0:
+            # penalty = unit * q with q dimensionless: add unit * sqrt(q) in quadrature
+            _unit = _outer_reg_scales(cfg, sma, sigma_amp, gradient)[3]
+            effective_amp = float(np.hypot(max_amp, np.sqrt(outer_reg_penalty * _unit))) + reg_penalty
+        else:
+            effective_amp = abs(max_amp) + reg_penalty + outer_reg_penalty
 
         if effective_amp < min_amplitude:
             min_amplitude = effective_amp
@@ -1842,6 +1880,12 @@ def fit_isophote(
             snr_damping = np.clip(grad_snr / 3.0, 0.1, 1.0)
             damping *= snr_damping
 
+        if outer_solver_on:
+            s_center, s_eps, s_pa, amplitude_unit = _outer_reg_scales(cfg, sma, sigma_amp, gradient)
+            # (step per unit amplitude) * (amplitude unit) / (tolerance): how many
+            # tolerances one unit of amplitude noise moves the parameter.
+            reg_center, reg_eps, reg_pa = amplitude_unit / s_center, amplitude_unit / s_eps, amplitude_unit / s_pa
+
         if geometry_update_mode == "simultaneous":
             # Simultaneous: update ALL geometry parameters each iteration
             # Center corrections (minor/major axis)
@@ -1852,9 +1896,13 @@ def fit_isophote(
                 aux_major = -harmonics[1] * coeff_c_major * damping
 
                 if outer_solver_on and outer_solver_w_center > 0.0:
-                    alpha_minor = _tikhonov_alpha(coeff_c_minor, outer_solver_lambda, outer_solver_w_center)
-                    alpha_major = _tikhonov_alpha(coeff_c_major, outer_solver_lambda, outer_solver_w_center)
-                    if outer_solver_use_pull:
+                    alpha_minor = _tikhonov_alpha(
+                        coeff_c_minor * reg_center, outer_solver_lambda, outer_solver_w_center
+                    )
+                    alpha_major = _tikhonov_alpha(
+                        coeff_c_major * reg_center, outer_solver_lambda, outer_solver_w_center
+                    )
+                    if outer_pull_center:
                         dc_minor = (x0 - outer_solver_x0_ref) * (-np.sin(pa)) + (y0 - outer_solver_y0_ref) * np.cos(pa)
                         dc_major = (x0 - outer_solver_x0_ref) * np.cos(pa) + (y0 - outer_solver_y0_ref) * np.sin(pa)
                         aux_minor = (1.0 - alpha_minor) * aux_minor - alpha_minor * dc_minor
@@ -1886,7 +1934,7 @@ def fit_isophote(
                 coeff_pa = 2.0 * (1.0 - eps) / sma / gradient / denom
                 pa_corr = harmonics[2] * coeff_pa * damping
                 if outer_solver_on and outer_solver_w_pa > 0.0:
-                    alpha_pa = _tikhonov_alpha(coeff_pa, outer_solver_lambda, outer_solver_w_pa)
+                    alpha_pa = _tikhonov_alpha(coeff_pa * reg_pa, outer_solver_lambda, outer_solver_w_pa)
                     if outer_solver_use_pull:
                         delta_pa_ref = pa - outer_solver_pa_ref
                         delta_pa_ref = (delta_pa_ref + 0.5 * np.pi) % np.pi - 0.5 * np.pi
@@ -1901,7 +1949,7 @@ def fit_isophote(
                 coeff_eps = 2.0 * (1.0 - eps) / sma / gradient
                 eps_corr = harmonics[3] * coeff_eps * damping
                 if outer_solver_on and outer_solver_w_eps > 0.0:
-                    alpha_eps = _tikhonov_alpha(coeff_eps, outer_solver_lambda, outer_solver_w_eps)
+                    alpha_eps = _tikhonov_alpha(coeff_eps * reg_eps, outer_solver_lambda, outer_solver_w_eps)
                     if outer_solver_use_pull:
                         eps_corr = (1.0 - alpha_eps) * eps_corr + alpha_eps * (eps - outer_solver_eps_ref)
                     else:
@@ -1920,8 +1968,8 @@ def fit_isophote(
                 coeff = (1.0 - eps) / gradient
                 aux = -max_amp * coeff * damping
                 if outer_solver_on and outer_solver_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_center)
-                    if outer_solver_use_pull:
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_solver_lambda, outer_solver_w_center)
+                    if outer_pull_center:
                         # Project current offset onto the minor-axis direction.
                         dc_minor = (x0 - outer_solver_x0_ref) * (-np.sin(pa)) + (y0 - outer_solver_y0_ref) * np.cos(pa)
                         aux = (1.0 - alpha) * aux - alpha * dc_minor
@@ -1937,8 +1985,8 @@ def fit_isophote(
                 coeff = 1.0 / gradient
                 aux = -max_amp * coeff * damping
                 if outer_solver_on and outer_solver_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_center)
-                    if outer_solver_use_pull:
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_solver_lambda, outer_solver_w_center)
+                    if outer_pull_center:
                         dc_major = (x0 - outer_solver_x0_ref) * np.cos(pa) + (y0 - outer_solver_y0_ref) * np.sin(pa)
                         aux = (1.0 - alpha) * aux - alpha * dc_major
                     else:
@@ -1954,7 +2002,7 @@ def fit_isophote(
                 coeff = 2.0 * (1.0 - eps) / sma / gradient / denom
                 pa_corr = max_amp * coeff * damping
                 if outer_solver_on and outer_solver_w_pa > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_pa)
+                    alpha = _tikhonov_alpha(coeff * reg_pa, outer_solver_lambda, outer_solver_w_pa)
                     if outer_solver_use_pull:
                         # Wrap PA residual onto (-pi/2, pi/2] so pa ~ 0 and pa
                         # ~ pi do not read as a huge mod-pi displacement.
@@ -1970,7 +2018,7 @@ def fit_isophote(
                 coeff = 2.0 * (1.0 - eps) / sma / gradient
                 eps_corr = max_amp * coeff * damping
                 if outer_solver_on and outer_solver_w_eps > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_eps)
+                    alpha = _tikhonov_alpha(coeff * reg_eps, outer_solver_lambda, outer_solver_w_eps)
                     if outer_solver_use_pull:
                         # Update convention: eps <- eps - eps_corr, so the
                         # pull toward eps_ref adds +(eps - eps_ref) to eps_corr.
