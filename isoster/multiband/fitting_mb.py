@@ -10,7 +10,7 @@ D11 (per-band I0_b), and D12 (band weights).
 
 The iteration loop is a port of :func:`isoster.fitting.fit_isophote`
 extended with the joint design-matrix solve, central regularization,
-outer-center Tikhonov damping, and the joint combined-gradient surface
+the outer regularization (step damping), and the joint combined-gradient surface
 the driver's LSB auto-lock triggers on. The single-band ISOFIT API
 (``simultaneous_harmonics``) is not carried over; higher-order
 harmonics are handled per-band or shared via the config's
@@ -83,15 +83,14 @@ def _compute_central_regularization_penalty_mb(
     sma: float,
     config: IsosterConfigMB,
 ) -> float:
-    """Stage-3 Stage-F: central-region regularization penalty (multi-band).
+    """Central-region regularization penalty (multi-band).
 
-    Geometry is shared in multi-band, so this is a verbatim port of the
-    single-band ``compute_central_regularization_penalty``: a Gaussian-
-    decaying penalty that adds to the best-iteration selector
-    (``effective_amp``) for SMA below the threshold, discouraging
-    large per-iteration geometry jumps in the low-S/N central region.
-    No per-band design choice — the penalty operates on the shared
-    ``(x0, y0, eps, pa)`` only.
+    Geometry is shared across bands, so this is the single-band
+    ``compute_central_regularization_penalty``:
+    ``lambda_c(sma) * sum_p w_p * dp^2`` with ``dp`` the change of the shared
+    ``(x0, y0, eps, pa)`` from the previous ring. The value carries no flux
+    units; the caller multiplies it by the joint fit's harmonic-amplitude
+    noise before adding it to the amplitude that ranks the iterations.
 
     Returns 0.0 when the feature is off, the previous-isophote geometry
     is None (e.g. the first isophote), or the SMA is far enough above
@@ -1582,7 +1581,6 @@ def fit_isophote_mb(
     image_stack: Optional[NDArray[np.float64]] = None,
     masks_resolved: Optional[List[Optional[NDArray[np.float64]]]] = None,
     var_stack: Optional[NDArray[np.float64]] = None,
-    outer_reference_geom: Optional[Dict[str, float]] = None,
     sampling_stack: Optional[NDArray[np.float64]] = None,
     interpolation_order: int = 1,
 ) -> Dict[str, object]:
@@ -1705,32 +1703,35 @@ def fit_isophote_mb(
     last_variances_per_band_loose: Optional[List[NDArray[np.float64]]] = None
     last_phi_per_band_loose: Optional[List[NDArray[np.float64]]] = None
 
-    # --- Stage-3 Stage-B: outer-region damping setup (once per isophote) ---
-    # Mirrors single-band ``isoster.fitting.fit_isophote`` lines 1255–1290:
-    # compute the sigmoid lambda(sma), per-axis weights, and arm the alpha
-    # blend. ``solver`` mode (with reference pull) is not yet supported in
-    # multi-band; the config validator restricts ``outer_reg_mode`` to
-    # ``'damping'``. simultaneous_in_loop is excluded because the wider
-    # joint matrix has no Tikhonov hook (Stage E will revisit).
+    # --- Outer regularization (step damping) setup, once per isophote ---
+    # Same rule as single-band ``isoster.fitting.fit_isophote``: outward rings
+    # only, strength times per-parameter weight, optional logistic ramp in
+    # sma. Skipped under simultaneous_in_loop, whose wider joint solve has
+    # no damping hook.
     outer_damp_on = False
     outer_damp_lambda = 0.0
     outer_damp_w_center = 0.0
     outer_damp_w_eps = 0.0
     outer_damp_w_pa = 0.0
-    if (
-        bool(config.use_outer_center_regularization)
-        and config.outer_reg_mode == "damping"
-        and outer_reference_geom is not None
-        and not simul_in_loop
-    ):
+    if config.use_outer_center_regularization and not going_inwards and not simul_in_loop:
         _ow = config.outer_reg_weights
         outer_damp_w_center = float(_ow.get("center", 0.0))
         outer_damp_w_eps = float(_ow.get("eps", 0.0))
         outer_damp_w_pa = float(_ow.get("pa", 0.0))
-        _onset = config.outer_reg_sma_onset
-        _width = config.outer_reg_sma_width if config.outer_reg_sma_width is not None else 0.4 * _onset
-        outer_damp_lambda = config.outer_reg_strength / (1.0 + float(np.exp(-(sma - _onset) / _width)))
+        # Tolerances: the centre's is a fraction of sma; eps and PA are absolute.
+        _tol = config.outer_reg_tolerance
+        outer_damp_tau_center = float(_tol["center"]) * sma
+        outer_damp_tau_eps = float(_tol["eps"])
+        outer_damp_tau_pa = float(_tol["pa"])
+        outer_damp_lambda = config.outer_reg_strength
+        if config.outer_reg_sma_onset is not None:
+            # Optional logistic ramp in sma; the width defaults to 0.4 * onset.
+            _onset = config.outer_reg_sma_onset
+            _width = config.outer_reg_sma_width if config.outer_reg_sma_width is not None else 0.4 * _onset
+            outer_damp_lambda /= 1.0 + float(np.exp(-(sma - _onset) / _width))
         outer_damp_on = outer_damp_lambda >= 1e-6
+    # The amplitude noise is only computed for fits that use a regularization.
+    uses_amplitude_noise = outer_damp_on or config.use_central_regularization
 
     for i in range(config.maxit):
         niter = i + 1
@@ -2332,19 +2333,54 @@ def fit_isophote_mb(
         max_idx = int(np.argmax(np.abs(harmonics)))
         max_amp = harmonics[max_idx]
 
-        # Stage-3 Stage-F: central-region regularization penalty enters
-        # the best-iteration selector. Iterations whose geometry jumped
-        # far from the previous isophote at low SMA look worse to the
-        # selector and are not chosen as best_geometry. No-op when the
-        # feature is off, when previous_geometry is None (first
-        # isophote), or above ~3× the threshold SMA.
+        # 1-sigma error of a shared geometry harmonic amplitude on this ring:
+        # root mean of the four geometry-harmonic variances of the joint
+        # solve, read from the same covariance block and with the same OLS
+        # scale as the reported geometry errors. It is in the units of
+        # max_amp, and both regularizations are measured against it, which
+        # makes them independent of the images' flux units.
+        sigma_amp = 0.0
+        if uses_amplitude_noise:
+            n_ring_samples = sum(int(np.size(band_intens)) for band_intens in intens_per_band)
+            if cov_full is not None:
+                sigma_amp = float(np.sqrt(np.mean(np.diagonal(cov_full)[n_bands : n_bands + 4])))
+                if not wls_mode:
+                    # OLS returns (A^T W A)^-1, not yet a covariance: scale by
+                    # the residual variance of the solve that produced it
+                    # (reference band alone in ref mode, pooled otherwise).
+                    ols_var_residual = ref_ols_var_residual
+                    if ols_var_residual is None:
+                        ols_var_residual = _compute_joint_residual_variance(
+                            coeffs,
+                            phi_solve if loose_validity else angles,
+                            intens_per_band,
+                            band_weights_arr,
+                            n_bands=n_bands,
+                            n_geom_params=(int(surviving_idx.size) if loose_validity else n_bands)
+                            + 4
+                            + (2 * len(eval_orders_in_loop) if eval_orders_in_loop else 0),
+                            jagged=loose_validity,
+                            band_indices=surviving_idx if loose_validity else None,
+                            floor=_sigma_bg_variance_floor(config),
+                            harmonic_orders=eval_orders_in_loop,
+                            band_scale=band_geometry_scale,
+                        )
+                    sigma_amp *= float(np.sqrt(ols_var_residual)) if ols_var_residual is not None else rms
+            else:
+                sigma_amp = rms * float(np.sqrt(2.0 / max(n_ring_samples, 1)))
+
+        # Central regularization: among the iterations of this ring, prefer
+        # one whose geometry is close to the previous ring's. The penalty is
+        # in amplitude-noise units, so multiply by sigma_amp to get flux
+        # units. Zero when the feature is off, on the first isophote, or
+        # above ~3x the threshold SMA.
         central_reg_penalty = _compute_central_regularization_penalty_mb(
             {"x0": x0, "y0": y0, "eps": eps, "pa": pa},
             previous_geometry,
             sma,
             config,
         )
-        effective_amp = abs(max_amp) + central_reg_penalty
+        effective_amp = abs(max_amp) + sigma_amp * central_reg_penalty
         if effective_amp < min_amplitude:
             min_amplitude = effective_amp
             no_improvement_count = 0
@@ -2645,6 +2681,13 @@ def fit_isophote_mb(
             snr_damping = float(np.clip(grad_snr / 3.0, 0.1, 1.0))
             damping *= snr_damping
 
+        if outer_damp_on:
+            # sigma_amp / tolerance: multiplied by a step-per-amplitude coefficient it
+            # gives (1-sigma uncertainty of the parameter) / (its tolerance).
+            reg_center = sigma_amp / outer_damp_tau_center
+            reg_eps = sigma_amp / outer_damp_tau_eps
+            reg_pa = sigma_amp / outer_damp_tau_pa
+
         if config.geometry_update_mode == "simultaneous":
             # All four parameters update each iteration.
             if not config.fix_center:
@@ -2653,8 +2696,8 @@ def fit_isophote_mb(
                 aux_minor = -A1 * coeff_c_minor * damping
                 aux_major = -B1 * coeff_c_major * damping
                 if outer_damp_on and outer_damp_w_center > 0.0:
-                    alpha_minor = _tikhonov_alpha(coeff_c_minor, outer_damp_lambda, outer_damp_w_center)
-                    alpha_major = _tikhonov_alpha(coeff_c_major, outer_damp_lambda, outer_damp_w_center)
+                    alpha_minor = _tikhonov_alpha(coeff_c_minor * reg_center, outer_damp_lambda, outer_damp_w_center)
+                    alpha_major = _tikhonov_alpha(coeff_c_major * reg_center, outer_damp_lambda, outer_damp_w_center)
                     aux_minor = (1.0 - alpha_minor) * aux_minor
                     aux_major = (1.0 - alpha_major) * aux_major
                 if config.clip_max_shift is not None:
@@ -2673,7 +2716,7 @@ def fit_isophote_mb(
                 coeff_pa = 2.0 * (1.0 - eps) / sma / grad_joint / denom
                 pa_corr = A2 * coeff_pa * damping
                 if outer_damp_on and outer_damp_w_pa > 0.0:
-                    alpha_pa = _tikhonov_alpha(coeff_pa, outer_damp_lambda, outer_damp_w_pa)
+                    alpha_pa = _tikhonov_alpha(coeff_pa * reg_pa, outer_damp_lambda, outer_damp_w_pa)
                     pa_corr = (1.0 - alpha_pa) * pa_corr
                 if config.clip_max_pa is not None:
                     pa_corr = float(np.clip(pa_corr, -config.clip_max_pa, config.clip_max_pa))
@@ -2682,7 +2725,7 @@ def fit_isophote_mb(
                 coeff_eps = 2.0 * (1.0 - eps) / sma / grad_joint
                 eps_corr = B2 * coeff_eps * damping
                 if outer_damp_on and outer_damp_w_eps > 0.0:
-                    alpha_eps = _tikhonov_alpha(coeff_eps, outer_damp_lambda, outer_damp_w_eps)
+                    alpha_eps = _tikhonov_alpha(coeff_eps * reg_eps, outer_damp_lambda, outer_damp_w_eps)
                     eps_corr = (1.0 - alpha_eps) * eps_corr
                 if config.clip_max_eps is not None:
                     eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))
@@ -2699,7 +2742,7 @@ def fit_isophote_mb(
                 coeff = (1.0 - eps) / grad_joint
                 aux = -max_amp * coeff * damping
                 if outer_damp_on and outer_damp_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_damp_lambda, outer_damp_w_center)
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda, outer_damp_w_center)
                     aux = (1.0 - alpha) * aux
                 if config.clip_max_shift is not None:
                     aux = float(np.clip(aux, -config.clip_max_shift, config.clip_max_shift))
@@ -2709,7 +2752,7 @@ def fit_isophote_mb(
                 coeff = 1.0 / grad_joint
                 aux = -max_amp * coeff * damping
                 if outer_damp_on and outer_damp_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_damp_lambda, outer_damp_w_center)
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda, outer_damp_w_center)
                     aux = (1.0 - alpha) * aux
                 if config.clip_max_shift is not None:
                     aux = float(np.clip(aux, -config.clip_max_shift, config.clip_max_shift))
@@ -2722,7 +2765,7 @@ def fit_isophote_mb(
                 coeff = 2.0 * (1.0 - eps) / sma / grad_joint / denom
                 pa_corr = max_amp * coeff * damping
                 if outer_damp_on and outer_damp_w_pa > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_damp_lambda, outer_damp_w_pa)
+                    alpha = _tikhonov_alpha(coeff * reg_pa, outer_damp_lambda, outer_damp_w_pa)
                     pa_corr = (1.0 - alpha) * pa_corr
                 if config.clip_max_pa is not None:
                     pa_corr = float(np.clip(pa_corr, -config.clip_max_pa, config.clip_max_pa))
@@ -2731,7 +2774,7 @@ def fit_isophote_mb(
                 coeff = 2.0 * (1.0 - eps) / sma / grad_joint
                 eps_corr = max_amp * coeff * damping
                 if outer_damp_on and outer_damp_w_eps > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_damp_lambda, outer_damp_w_eps)
+                    alpha = _tikhonov_alpha(coeff * reg_eps, outer_damp_lambda, outer_damp_w_eps)
                     eps_corr = (1.0 - alpha) * eps_corr
                 if config.clip_max_eps is not None:
                     eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))

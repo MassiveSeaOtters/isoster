@@ -515,37 +515,36 @@ def test_higher_harmonics_compatible_with_loose_validity(value):
 
 
 # ---------------------------------------------------------------------------
-# Stage-3 Stage-B: outer-region regularization (damping mode)
+# Outer regularization (noise-scaled step damping)
 # ---------------------------------------------------------------------------
 
 
 def test_outer_reg_default_off_with_neutral_fields():
     cfg = IsosterConfigMB(bands=["g", "r"], reference_band="g")
     assert cfg.use_outer_center_regularization is False
-    assert cfg.outer_reg_mode == "damping"
-    assert cfg.outer_reg_sma_onset == 50.0
-    assert cfg.outer_reg_strength == 2.0
-    # Multi-band default is center-only {1, 0, 0} (Stage-B follow-up
-    # 2026-05-04). Differs from the historical single-band default
-    # {1, 1, 1}: the strength × weights sweep on PGC006669 showed
-    # that any positive eps/pa weight saturates the Tikhonov α to ~1
-    # in the outer LSB, pinning genuine outer-disc geometry evolution
-    # to the inner reference. The multi-band joint solver provides
-    # cross-band stability on eps/pa via the shared (A1, B1, A2, B2)
-    # constraint, so eps/pa damping is largely redundant here.
+    assert cfg.outer_reg_sma_onset is None
+    assert cfg.outer_reg_strength == 3.0
+    assert cfg.outer_reg_tolerance == {"center": 0.05, "eps": 0.05, "pa": 0.1}
+    # Multi-band default is center-only {1, 0, 0}, unlike the single-band
+    # {1, 1, 1}: the joint solve already steadies eps/pa through the
+    # (A1, B1, A2, B2) harmonics shared by all bands.
     assert cfg.outer_reg_weights == {"center": 1.0, "eps": 0.0, "pa": 0.0}
     assert cfg.outer_reg_sma_width is None
-    assert cfg.outer_reg_ref_sma_factor == 2.0
 
 
-def test_outer_reg_solver_value_rejected_until_stage_e():
-    """Stage B ships ``damping`` only; ``solver`` must fail Literal check."""
-    with pytest.raises(ValidationError):
+@pytest.mark.parametrize("removed", [{"outer_reg_mode": "damping"}, {"outer_reg_ref_sma_factor": 2.0}])
+def test_outer_reg_removed_options_raise(removed):
+    """Options of the removed pull toward an inner reference raise a clear error."""
+    with pytest.raises(ValidationError, match="removed in 1.3.0"):
+        IsosterConfigMB(bands=["g", "r"], reference_band="g", **removed)
+
+
+def test_outer_reg_bad_tolerance_rejected():
+    with pytest.raises(ValidationError, match="outer_reg_tolerance"):
         IsosterConfigMB(
             bands=["g", "r"],
             reference_band="g",
-            use_outer_center_regularization=True,
-            outer_reg_mode="solver",  # type: ignore[arg-type]
+            outer_reg_tolerance={"center": 0.05, "eps": 0.0, "pa": 0.1},
         )
 
 
@@ -574,20 +573,6 @@ def test_outer_reg_onset_below_sma0_emits_warning():
     assert any("outer_reg_sma_onset" in m and "sma0" in m for m in msgs), msgs
 
 
-def test_outer_reg_minsma_above_sma0_emits_warning():
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        IsosterConfigMB(
-            bands=["g", "r"],
-            reference_band="g",
-            use_outer_center_regularization=True,
-            sma0=10.0,
-            minsma=20.0,
-        )
-    msgs = [str(item.message) for item in w]
-    assert any("inward isophotes" in m for m in msgs), msgs
-
-
 def test_outer_reg_all_zero_weights_emits_warning():
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
@@ -598,7 +583,7 @@ def test_outer_reg_all_zero_weights_emits_warning():
             outer_reg_weights={"center": 0.0, "eps": 0.0, "pa": 0.0},
         )
     msgs = [str(item.message) for item in w]
-    assert any("identically zero" in m for m in msgs), msgs
+    assert any("all outer_reg_weights are zero" in m for m in msgs), msgs
 
 
 def test_outer_reg_auto_enables_geometry_convergence():
@@ -638,7 +623,7 @@ def test_outer_reg_no_geom_conv_warning_when_already_enabled():
 def test_outer_reg_fix_axis_warning(fixed_field, axis):
     """fix_<axis>=True with positive outer_reg_weights[<axis>] warns.
 
-    Stage-B follow-up: multi-band default is {1, 0, 0} (center-only)
+    The multi-band default is {1, 0, 0} (center-only)
     so the eps and pa axes are zero by default and the warning would
     NOT fire spuriously. To exercise the warning we explicitly set
     a positive weight on the axis being fixed."""

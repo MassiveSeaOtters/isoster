@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Outer-region center regularization benchmark on HSC edge cases.
+"""Outer regularization benchmark on HSC edge cases.
 
-Sweeps the 6 HSC edge-case galaxies through a set of outer-region center
+Sweeps the 6 HSC edge-case galaxies through a set of outer
 regularization arms plus a baseline (lock-only, no outer regularization),
 and prints a per-arm summary table. Outputs per-galaxy FITS and QA figures
 under ``outputs/example_hsc_edgecases/outer_center_regularization/{arm}/{obj_id}/``.
 
 Arms explored:
 - baseline: automatic LSB lock only (same as ``run_lsb_auto_lock.py``).
-- s{0.5,2,8}_on50: penalty at strength 0.5/2/8, sma_onset=50.
+- s{0.5,2,8}_on50: step damping at strength 0.5/2/8, sma_onset=50.
 
 Metrics per galaxy x arm:
-- pre_lock combined drift (max |dx|, |dy|) relative to the inner reference
-  centroid (or the anchor isophote when no reference is built).
+- pre_lock combined drift (max |dx|, |dy|) relative to the anchor isophote
+  at sma0.
 - pre_lock center spline RMS (robust to outlier isophotes).
 - auto-lock commit sma (should stay within a few growth steps of baseline).
 - stop-code distribution.
-- inner reference (x0_ref, y0_ref), for audit.
+- reference centre (x0_ref, y0_ref: the anchor isophote at sma0), for audit.
 
 Usage
 -----
@@ -175,20 +175,13 @@ def run_one(obj_id, desc, arm_name, arm_cfg, output_dir):
 
     transition = results.get("lsb_auto_lock_sma")
     locked_count = results.get("lsb_auto_lock_count", 0)
-    x0_ref = results.get("outer_reg_x0_ref")
-    y0_ref = results.get("outer_reg_y0_ref")
 
-    # Choose a reference centroid for drift metrics. Prefer the outer_reg
-    # inner reference when available; else fall back to the anchor (sma=sma0).
-    if x0_ref is None or y0_ref is None:
-        anchor = next((iso for iso in isophotes if iso.get("sma") == BASE_CONFIG["sma0"]), None)
-        if anchor is None:
-            anchor = next((iso for iso in isophotes if iso.get("sma", 0) >= BASE_CONFIG["sma0"]), isophotes[0])
-        x0_ref_metric = float(anchor["x0"])
-        y0_ref_metric = float(anchor["y0"])
-    else:
-        x0_ref_metric = float(x0_ref)
-        y0_ref_metric = float(y0_ref)
+    # Reference centroid for drift metrics: the anchor isophote (sma=sma0).
+    anchor = next((iso for iso in isophotes if iso.get("sma") == BASE_CONFIG["sma0"]), None)
+    if anchor is None:
+        anchor = next((iso for iso in isophotes if iso.get("sma", 0) >= BASE_CONFIG["sma0"]), isophotes[0])
+    x0_ref_metric = float(anchor["x0"])
+    y0_ref_metric = float(anchor["y0"])
 
     pre_lock = pre_lock_outward(isophotes, BASE_CONFIG["sma0"])
     mdx, mdy, combined = combined_drift(pre_lock, x0_ref_metric, y0_ref_metric)

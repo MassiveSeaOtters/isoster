@@ -3,6 +3,35 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
+# Options removed in 1.3.0 with the pull toward an inner reference geometry.
+_REMOVED_OPTIONS = ("outer_reg_mode", "outer_reg_ref_sma_factor")
+
+
+def _reject_removed_options(data):
+    """Raise a clear error when a config is built with an option that no longer exists."""
+    if isinstance(data, dict):
+        for name in _REMOVED_OPTIONS:
+            if name in data:
+                raise ValueError(
+                    f"`{name}` was removed in 1.3.0: the outer regularization now only damps "
+                    f"geometry steps against the ring's own noise (see outer_reg_strength and "
+                    f"outer_reg_tolerance). Delete `{name}` from the configuration."
+                )
+    return data
+
+
+def _check_outer_reg_dicts(weights, tolerance):
+    """Validate the keys of ``outer_reg_weights`` and the keys and values of ``outer_reg_tolerance``."""
+    axes = {"center", "eps", "pa"}
+    unknown = set(weights.keys()) - axes
+    if unknown:
+        raise ValueError(f"outer_reg_weights contains unknown keys: {sorted(unknown)}. Valid keys: {sorted(axes)}")
+    if set(tolerance.keys()) != axes:
+        raise ValueError(f"outer_reg_tolerance must have exactly the keys {sorted(axes)}, got {sorted(tolerance)}")
+    for axis, value in tolerance.items():
+        if not float(value) > 0.0:
+            raise ValueError(f"outer_reg_tolerance[{axis!r}] must be positive, got {value}")
+
 
 class IsosterConfig(BaseModel):
     """
@@ -254,8 +283,10 @@ class IsosterConfig(BaseModel):
     # Central Region Geometry Regularization
     use_central_regularization: bool = Field(
         False,
-        description="Enable geometry regularization for central region to stabilize fitting at low SMA. "
-        "Adds penalty for large geometry changes at SMA < threshold.",
+        description="Stabilize the innermost rings. Among the iterations of a ring, the fit "
+        "prefers one whose geometry is close to the previous ring's: a penalty for the "
+        "change is added to the harmonic amplitude that ranks the iterations. The penalty "
+        "fades with radius as exp(-(sma / central_reg_sma_threshold)^2).",
     )
 
     central_reg_sma_threshold: float = Field(
@@ -268,8 +299,11 @@ class IsosterConfig(BaseModel):
     central_reg_strength: float = Field(
         1.0,
         ge=0.0,
-        description="Maximum regularization strength at SMA=0. "
-        "0=no regularization, 1=moderate, 10=strong. Typical range: 0.1-10.",
+        description="Strength of the central regularization at sma=0, in units of the "
+        "ring's harmonic-amplitude noise per unit squared geometry change (pixels for the "
+        "center, dimensionless for eps, radians for pa). Measuring the penalty in noise "
+        "units makes it independent of the image's flux units. 0 = off, 1 = moderate, "
+        "10 = strong.",
     )
 
     central_reg_weights: dict = Field(
@@ -278,105 +312,53 @@ class IsosterConfig(BaseModel):
         "Dict with keys: 'eps', 'pa', 'center'.",
     )
 
-    # Outer Region Center Regularization
+    # Outer Region Regularization
     use_outer_center_regularization: bool = Field(
         False,
-        description="Enable soft center-only regularization in the outer (LSB) region. "
-        "When True, the outward fit is softly pulled toward a frozen inner reference "
-        "center (x0_ref, y0_ref) built from the inward isophotes. Unlike lsb_auto_lock, "
-        "this does NOT freeze geometry - it adds a best-iteration penalty that damps "
-        "artificial drift but still lets a genuine lopsided outer center bleed through. "
-        "Requires running inward growth before outward growth. Disabled by default; "
-        "recommended when fitting into the LSB regime on real-data edge cases.",
-    )
-    outer_reg_sma_onset: float = Field(
-        50.0,
-        gt=0.0,
-        description="SMA (pixels) at the midpoint of the outer regularization sigmoid. "
-        "Below this the penalty is near zero; above it the penalty ramps up toward "
-        "outer_reg_strength.",
+        description="Enable the outer regularization: on outward rings, each geometry step "
+        "(center, eps, pa) is shrunk according to how well the ring's data constrain that "
+        "parameter. Where the data fix a parameter much better than outer_reg_tolerance "
+        "the ring moves freely; where they do not, it stays near the previous ring. The "
+        "rule compares the ring's own noise with a tolerance, so the fit does not change "
+        "when the image is multiplied by a constant. Geometry is never frozen (unlike "
+        "lsb_auto_lock). Meant for noise; contamination by bright neighbours needs "
+        "masking, fix_center or lsb_auto_lock. Disabled by default.",
     )
     outer_reg_strength: float = Field(
-        2.0,
+        3.0,
         ge=0.0,
-        description="Peak strength of the outer regularization. Controls how "
-        "aggressively the Tikhonov term shrinks per-iteration geometry steps "
-        "in the outer region. Typical range: 1-3. "
-        "Default 2.0 was the benchmark winner on the HSC edge-case and "
-        "edge-real BCG suites.",
-    )
-    outer_reg_weights: dict = Field(
-        default_factory=lambda: {"center": 1.0, "eps": 1.0, "pa": 1.0},
-        description="Per-axis weights for the outer-region Tikhonov penalty. "
-        "Default {1, 1, 1} damps center, ellipticity, and PA uniformly - "
-        "required to prevent the selector asymmetry failure mode where a "
-        "center-only penalty redirects the outer random walk from (x0, y0) "
-        "into (eps, pa), producing saturated clipped steps. Set eps or pa "
-        "to 0 to disable damping on that axis (rare). Units: center in "
-        "pixel^2, eps dimensionless^2, pa radian^2.",
-    )
-    outer_reg_normalization: str = Field(
-        default="noise",
-        pattern="^(noise|radius|legacy)$",
-        description="EXPERIMENTAL switch (branch feature/scale-free-regularization). "
-        "'noise': steps are measured against the ring's own geometry uncertainty and "
-        "outer_reg_tolerance. 'radius': amplitudes are normalized by sma * gradient. "
-        "'legacy': the pre-1.3 rule, which depends on the image's flux units.",
-    )
-    outer_reg_reference: str = Field(
-        default="inner",
-        pattern="^(inner|previous)$",
-        description="EXPERIMENTAL. Geometry the regularization refers to: 'inner' is the "
-        "frozen flux-weighted mean of the inner isophotes, 'previous' is the previous ring.",
-    )
-    outer_reg_selector: str = Field(
-        default="linear",
-        pattern="^(linear|none|map)$",
-        description="EXPERIMENTAL. Penalty in the best-iteration selector: 'linear' adds it "
-        "to |amplitude|, 'map' adds it in quadrature, 'none' leaves the selector alone.",
-    )
-    outer_reg_anchor_center: bool = Field(
-        default=False,
-        description="EXPERIMENTAL. Pull the centre toward the inner reference (eps and pa are only damped).",
+        description="Strength of the outer regularization. With s = (1-sigma uncertainty "
+        "of a parameter on this ring) / (its tolerance), the step is multiplied by "
+        "1 / (1 + strength * weight * s^2). Default 3.0 reduces the outer wander of the "
+        "geometry without a measurable cost in the residual; 10 is a stronger setting.",
     )
     outer_reg_tolerance: dict = Field(
         default_factory=lambda: {"center": 0.05, "eps": 0.05, "pa": 0.1},
-        description="Geometry change the data must be able to detect before the outer "
-        "regularization lets a ring move freely: center as a fraction of sma, eps "
-        "dimensionless, pa in radians. A ring whose 1-sigma uncertainty on a parameter "
-        "equals the tolerance has its step halved at strength 1.",
+        description="Geometry change the data must be able to detect before a ring moves "
+        "freely: 'center' as a fraction of sma, 'eps' dimensionless, 'pa' in radians. A "
+        "ring whose 1-sigma uncertainty on a parameter equals the tolerance has that "
+        "step halved at strength 1 and weight 1. All three keys are required and must "
+        "be positive.",
     )
-    outer_reg_mode: str = Field(
-        default="damping",
-        pattern="^(damping|solver)$",
-        description="How the outer-region Tikhonov penalty enters the fit. "
-        "'damping' (default, recommended): step-shrink only - the "
-        "per-iteration harmonic step is multiplied by (1-alpha) in the outer "
-        "region, so saturated clipped jumps in PA/eps are suppressed but the "
-        "fit still walks to its data-preferred geometry. Preserves harmonic "
-        "convergence and runs at essentially baseline speed when combined "
-        "with geometry_convergence=True (auto-enabled whenever outer-region "
-        "regularization is active). "
-        "'solver': full Tikhonov term (step shrink + pull toward the inner "
-        "flux-weighted reference) in the update equations. Biases outer "
-        "geometry toward the reference, which flattens genuine astrophysical "
-        "PA/eps walks. Specialized use case; 'damping' is preferred for "
-        "general LSB fitting.",
+    outer_reg_weights: dict = Field(
+        default_factory=lambda: {"center": 1.0, "eps": 1.0, "pa": 1.0},
+        description="Per-parameter multipliers of outer_reg_strength (keys 'center', "
+        "'eps', 'pa'). Default {1, 1, 1} treats the three alike; 0 leaves that parameter "
+        "undamped.",
     )
-    # --- Expert tuning knobs (defaults work for HSC-grade data) ---
+    outer_reg_sma_onset: Optional[float] = Field(
+        default=None,
+        gt=0.0,
+        description="Optional radius (pixels) at which the outer regularization switches "
+        "on. None (default): the full strength applies at every outward ring, and the "
+        "noise scaling alone keeps bright rings free. When set, the strength is "
+        "multiplied by the logistic ramp 1 / (1 + exp(-(sma - onset) / width)).",
+    )
     outer_reg_sma_width: Optional[float] = Field(
         default=None,
         gt=0.0,
-        description="Sigmoid slope width (pixels) for the outer regularization "
-        "ramp. When None (default), auto-computed as 0.4 * outer_reg_sma_onset. "
-        "Expert tuning: smaller values give a sharper transition at the onset.",
-    )
-    outer_reg_ref_sma_factor: float = Field(
-        2.0,
-        gt=1.0,
-        description="Expert tuning: inward isophotes with sma <= sma0 * this "
-        "factor feed the flux-weighted reference geometry. Default 2.0 has "
-        "never needed adjustment in benchmarks; typical range 1.5-3.",
+        description="Width (pixels) of the logistic ramp; only used when "
+        "outer_reg_sma_onset is set. None (default) means 0.4 * outer_reg_sma_onset.",
     )
 
     # Permissive Geometry Mode (photutils-style)
@@ -441,6 +423,12 @@ class IsosterConfig(BaseModel):
         "average in.",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def reject_removed_options(cls, data):
+        """Raise on options that no longer exist (unknown fields are otherwise ignored silently)."""
+        return _reject_removed_options(data)
+
     @model_validator(mode="after")
     def check_config_consistency(self):
         """Validate config consistency and emit warnings for likely misconfigurations."""
@@ -461,6 +449,7 @@ class IsosterConfig(BaseModel):
         unknown_keys = set(self.central_reg_weights.keys()) - valid_reg_keys
         if unknown_keys:
             raise ValueError(f"central_reg_weights contains unknown keys: {unknown_keys}. Valid keys: {valid_reg_keys}")
+        _check_outer_reg_dicts(self.outer_reg_weights, self.outer_reg_tolerance)
 
         # --- Soft warnings for likely misconfigurations ---
 
@@ -526,29 +515,21 @@ class IsosterConfig(BaseModel):
                     stacklevel=2,
                 )
 
-        # Outer center regularization sanity warnings.
+        # Outer regularization sanity warnings.
         if self.use_outer_center_regularization:
-            if self.outer_reg_sma_onset < self.sma0:
+            if self.outer_reg_sma_onset is not None and self.outer_reg_sma_onset < self.sma0:
                 warnings.warn(
                     f"outer_reg_sma_onset ({self.outer_reg_sma_onset}) < sma0 ({self.sma0}): "
-                    f"the outer regularization penalty will fire from the first outward step "
-                    f"and may over-constrain the mid-sma region. Typical onset ~ sma0 * 3.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            if self.minsma >= self.sma0:
-                warnings.warn(
-                    f"use_outer_center_regularization=True with minsma ({self.minsma}) >= "
-                    f"sma0 ({self.sma0}): no inward isophotes to build the reference centroid, "
-                    f"so the reference will fall back to the anchor isophote center.",
+                    f"the outer regularization is already at more than half strength on the "
+                    f"first outward ring, so the onset has little effect.",
                     UserWarning,
                     stacklevel=2,
                 )
             if self.fix_center and float(self.outer_reg_weights.get("center", 0.0)) > 0.0:
                 warnings.warn(
                     "use_outer_center_regularization=True with fix_center=True and "
-                    "outer_reg_weights['center']>0: the center is frozen, so the "
-                    "center penalty is identically zero. Set outer_reg_weights['center']=0 "
+                    "outer_reg_weights['center']>0: the center is frozen, so there is "
+                    "no center step to damp. Set outer_reg_weights['center']=0 "
                     "or disable fix_center to silence this warning.",
                     UserWarning,
                     stacklevel=2,
@@ -556,7 +537,7 @@ class IsosterConfig(BaseModel):
             if self.fix_eps and float(self.outer_reg_weights.get("eps", 0.0)) > 0.0:
                 warnings.warn(
                     "outer_reg_weights['eps']>0 with fix_eps=True: ellipticity is "
-                    "frozen, so the eps penalty is identically zero. Set "
+                    "frozen, so there is no eps step to damp. Set "
                     "outer_reg_weights['eps']=0 or disable fix_eps.",
                     UserWarning,
                     stacklevel=2,
@@ -564,7 +545,7 @@ class IsosterConfig(BaseModel):
             if self.fix_pa and float(self.outer_reg_weights.get("pa", 0.0)) > 0.0:
                 warnings.warn(
                     "outer_reg_weights['pa']>0 with fix_pa=True: position angle is "
-                    "frozen, so the pa penalty is identically zero. Set "
+                    "frozen, so there is no pa step to damp. Set "
                     "outer_reg_weights['pa']=0 or disable fix_pa.",
                     UserWarning,
                     stacklevel=2,
@@ -573,35 +554,30 @@ class IsosterConfig(BaseModel):
             if all_zero:
                 warnings.warn(
                     "use_outer_center_regularization=True but all outer_reg_weights "
-                    "are zero: the penalty is identically zero and the feature is "
+                    "are zero: no step is damped and the feature is "
                     "inert. Set at least one of center/eps/pa to a positive value.",
                     UserWarning,
                     stacklevel=2,
                 )
             if self.simultaneous_harmonics:
                 warnings.warn(
-                    f"outer_reg_mode='{self.outer_reg_mode}' combined with "
-                    "simultaneous_harmonics=True is not supported: the "
-                    "Tikhonov term is not wired into the 7-parameter ISOFIT "
-                    "joint solver. The solver-level modification is skipped "
-                    "for this fit; only the selector-layer penalty applies.",
+                    "use_outer_center_regularization=True combined with "
+                    "simultaneous_harmonics=True is not supported: the step damping "
+                    "is not wired into the joint ISOFIT solver, so the outer "
+                    "regularization is skipped for this fit.",
                     UserWarning,
                     stacklevel=2,
                 )
-            # Auto-enable geometry_convergence when outer-region Tikhonov is
-            # active. In damping mode the geometry genuinely settles; in
-            # solver mode the Tikhonov pull creates a static balance point
-            # that geometry_convergence detects cleanly. Without this the fit
-            # runs to maxit on many outer isophotes with zero change to the
-            # recorded geometry - pure cost, no benefit. See
-            # docs/07-lsb-features.md section on convergence behavior.
+            # Damped steps rarely bring the harmonic amplitude under the
+            # convergence threshold, so a ring would run to maxit while its
+            # geometry has already settled. Geometry-stability convergence
+            # ends such rings as soon as the geometry stops moving.
             if not self.geometry_convergence:
                 warnings.warn(
                     "use_outer_center_regularization=True auto-enables "
-                    "geometry_convergence=True because the outer Tikhonov "
-                    "term otherwise prevents the harmonic criterion from "
-                    "tripping. Runtime would be several times slower with "
-                    "no change to recorded geometry. To keep "
+                    "geometry_convergence=True: damped steps end a ring through "
+                    "geometry stability, and without it many outer rings would "
+                    "run to maxit with no change to the recorded geometry. To keep "
                     "geometry_convergence=False, disable "
                     "use_outer_center_regularization instead.",
                     UserWarning,

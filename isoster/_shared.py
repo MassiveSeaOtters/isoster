@@ -129,40 +129,36 @@ def _prepare_mask_float(mask):
 
 
 def _tikhonov_alpha(coeff, lambda_sma, weight):
-    """Return the Tikhonov blend fraction in [0, 1].
+    """Return the fraction ``alpha`` in [0, 1) by which a geometry step is shrunk.
 
-    Solves the closed-form mix between the harmonic-driven update and a
-    pull toward the reference under the per-iteration objective
+    The outer regularization multiplies the free step of a parameter by
+    ``1 - alpha`` with
 
-        L = 0.5 * (harmonic residual)^2 + 0.5 * lambda * w * (param - param_ref)^2
+        alpha = lambda * w * coeff^2 / (1 + lambda * w * coeff^2)
 
-    At the minimum, each axis' step is
-
-        delta_param = (1 - alpha) * delta_harmonic  -  alpha * (param - param_ref)
-
-    with ``alpha = lambda * w * coeff^2 / (1 + lambda * w * coeff^2)``,
-    where ``coeff`` is the harmonic-to-parameter Jacobian already
-    computed by the solver (so ``delta_harmonic = coeff * harmonic_amp``,
-    or its sign-wrapped equivalent). ``alpha = 0`` recovers the
-    unregularized step exactly; ``alpha → 1`` in the limit of vanishing
-    gradient (``|coeff| → ∞``) or very strong regularization, fully
-    pulling the parameter to its reference.
+    where ``coeff = sigma_p / tau_p`` is the 1-sigma uncertainty of the
+    parameter on this ring divided by its tolerance. The ratio has no units,
+    so ``alpha`` does not change when the image is multiplied by a constant.
+    ``alpha = 0`` leaves the step untouched (data much better than the
+    tolerance); ``alpha -> 1`` freezes it (data much worse, or a very large
+    strength).
 
     Parameters
     ----------
     coeff : float
-        Parameter's harmonic Jacobian coefficient. Larger absolute value
-        means the fit has less local information about this parameter,
-        and ``alpha → 1`` even at modest ``lambda·w``.
+        Dimensionless ratio ``sigma_p / tau_p``. The callers form it as
+        (step per unit harmonic amplitude) * (amplitude noise) / tolerance;
+        only its square is used, so the sign does not matter.
     lambda_sma : float
-        Ramp value at this sma (logistic in sma).
+        Regularization strength at this sma (``outer_reg_strength``, times
+        the optional logistic ramp).
     weight : float
-        Per-axis weight from ``config.outer_reg_weights``.
+        Per-parameter weight from ``config.outer_reg_weights``.
 
     Returns
     -------
     float
-        The blend fraction, clamped to ``[0, 1)``.
+        The shrink fraction, in ``[0, 1)``.
     """
     if weight <= 0.0 or lambda_sma <= 0.0:
         return 0.0
@@ -294,7 +290,7 @@ def _build_meta_hdu(meta: dict) -> fits.BinTableHDU:
 
     Same JSON pattern as :func:`_build_config_hdu`, for non-structural
     top-level result keys (lock-state metadata, first-isophote
-    diagnostics, sky offsets, outer-reg references). Non-serializable
+    diagnostics, sky offsets, the outer-regularization flag). Non-serializable
     values are skipped with a warning.
     """
     params: list = []

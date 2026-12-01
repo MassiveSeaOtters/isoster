@@ -283,26 +283,19 @@ def run_one(obj_id: str, desc: str, arm_name: str, arm_dir: Path, save_qa: bool)
 
     transition = results.get("lsb_auto_lock_sma")
     locked_count = results.get("lsb_auto_lock_count", 0)
-    x0_ref = results.get("outer_reg_x0_ref")
-    y0_ref = results.get("outer_reg_y0_ref")
 
-    # Pick reference centroid for pre-lock drift: outer-reg inner ref when
-    # available, else the anchor isophote at sma=sma0.
-    if x0_ref is None or y0_ref is None:
+    # Reference centroid for pre-lock drift: the anchor isophote at sma=sma0.
+    anchor_iso = next(
+        (iso for iso in isophotes if iso.get("sma") == BASE_CONFIG["sma0"]),
+        None,
+    )
+    if anchor_iso is None:
         anchor_iso = next(
-            (iso for iso in isophotes if iso.get("sma") == BASE_CONFIG["sma0"]),
-            None,
+            (iso for iso in isophotes if iso.get("sma", 0) >= BASE_CONFIG["sma0"]),
+            isophotes[0],
         )
-        if anchor_iso is None:
-            anchor_iso = next(
-                (iso for iso in isophotes if iso.get("sma", 0) >= BASE_CONFIG["sma0"]),
-                isophotes[0],
-            )
-        x0_ref_metric = float(anchor_iso["x0"])
-        y0_ref_metric = float(anchor_iso["y0"])
-    else:
-        x0_ref_metric = float(x0_ref)
-        y0_ref_metric = float(y0_ref)
+    x0_ref_metric = float(anchor_iso["x0"])
+    y0_ref_metric = float(anchor_iso["y0"])
 
     pre_lock = pre_lock_outward(isophotes, BASE_CONFIG["sma0"])
     pl_mdx, pl_mdy, pl_combined = combined_drift(pre_lock, x0_ref_metric, y0_ref_metric)

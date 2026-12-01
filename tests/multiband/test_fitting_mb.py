@@ -963,12 +963,12 @@ def test_fit_isophote_mb_median_intercept_end_to_end():
 
 
 # ---------------------------------------------------------------------------
-# Stage-3 Stage-B: outer-region damping
+# Outer regularization (noise-scaled step damping)
 # ---------------------------------------------------------------------------
 
 
-def test_fit_isophote_mb_outer_damping_inert_below_onset():
-    """At sma well below onset, damping has lambda ≈ 0 → identical fit.
+def test_fit_isophote_mb_outer_damping_negligible_on_bright_ring():
+    """On a bright, nearly noiseless ring the damping is negligible → same fit.
 
     Both configs run with geometry_convergence=True so the comparison
     isolates the outer-reg effect from the auto-enable side-effect.
@@ -988,10 +988,9 @@ def test_fit_isophote_mb_outer_damping_inert_below_onset():
             reference_band="g",
             geometry_convergence=True,
             use_outer_center_regularization=True,
-            outer_reg_sma_onset=200.0,  # well above test sma
             outer_reg_strength=10.0,
+            outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
         )
-    ref_geom = {"x0": 128.0, "y0": 128.0, "eps": 0.3, "pa": 0.5}
     out_off = fit_isophote_mb(
         images=[img, img],
         masks=None,
@@ -1005,19 +1004,20 @@ def test_fit_isophote_mb_outer_damping_inert_below_onset():
         sma=20.0,
         start_geometry={"x0": 128.0, "y0": 128.0, "eps": 0.2, "pa": 0.0},
         config=cfg_on,
-        outer_reference_geom=ref_geom,
     )
-    # sma=20, onset=200, default width=80 → lambda ≈ 0.19 * coeff² which
-    # times 8e-3-ish coefficient produces an alpha of order 1e-5; the
-    # step shrink is sub-pixel-fraction. With matching
-    # geometry_convergence on both sides the fits agree to better than
-    # 1e-6, well below any pixel-scale interpretation.
+    # Near the solution the ring's geometry uncertainty is far below the
+    # tolerances and the step shrink is negligible. The start geometry here
+    # is far from the truth (eps 0.2 vs 0.3, pa 0.0 vs 0.5), and without a
+    # variance map the noise estimate is the scatter about the harmonic
+    # model, which the misfit inflates on the first iterations; those steps
+    # are damped a little, so the two fits agree to 1e-3 rather than to
+    # machine precision.
     for k in ("x0", "y0", "eps", "pa"):
-        assert abs(float(out_off[k]) - float(out_on[k])) < 1e-6
+        assert abs(float(out_off[k]) - float(out_on[k])) < 1e-3
 
 
-def test_fit_isophote_mb_outer_damping_active_above_onset():
-    """At sma well above onset, damping shrinks per-iteration steps:
+def test_fit_isophote_mb_outer_damping_active_on_faint_ring():
+    """On a faint outer ring, damping shrinks per-iteration steps:
     fewer / smaller geometry updates from the same starting point in the
     same number of iterations."""
     import warnings as _warnings
@@ -1048,7 +1048,6 @@ def test_fit_isophote_mb_outer_damping_active_above_onset():
             outer_reg_strength=8.0,  # strong damper for a clear signal
             outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
         )
-    ref_geom = {"x0": 128.0, "y0": 128.0, "eps": 0.3, "pa": 0.5}
     seed_geom = {"x0": 128.0, "y0": 128.0, "eps": 0.2, "pa": 0.0}
 
     out_off = fit_isophote_mb(
@@ -1064,7 +1063,6 @@ def test_fit_isophote_mb_outer_damping_active_above_onset():
         sma=80.0,
         start_geometry=seed_geom,
         config=cfg_on,
-        outer_reference_geom=ref_geom,
     )
     # Damping shrinks the per-iteration step → after the same maxit the
     # damped fit should land closer to the seed (i.e. less total drift).
@@ -1077,21 +1075,20 @@ def test_fit_isophote_mb_outer_damping_active_above_onset():
     assert eps_step_on <= eps_step_off + 1e-9
 
 
-def test_fit_isophote_mb_outer_damping_off_when_no_reference():
-    """When outer_reference_geom is None, damping is fully inert even with
-    use_outer_center_regularization=True. This guards the driver-level
-    invariant: outer-reg cannot fire on the inward sweep."""
+def test_fit_isophote_mb_outer_damping_off_when_going_inwards():
+    """The damping acts on outward rings only: on an inward ring the fit is
+    identical with use_outer_center_regularization=True."""
     import warnings as _warnings
 
     img = _planted_galaxy(seed=3)
-    cfg_off = IsosterConfigMB(bands=["g", "r"], reference_band="g")
+    cfg_off = IsosterConfigMB(bands=["g", "r"], reference_band="g", geometry_convergence=True)
     with _warnings.catch_warnings():
         _warnings.simplefilter("ignore", UserWarning)
         cfg_on = IsosterConfigMB(
             bands=["g", "r"],
             reference_band="g",
+            geometry_convergence=True,
             use_outer_center_regularization=True,
-            outer_reg_sma_onset=5.0,
             outer_reg_strength=10.0,
         )
     seed_geom = {"x0": 128.0, "y0": 128.0, "eps": 0.2, "pa": 0.0}
@@ -1101,143 +1098,24 @@ def test_fit_isophote_mb_outer_damping_off_when_no_reference():
         sma=80.0,
         start_geometry=seed_geom,
         config=cfg_off,
+        going_inwards=True,
     )
     out_on = fit_isophote_mb(
         images=[img, img],
         masks=None,
         sma=80.0,
         start_geometry=seed_geom,
-        config=cfg_on,  # no outer_reference_geom passed → inert
+        config=cfg_on,
+        going_inwards=True,
     )
     for k in ("x0", "y0", "eps", "pa"):
-        assert abs(float(out_off[k]) - float(out_on[k])) < 1e-12
-
-
-def test_build_outer_reference_mb_flux_weighted_average():
-    """Driver-level reference builder: x0/y0/eps come from the flux-
-    weighted average of qualifying inward isophotes + anchor."""
-    import warnings as _warnings
-
-    from isoster.multiband.driver_mb import _build_outer_reference_mb
-
-    with _warnings.catch_warnings():
-        _warnings.simplefilter("ignore", UserWarning)
-        cfg = IsosterConfigMB(
-            bands=["g", "r"],
-            reference_band="g",
-            sma0=10.0,
-            use_outer_center_regularization=True,
-            outer_reg_ref_sma_factor=2.0,
-        )
-    anchor = {
-        "x0": 100.0,
-        "y0": 100.0,
-        "eps": 0.30,
-        "pa": 0.5,
-        "sma": 10.0,
-        "stop_code": 0,
-        "intens_g": 100.0,
-        "intens_r": 50.0,
-    }
-    inwards = [
-        # In-window, finite, acceptable: contributes.
-        {
-            "x0": 102.0,
-            "y0": 99.0,
-            "eps": 0.32,
-            "pa": 0.45,
-            "sma": 8.0,
-            "stop_code": 0,
-            "intens_g": 200.0,
-            "intens_r": 100.0,
-        },
-        # In-window, intens_g=300 dominant flux weight.
-        {
-            "x0": 98.0,
-            "y0": 101.0,
-            "eps": 0.28,
-            "pa": 0.55,
-            "sma": 5.0,
-            "stop_code": 0,
-            "intens_g": 300.0,
-            "intens_r": 150.0,
-        },
-        # Out-of-window (sma > sma0 * factor=20): excluded.
-        {
-            "x0": 1000.0,
-            "y0": -1000.0,
-            "eps": 0.9,
-            "pa": 1.5,
-            "sma": 30.0,
-            "stop_code": 0,
-            "intens_g": 1.0,
-            "intens_r": 0.5,
-        },
-        # Bad stop_code: excluded.
-        {
-            "x0": 5000.0,
-            "y0": 5000.0,
-            "eps": 0.99,
-            "pa": 0.0,
-            "sma": 7.0,
-            "stop_code": 3,
-            "intens_g": 1e6,
-            "intens_r": 1e6,
-        },
-    ]
-    ref = _build_outer_reference_mb(inwards, anchor, cfg)
-    # Brute-force reference: anchor + first two inwards entries.
-    weights = np.array([100.0, 200.0, 300.0])
-    x0s = np.array([100.0, 102.0, 98.0])
-    y0s = np.array([100.0, 99.0, 101.0])
-    eps_arr = np.array([0.30, 0.32, 0.28])
-    expected_x0 = float(np.average(x0s, weights=weights))
-    expected_y0 = float(np.average(y0s, weights=weights))
-    expected_eps = float(np.average(eps_arr, weights=weights))
-    assert ref["x0"] == pytest.approx(expected_x0)
-    assert ref["y0"] == pytest.approx(expected_y0)
-    assert ref["eps"] == pytest.approx(expected_eps)
-    # The garbage entries must not have leaked in (would have shifted the
-    # mean by orders of magnitude).
-    assert abs(ref["x0"] - 100.0) < 5.0
-    assert 0.0 < ref["eps"] < 1.0
-
-
-def test_build_outer_reference_mb_falls_back_to_anchor_with_no_inwards():
-    """No inwards results → reference is the anchor's own geometry."""
-    import warnings as _warnings
-
-    from isoster.multiband.driver_mb import _build_outer_reference_mb
-
-    with _warnings.catch_warnings():
-        _warnings.simplefilter("ignore", UserWarning)
-        cfg = IsosterConfigMB(
-            bands=["g", "r"],
-            reference_band="g",
-            sma0=10.0,
-            use_outer_center_regularization=True,
-        )
-    anchor = {
-        "x0": 64.0,
-        "y0": 64.0,
-        "eps": 0.25,
-        "pa": 0.3,
-        "sma": 10.0,
-        "stop_code": 0,
-        "intens_g": 50.0,
-        "intens_r": 25.0,
-    }
-    ref = _build_outer_reference_mb([], anchor, cfg)
-    assert ref["x0"] == pytest.approx(64.0)
-    assert ref["y0"] == pytest.approx(64.0)
-    assert ref["eps"] == pytest.approx(0.25)
-    assert ref["pa"] == pytest.approx(0.3 % np.pi)
+        assert float(out_off[k]) == float(out_on[k])
 
 
 def test_fit_image_multiband_end_to_end_with_outer_damping():
     """Driver end-to-end: outer damping enabled converges and gives
     finite geometry; baseline run with feature off must still match
-    on inner isophotes (where lambda ≈ 0)."""
+    on inner isophotes (well below the onset, and bright)."""
     import warnings as _warnings
 
     from isoster.multiband import fit_image_multiband
