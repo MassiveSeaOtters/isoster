@@ -120,8 +120,8 @@ Follow these rules for all Python environment and dependency work in this reposi
 | `docs/04-architecture.md` | Architecture, interfaces, and design decisions |
 | `docs/05-testing.md` | Testing and benchmark directives |
 | `docs/06-qa-functions.md` | QA plotting functions: usage, options, and examples |
-| `docs/07-lsb-features.md` | Design + implementation notes for LSB auto-lock and outer-region center regularization |
-| `docs/08-outer-regularization.md` | Publication-grade reference for the outer-region Tikhonov regularization: math, algorithm, config, benchmarks |
+| `docs/07-lsb-features.md` | Design + implementation notes for the automatic LSB lock and the outer regularization (noise-scaled step damping, 1.3.0) |
+| `docs/08-outer-regularization.md` | Full reference for the outer regularization (1.3.0 rule: each outward geometry step damped against the ring's own noise, independent of flux units): formula, config, evidence, limitations, migration from 1.2.x |
 | `docs/09-exhausted-benchmark.md` | Exhausted benchmark campaign framework: YAML schema, arm sentinels, output layout, composite score, adapter recipe |
 | `docs/10-multiband.md` | Multi-band isoster: joint free fit as a complement to forced photometry; API, Schema 1 column reference, joint-solver math, demo. Default config is supported; `simultaneous_*` harmonics are experimental and warn; the CLI/Schema-1 layout is still unstable. |
 | `docs/SPEC.md` | Short pointer to the architecture source of truth; records the documentation-site standard |

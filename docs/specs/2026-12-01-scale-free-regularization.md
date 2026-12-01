@@ -215,3 +215,10 @@ and 10.0 %. It adds the reference machinery back for little gain and was not ado
 The arm files, result tables and the SGA and HSC harnesses of this study are in
 `outputs/benchmark_outer_regularization/experiment_2026_12_01/` (not tracked); the
 experimental switches they use exist at commit `31f5f82` only.
+
+## Status
+
+Implemented in 1.3.0 (commits `1c0c847` and `60bd337`; documents updated in the commit
+that added this section). `docs/08-outer-regularization.md` is now the canonical
+document for the outer regularization: formula, configuration, evidence, limitations
+and migration from 1.2.x. This file stays as the dated design record.

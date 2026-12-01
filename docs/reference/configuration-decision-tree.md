@@ -32,7 +32,7 @@ flowchart TD
     EA --> Q3
     Phi --> Q3
     Q3{"C. deep imaging,<br/>LSB outskirts?"}
-    Q3 -- yes --> LSB["integrator = 'adaptive'<br/>+ lsb_auto_lock<br/>(+ outer-region regularization<br/>if contamination expected)"]
+    Q3 -- yes --> LSB["integrator = 'adaptive'<br/>+ lsb_auto_lock<br/>(+ outer regularization<br/>if the outer geometry is noisy)"]
     Q3 -- no --> NoLSB["integrator = 'mean'<br/>(defaults)"]
     LSB --> Q4
     NoLSB --> Q4
@@ -183,15 +183,18 @@ flowchart TD
     R([How far into the LSB do you push?]) --> HSB{"High-S/N only,<br/>sma ≲ R_e?"}
     HSB -- yes --> Hsb["Defaults.<br/>integrator = 'mean'"]
     HSB -- no --> Far{"Pushing to<br/>μ ≳ 27 mag arcsec⁻²?"}
-    Far -- yes --> Clean{"Field clean?"}
+    Far -- yes --> What{"What disturbs<br/>the outer rings?"}
     Far -- no --> Mid["integrator = 'adaptive'<br/>lsb_sma_threshold = 50–100 px"]
-    Clean -- yes --> SoftLock["lsb_auto_lock = True<br/>lsb_auto_lock_maxgerr = 0.3<br/>lsb_auto_lock_debounce = 2<br/>lsb_auto_lock_integrator = 'median'<br/>debug = True"]
-    Clean -- "no, contamination<br/>(companions, scattered<br/>light, nearby bright<br/>sources)" --> Combo["lsb_auto_lock = True<br/>+ use_outer_center_regularization = True<br/>outer_reg_sma_onset ≈ 0.5–0.7 · maxsma<br/>outer_reg_sma_width ≈ 0.1 · maxsma<br/>outer_reg_strength = 1.0–3.0<br/>outer_reg_weights = center/eps/pa: 1.0"]
+    What -- "noise only:<br/>geometry wanders<br/>from ring to ring" --> Soft["use_outer_center_regularization = True<br/>(outer_reg_strength = 3 default, 10 stronger)<br/>geometry_convergence = True"]
+    What -- "you want one fixed<br/>geometry in the faint tail" --> SoftLock["lsb_auto_lock = True<br/>lsb_auto_lock_maxgerr = 0.3<br/>lsb_auto_lock_debounce = 2<br/>lsb_auto_lock_integrator = 'median'<br/>debug = True"]
+    What -- "contamination<br/>(companions, scattered<br/>light, nearby bright<br/>sources)" --> Combo["improve the mask first<br/>+ lsb_auto_lock = True (or fix_center = True)<br/>+ use_outer_center_regularization = True<br/>for the noise that remains"]
 ```
 
-*Figure 3 — LSB outskirt strategy. Soft regularization runs every
-outward iteration; the auto-lock is a one-way hard switch. They
-compose: soft pre-lock, hard post-lock.*
+*Figure 3 — LSB outskirt strategy. The soft regularization damps
+noise-driven steps on every outward ring; the auto-lock is a one-way
+hard switch. They can be combined: soft before the lock, hard after
+it. Contamination needs a mask, the lock or a fixed center; the soft
+regularization does not remove it.*
 
 :::{admonition} Mid-S/N (μ ≲ 27 mag arcsec⁻²)
 :class: tip
@@ -237,7 +240,28 @@ affects outward growth. See
 in the technical chapter.
 :::
 
-:::{admonition} Deep, contaminated field — soft regularization + hard lock
+:::{admonition} Deep, noisy outskirts — soft regularization
+:class: tip
+
+```python
+config = IsosterConfig(
+    sma0=10.0, maxsma=300.0,
+    use_outer_center_regularization=True,   # default strength 3
+    geometry_convergence=True,              # switched on anyway; avoids a warning
+)
+result = fit_image(image, mask=mask, config=config, variance_map=variance)
+```
+
+Each geometry step of an outward ring is shrunk according to how
+well that ring's own data can measure the parameter. Bright rings
+move freely; rings lost in the noise stay near the ring before
+them. Nothing is frozen and no radius has to be chosen. Use
+`outer_reg_strength=10.0` for a stronger effect. A variance map
+is recommended. See
+[Outer regularization](../08-outer-regularization.md).
+:::
+
+:::{admonition} Deep, contaminated field — mask + hard lock (+ soft regularization)
 :class: tip
 
 ```python
@@ -245,24 +269,23 @@ config = IsosterConfig(
     sma0=10.0, maxsma=300.0,
     integrator="adaptive",
     lsb_sma_threshold=100.0,
-    # Hard lock (kicks in late)
+    # Hard lock against drift toward neighbours
     lsb_auto_lock=True,
     debug=True,
-    # Soft pre-lock regularization
+    # Soft damping of the noise before the lock fires
     use_outer_center_regularization=True,
-    outer_reg_sma_onset=150.0,    # ~0.5 maxsma
-    outer_reg_sma_width=20.0,
-    outer_reg_strength=2.0,
-    outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
+    geometry_convergence=True,
 )
 ```
 
-The soft Tikhonov damping starts gently pulling the outward
-fit toward a flux-weighted inner reference well before the
-hard lock would commit. This bounds drift caused by faint
-companions, scattered light, or nearby bright sources, without
-freezing geometry prematurely. The two features are
-independent — either can be used alone.
+A drift toward faint companions, scattered light or nearby
+bright sources is reported by the data with high confidence, so
+the soft regularization (which is scaled by the noise) lets it
+through. Mask the contaminants as well as you can, and let the
+lock freeze the geometry (or set `fix_center=True` when the
+center is known). The soft regularization then only handles the
+noise that remains. The two features are independent — either
+can be used alone.
 :::
 
 :::{admonition} Conflict with explicit fixes
@@ -293,13 +316,13 @@ flowchart TD
 | Workflow | API entry point | Features that apply |
 |---|---|---|
 | Single-band free fit | `fit_image(image, …)` | Everything — full feature surface. |
-| Template-based forced | `fit_image(image, …, template=…)` | Sampling mode, harmonic mode, WLS apply. *Auto-lock and outer-region regularization are silently inactive* (warnings emitted). |
+| Template-based forced | `fit_image(image, …, template=…)` | Sampling mode, harmonic mode, WLS apply. *Auto-lock and outer regularization are silently inactive* (warnings emitted). |
 | Multi-band joint free | `isoster.multiband.fit_image_multiband(…)` | Detailed in the [multi-band chapter](../technical/1.4.5-multiband.md). |
 
 :::{admonition} Forced-photometry caveats
 :class: warning
 
-The LSB auto-lock and outer-region regularization are wired
+The LSB auto-lock and outer regularization are wired
 only into the regular-mode driver. With `template=…` they emit
 a `UserWarning` and silently do nothing. Build the template
 geometry under a clean free fit; let the forced pass just
@@ -386,12 +409,9 @@ config = IsosterConfig(
     lsb_auto_lock_debounce=2,
     lsb_auto_lock_integrator="median",
     debug=True,
-    # Soft pre-lock damping
+    # Soft damping of noisy steps before the lock (default strength 3)
     use_outer_center_regularization=True,
-    outer_reg_sma_onset=150.0,
-    outer_reg_sma_width=20.0,
-    outer_reg_strength=2.0,
-    outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
+    geometry_convergence=True,
     # Batch robustness
     max_retry_first_isophote=5,
     permissive_geometry=True,
@@ -403,7 +423,7 @@ results = fit_image(image, mask=mask, config=config,
 ---
 
 *This page is an opinionated entry point, not a full parameter
-reference. For the full schema (62 parameters across 14 functional
+reference. For the full schema (66 parameters across 14 functional
 groups), see [Configuration reference](../02-configuration-reference.md).
 For the internal logic each flag triggers, see the
 [Algorithm walkthrough](algorithm-walkthrough.md).*

@@ -12,10 +12,11 @@ Regular mode in `fit_image` (`isoster/driver.py`) runs:
 4. Outward growth until `maxsma`.
 5. Optional CoG attachment (`compute_cog`) in regular mode.
 
-The inward-first execution order is unconditional. It lets the outer-region
-regularization feature build an inner reference before outward growth starts,
-while the returned `results["isophotes"]` list is still assembled in ascending
-SMA order.
+The inward-first execution order is unconditional. It does not affect the
+output: the inward loop uses no outward result, and the returned
+`results["isophotes"]` list is assembled in ascending SMA order. (The order was
+introduced for an earlier design of the outer regularization that built a
+reference geometry from the inner rings; that design was removed in 1.3.0.)
 
 Mode selection priority is:
 
@@ -74,10 +75,10 @@ The returned structure is `IsophoteData(angles, phi, intens, radii, variances)` 
    - uses `maxgerr`, sign checks, and a two-strike `lexceed` rule before stop code `-1`.
    - A gradient of exactly zero gives stop code `-1` at once, inward or outward.
 7. Compute dominant harmonic amplitude and geometry correction target.
-8. Track the best geometry by minimal `effective_amp = abs(max_amp) + regularization_penalty`.
+8. Track the best geometry by minimal `effective_amp = abs(max_amp) + sigma_amp * central_penalty`. The second term is the central regularization (zero unless `use_central_regularization=True`); `sigma_amp` is the 1-sigma error of a geometry harmonic amplitude on the ring, which puts the penalty in flux units (1.3.0). The outer regularization adds nothing here.
 9. Converge when `abs(max_amp) < conver * convergence_scale * effective_rms` and `i >= minit`.
    - **Noise Floor**: If `sigma_bg` is provided, `effective_rms = max(rms, sigma_bg / sqrt(N))`. This prevents overfitting noise-induced asymmetries in LSB regions.
-   - **Geometry stability** (`geometry_convergence=True`, off by default, switched on automatically with outer-region regularization): the ring also converges (stop code `0`) when the largest change of `x0/sma`, `y0/sma`, `eps` and `pa/pi` stays below `geometry_tolerance` for `geometry_stable_iters` consecutive iterations after `minit`.
+   - **Geometry stability** (`geometry_convergence=True`, off by default, switched on automatically with the outer regularization): the ring also converges (stop code `0`) when the largest change of `x0/sma`, `y0/sma`, `eps` and `pa/pi` stays below `geometry_tolerance` for `geometry_stable_iters` consecutive iterations after `minit`.
 10. If iterations reach `maxit` without convergence, return best-so-far geometry with stop code `2`.
 
 The returned ring carries optional blocks:
@@ -96,6 +97,8 @@ With the default `geometry_update_mode="largest"`, the dominant first/second har
 - max index `3` (`B2`) -> ellipticity update with bounds/wrap handling.
 
 Constraint flags (`fix_center`, `fix_pa`, `fix_eps`) zero the corresponding harmonic terms in the dominance selection step.
+
+With `use_outer_center_regularization=True`, each step of an outward ring is then multiplied by `1 / (1 + strength * weight * s^2)`, where `s` is the 1-sigma uncertainty of that parameter on the ring (its step-per-amplitude factor times `sigma_amp`) divided by its tolerance (`outer_reg_tolerance`). The factor is applied before the `clip_max_*` caps. Inward rings are never damped, and the feature is skipped under `simultaneous_harmonics=True`. See `docs/08-outer-regularization.md`.
 
 `geometry_update_mode="simultaneous"` applies all four corrections in every iteration instead; the total center shift is then clipped at `max(clip_max_shift, 0.05*sma)`.
 
