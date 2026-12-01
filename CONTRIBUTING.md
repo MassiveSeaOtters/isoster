@@ -16,7 +16,7 @@ uv sync --extra dev --extra docs
 
 # Verify the setup
 uv run pytest --collect-only -q
-uv run mkdocs --version
+uv run sphinx-build --version
 ```
 
 ## Code Style
@@ -36,7 +36,7 @@ uv run mkdocs --version
 ## Pull Request Process
 
 1. Ensure all tests pass: `uv run pytest tests/ -q`
-2. Ensure docs build cleanly: `uv run mkdocs build`
+2. Ensure docs build cleanly: `uv run sphinx-build -E -W --keep-going -b html docs _build/html`
 3. Write a clear PR description summarizing the changes.
 4. Link related issues if applicable.
 

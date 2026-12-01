@@ -84,6 +84,56 @@ from this site, so the paths below are not links you can follow here.
 
 ## Maintenance Rules
 
-- Public docs use numbered-index filenames (`NN-name.md`) and are served by mkdocs.
+- Public docs use numbered-index filenames (`NN-name.md`) and are built into this site
+  by Sphinx with MyST Markdown and the note-style Furo profile
+  (`docs/html_documentation_guide.md`; configuration in `docs/conf.py`).
+- A new public page must be added to one of the tables of contents at the end of
+  `docs/index.md`; the build fails on a page that is in none of them.
 - Agent-internal docs go in `docs/agent/` and are gitignored.
-- Update links in `README.md`, `mkdocs.yml`, and `CLAUDE.md` when files move.
+- Update links in `README.md`, `docs/index.md`, and `CLAUDE.md` when files move.
+
+```{toctree}
+:caption: Guides
+:maxdepth: 1
+:hidden:
+
+Specification <SPEC>
+User guide <01-user-guide>
+Configuration <02-configuration-reference>
+Algorithm <03-algorithm>
+Architecture <04-architecture>
+Testing <05-testing>
+QA functions <06-qa-functions>
+LSB features <07-lsb-features>
+Outer regularization <08-outer-regularization>
+Exhausted benchmark <09-exhausted-benchmark>
+Multi-band <10-multiband>
+```
+
+```{toctree}
+:caption: Technical chapter
+:maxdepth: 1
+:hidden:
+
+technical/1.0-overview
+technical/1.1-algorithmic-foundation
+technical/1.2-implementation-overview
+technical/1.3-why-fast
+technical/1.4.1-eccentric-anomaly-isofit
+technical/1.4.2-variance-aware-fitting
+technical/1.4.3-lsb-outskirts
+technical/1.4.4-batch-robustness
+technical/1.4.5-multiband
+technical/1.4.6-diagnostics-qa
+technical/1.5-comparison
+technical/1.6-limitations-roadmap
+```
+
+```{toctree}
+:caption: Visual references
+:maxdepth: 1
+:hidden:
+
+reference/algorithm-walkthrough
+reference/configuration-decision-tree
+```

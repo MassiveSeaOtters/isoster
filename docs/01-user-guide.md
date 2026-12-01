@@ -125,12 +125,15 @@ the iteration, and forced mode imposes the geometry rather than fitting it.
 `fit_image` emits a `UserWarning` and measures the higher orders independently
 per order. Use `compute_deviations=True` to request that explicitly.
 
-!!! note "Fixed before the 1.0.0 release"
-    During development, forced photometry emitted `a_n = b_n = 0.0` for every
-    isophote — the columns were written but the harmonic solve never ran. If
-    you produced forced-mode harmonics from a pre-release checkout, they are
-    fabricated zeros and should be recomputed. See `docs/04-architecture.md`
-    for the exact contract.
+:::{admonition} Fixed before the 1.0.0 release
+:class: note
+
+During development, forced photometry emitted `a_n = b_n = 0.0` for every
+isophote — the columns were written but the harmonic solve never ran. If
+you produced forced-mode harmonics from a pre-release checkout, they are
+fabricated zeros and should be recomputed. See `docs/04-architecture.md`
+for the exact contract.
+:::
 
 ### Automatic LSB Geometry Lock
 

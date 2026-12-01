@@ -4,7 +4,7 @@ Designs for work that is agreed but **not yet implemented**. Each file is dated
 and names the branch it belongs to.
 
 These are tracked in git but **excluded from the published documentation site**
-(`mkdocs.yml: exclude_docs`), the same treatment `docs/publication/` gets.
+(`docs/conf.py: exclude_patterns`), the same treatment `docs/publication/` gets.
 Tracking is not publishing: a design for unfinished work belongs in the
 repository, so it survives a change of machine and can be reviewed alongside
 the branch, but it should not be served to users as though it described the

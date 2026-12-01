@@ -14,7 +14,7 @@ linear pipeline. There is exactly one mode switch at the top: if a
 `template` is supplied, the call dispatches to template-based
 forced photometry; otherwise the iterative pipeline runs.
 
-```mermaid
+```{mermaid}
 flowchart TD
     Start([fit_image]) --> Mode{"template<br/>provided?"}
     Mode -- yes --> Forced["Template forced photometry<br/>(reuse each template geometry)"]
@@ -38,13 +38,16 @@ outward loop so that outer-region regularization can build an inner
 reference; the result list is always assembled in ascending-SMA
 order.*
 
-!!! note "Inward-first execution order"
-    The inward loop runs before the outward loop in *every*
-    regular-mode fit, not just when outer-region regularization is
-    enabled. This is a precondition for that feature but is always
-    active. Consumers that iterate `results['isophotes']` by index
-    are unaffected because the list is still assembled in
-    SMA-sorted order.
+:::{admonition} Inward-first execution order
+:class: note
+
+The inward loop runs before the outward loop in *every*
+regular-mode fit, not just when outer-region regularization is
+enabled. This is a precondition for that feature but is always
+active. Consumers that iterate `results['isophotes']` by index
+are unaffected because the list is still assembled in
+SMA-sorted order.
+:::
 
 ### Mode-selection priority
 
@@ -67,7 +70,7 @@ choose which geometry parameter to update and as the convergence
 criterion. Convergence is declared only after at least `minit`
 iterations.
 
-```mermaid
+```{mermaid}
 flowchart TD
     Iter([Iteration i = 0]) --> Sample["Sample intensities along ellipse<br/>n = max(64, 2π·sma)"]
     Sample --> Clip["Sigma-clip<br/>(sclip / sclip_low / sclip_high · nclip)"]
@@ -98,40 +101,55 @@ flowchart TD
 **0** ok, **1**–**2** caution, **3** and **−1** failure. See
 [Section 8](#8-stop-codes) for the full table.*
 
-!!! info "Convergence with a noise floor"
-    When `sigma_bg` is provided,
-    `effective_rms = max(rms, sigma_bg / √N)` with `N` the number of
-    surviving samples after masking and sigma clipping. This stops
-    the solver
-    from chasing noise-induced asymmetries in LSB regions where
-    `rms` can dip below the photon-noise limit.
+:::{admonition} Convergence with a noise floor
+:class: note
 
-!!! info "Convergence scale factor"
-    `scale` in the convergence test is an SMA-dependent factor set
-    by `convergence_scaling`. The default `'sector_area'` uses
-    `scale = max(1, sma · Δsma · Δθ)` with `Δsma` the SMA step and
-    `Δθ = 2π/N` the angular sample spacing, so the threshold scales
-    roughly with the area of one sample sector; `'sqrt_sma'` uses
-    `max(1, √sma)` and `'none'` uses `1`.
+When `sigma_bg` is provided,
+`effective_rms = max(rms, sigma_bg / √N)` with `N` the number of
+surviving samples after masking and sigma clipping. This stops
+the solver
+from chasing noise-induced asymmetries in LSB regions where
+`rms` can dip below the photon-noise limit.
+:::
 
-!!! info "Lazy gradient"
-    By default the radial gradient is evaluated once on iteration 0
-    and reused. If the geometry stops improving for three
-    consecutive iterations the gradient is re-evaluated. The
-    gradient costs one extra sampling pass (a one-sided difference
-    reusing the current sample), so iterations that reuse the
-    cached gradient cost one sampling pass instead of two.
+:::{admonition} Convergence scale factor
+:class: note
 
-!!! info "Gradient-SNR damping"
-    If the local gradient is noisy (SNR < 3), `geometry_damping` is
-    dynamically reduced so the iteration cannot overfit the noise
-    floor.
+`scale` in the convergence test is an SMA-dependent factor set
+by `convergence_scaling`. The default `'sector_area'` uses
+`scale = max(1, sma · Δsma · Δθ)` with `Δsma` the SMA step and
+`Δθ = 2π/N` the angular sample spacing, so the threshold scales
+roughly with the area of one sample sector; `'sqrt_sma'` uses
+`max(1, √sma)` and `'none'` uses `1`.
+:::
 
-!!! info "Step clipping"
-    Hard caps `clip_max_shift`, `clip_max_pa`, `clip_max_eps` bound
-    the per-iteration update. This prevents runaway divergence when
-    a single iteration crosses an image defect or extreme noise
-    patch.
+:::{admonition} Lazy gradient
+:class: note
+
+By default the radial gradient is evaluated once on iteration 0
+and reused. If the geometry stops improving for three
+consecutive iterations the gradient is re-evaluated. The
+gradient costs one extra sampling pass (a one-sided difference
+reusing the current sample), so iterations that reuse the
+cached gradient cost one sampling pass instead of two.
+:::
+
+:::{admonition} Gradient-SNR damping
+:class: note
+
+If the local gradient is noisy (SNR < 3), `geometry_damping` is
+dynamically reduced so the iteration cannot overfit the noise
+floor.
+:::
+
+:::{admonition} Step clipping
+:class: note
+
+Hard caps `clip_max_shift`, `clip_max_pa`, `clip_max_eps` bound
+the per-iteration update. This prevents runaway divergence when
+a single iteration crosses an image defect or extreme noise
+patch.
+:::
 
 ## 3. Geometry update mapping
 
@@ -161,7 +179,7 @@ The ellipse is sampled by `scipy.ndimage.map_coordinates` through
 points. There are two angular conventions for the basis of the
 harmonic fit:
 
-```mermaid
+```{mermaid}
 flowchart LR
     subgraph phi["use_eccentric_anomaly = False  (default)"]
       P1[Sample uniform in φ<br/>position angle] --> P2[Harmonic basis: φ]
@@ -180,19 +198,22 @@ arc length — which is one of the two motivations for Ciambur 2015. The
 other, and the stronger one, is that the geometry corrections are
 themselves derived in ψ.*
 
-!!! info "When to switch on EA mode"
-    Recommended for ellipticity above ~0.3 and required for edge-on
-    disks and X-shaped / peanut bulges where uniform-in-φ sampling
-    under-samples along the major axis. The update consumes the fitted
-    ψ-basis coefficients directly; `x0`, `y0`, `eps`, and `pa` retain
-    their usual geometric meanings.
+:::{admonition} When to switch on EA mode
+:class: note
+
+Recommended for ellipticity above ~0.3 and required for edge-on
+disks and X-shaped / peanut bulges where uniform-in-φ sampling
+under-samples along the major axis. The update consumes the fitted
+ψ-basis coefficients directly; `x0`, `y0`, `eps`, and `pa` retain
+their usual geometric meanings.
+:::
 
 ## 5. Solver — OLS vs WLS
 
 ISOSTER uses a single design-matrix solver internally. The only
 difference between the two paths is the inner-product matrix.
 
-```mermaid
+```{mermaid}
 flowchart TD
     VMChk{"variance_map<br/>provided?"}
     VMChk -- no --> OLS["OLS: min ‖y − Ax‖²<br/>cov = (AᵀA)⁻¹ · σ²_res<br/>(σ²_res from fit residuals)"]
@@ -211,12 +232,15 @@ residual-variance rescaling is needed.*
 | Intensity error | `rms / √N` | `√[(AᵀWA)⁻¹]₀₀` (fit covariance; forced photometry uses the exact `1/√Σ σᵢ⁻²`) |
 | Gradient error | scatter-based | `√(Var(mean_c) + Var(mean_g)) / Δr` with `Var(mean) = 1/Σ σᵢ⁻²` |
 
-!!! note "What WLS buys you"
-    Errors come directly from the per-pixel variance map rather
-    than from fit residuals; cosmic rays and hot pixels are
-    automatically down-weighted; gradient error is separated from
-    galaxy-structure scatter (arms, dust, bars). WLS composes with
-    all constraint and harmonic modes.
+:::{admonition} What WLS buys you
+:class: note
+
+Errors come directly from the per-pixel variance map rather
+than from fit residuals; cosmic rays and hot pixels are
+automatically down-weighted; gradient error is separated from
+galaxy-structure scatter (arms, dust, bars). WLS composes with
+all constraint and harmonic modes.
+:::
 
 ## 6. Harmonics — post-hoc vs ISOFIT
 
@@ -226,7 +250,7 @@ are *computed* differs along two axes: when they are fitted, and
 which design matrix is used during iteration. The two paths
 converge on the same output schema.
 
-```mermaid
+```{mermaid}
 flowchart TD
     SH{"simultaneous_harmonics?"}
     SH -- "false (default)" --> Post["Inside loop: 5-param fit<br/>(I₀, A₁, B₁, A₂, B₂ only)"]
@@ -256,7 +280,7 @@ radius; the **automatic LSB lock** is a *hard* one-way switch
 that, when triggered, freezes geometry for the remainder of
 outward growth.
 
-```mermaid
+```{mermaid}
 flowchart TD
     Outward([Outward growth iteration]) --> OR{"use_outer_center<br/>_regularization?"}
     OR -- yes --> Ref["Inner reference (built once):<br/>flux-weighted mean of inward<br/>isophote (x₀, y₀, eps, pa)<br/>up to sma0·outer_reg_ref_sma_factor"]
@@ -313,12 +337,15 @@ freeze post-lock.*
   validation time. With `template` mode, the feature is silently
   inactive and a warning is emitted.
 
-!!! note "Default behaviour"
-    Both features are *disabled* by default. Existing fits are
-    byte-identical unless the user explicitly opts in. The soft
-    feature is still under validation on a broader range of
-    surveys; it is recommended for deep imaging with expected
-    contamination.
+:::{admonition} Default behaviour
+:class: note
+
+Both features are *disabled* by default. Existing fits are
+byte-identical unless the user explicitly opts in. The soft
+feature is still under validation on a broader range of
+surveys; it is recommended for deep imaging with expected
+contamination.
+:::
 
 ## 8. Stop codes
 
