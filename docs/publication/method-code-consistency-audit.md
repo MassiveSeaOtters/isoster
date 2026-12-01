@@ -1,5 +1,8 @@
 # Method-draft code consistency audit
 
+> Note (2026-12-01): the outer regularization described here (inner reference, pull mode,
+> selector penalty) was replaced in isoster 1.3.0; see `docs/08-outer-regularization.md`.
+
 Original audit: 2026-08-11 on `docs/publication-method-outline`  
 Last code review: 2026-08-15 on `docs/multiband-doc-refresh`
 

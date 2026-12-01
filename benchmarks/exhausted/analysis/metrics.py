@@ -75,9 +75,7 @@ def locked_tail(isophotes: IsophoteList) -> IsophoteList:
 # ---------------------------------------------------------------------------
 
 
-def combined_drift(
-    isophotes: IsophoteList, x0_ref: float, y0_ref: float
-) -> tuple[float, float, float]:
+def combined_drift(isophotes: IsophoteList, x0_ref: float, y0_ref: float) -> tuple[float, float, float]:
     """Return ``(max_dx, max_dy, combined)`` relative to ``(x0_ref, y0_ref)``.
 
     ``combined = sqrt(max_dx**2 + max_dy**2)``. Zeros for an empty list.
@@ -114,9 +112,7 @@ def spline_rms(isophotes: IsophoteList) -> float:
     return float(np.sqrt(np.mean(rx**2) + np.mean(ry**2)))
 
 
-def outward_drift_from_anchor(
-    isophotes: IsophoteList, sma0: float
-) -> tuple[float, float, float, float]:
+def outward_drift_from_anchor(isophotes: IsophoteList, sma0: float) -> tuple[float, float, float, float]:
     """Return ``(max|dx|, max|dy|, anchor_x0, anchor_y0)`` over outward fits."""
     outward = [iso for iso in isophotes if iso.get("sma", 0.0) >= sma0]
     if not outward:
@@ -195,14 +191,8 @@ def outer_gerr_median(isophotes: IsophoteList, sma_threshold: float) -> float:
     return float(np.median(ratios))
 
 
-def reference_centroid(
-    results: dict[str, Any], isophotes: IsophoteList, sma0: float
-) -> tuple[float, float]:
-    """Prefer the outer-reg inner reference; fall back to the anchor at ``sma0``."""
-    x0_ref = results.get("outer_reg_x0_ref")
-    y0_ref = results.get("outer_reg_y0_ref")
-    if x0_ref is not None and y0_ref is not None:
-        return float(x0_ref), float(y0_ref)
+def reference_centroid(results: dict[str, Any], isophotes: IsophoteList, sma0: float) -> tuple[float, float]:
+    """Center of the anchor isophote at ``sma0`` (or the first one beyond it)."""
     anchor = next((iso for iso in isophotes if iso.get("sma") == sma0), None)
     if anchor is None:
         anchor = next(

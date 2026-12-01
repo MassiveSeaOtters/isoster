@@ -10,12 +10,12 @@ single-band :func:`isoster.driver.fit_image` orchestration:
 - Outward growth from the anchor out to ``maxsma``.
 - Final result list assembled in ascending-SMA order.
 
-LSB auto-lock and outer-center regularization are ported from the
+LSB auto-lock and the outer regularization are ported from the
 single-band driver with multi-band semantics: the lock trigger surface
-is the joint combined gradient, the lock anchor is the converged shared
-geometry, and the outer-reference geometry is a flux-weighted mean over
-inward isophotes (weights = reference-band intensity, circular mean on
-``2*pa`` for the PA; see ``docs/10-multiband.md``).
+is the joint combined gradient and the lock anchor is the converged
+shared geometry. The outer regularization needs no driver state: it
+damps each outward geometry step against the ring's own noise inside
+the per-isophote fitter (see ``docs/10-multiband.md``).
 B=1 input delegates to the existing :func:`isoster.driver.fit_image`
 and returns the legacy single-band schema unmodified (decision D14).
 """
@@ -128,9 +128,8 @@ def _build_locked_cfg_mb(
        ``fit_per_band_intens_jointly=True`` (S1 × S3 composition);
        this branch makes the lock-fire path consistent regardless of
        what the user originally set.
-    2. Disable outer-region damping on the clone — it makes no sense
-       once geometry is hard-locked, and would consume the outer
-       reference geom for nothing.
+    2. Disable the outer regularization on the clone — there is no
+       geometry step left to damp once geometry is hard-locked.
     """
     locked = cfg.model_copy(deep=True)
     locked.x0 = float(anchor_iso["x0"])  # type: ignore[arg-type]
@@ -147,7 +146,7 @@ def _build_locked_cfg_mb(
     # The auto-lock has already committed; the clone should not try to
     # re-detect on its own isophotes.
     locked.lsb_auto_lock = False
-    # Outer-region damping is meaningless once geometry is frozen.
+    # The outer regularization is meaningless once geometry is frozen.
     locked.use_outer_center_regularization = False
     return locked
 
@@ -211,89 +210,6 @@ def _resolve_template_mb(template: object) -> List[Dict[str, object]]:
             )
 
     return sorted(iso_list, key=lambda x: float(x["sma"]))
-
-
-def _build_outer_reference_mb(
-    inwards_results: Sequence[Dict[str, object]],
-    anchor_iso: Dict[str, object],
-    config: IsosterConfigMB,
-) -> Dict[str, float]:
-    """Frozen reference geometry for the multi-band outer-region damping.
-
-    Mirrors :func:`isoster.driver._build_outer_reference`: takes a flux-
-    weighted mean of inward isophotes (plus the anchor) within a sma
-    window of ``sma0 * config.outer_reg_ref_sma_factor``. Multi-band
-    geometry is shared, so only the flux weight differs from single-band:
-    we use ``intens_<reference_band>`` since the geometry was driven
-    against that band's diagnostics. The reference carries x0/y0/eps/pa;
-    pa uses a flux-weighted circular mean on 2*pa (axis-like angles).
-    """
-    ref_band = config.reference_band
-    intens_key = f"intens_{ref_band}"
-
-    def _intens(iso: Dict[str, object]) -> Optional[float]:
-        val = iso.get(intens_key)
-        if val is None:
-            return None
-        v = float(val)
-        return v if np.isfinite(v) else None
-
-    anchor_ref = {
-        "x0": float(anchor_iso["x0"]),  # type: ignore[arg-type]
-        "y0": float(anchor_iso["y0"]),  # type: ignore[arg-type]
-        "eps": float(anchor_iso["eps"]),  # type: ignore[arg-type]
-        "pa": float(anchor_iso["pa"]),  # type: ignore[arg-type]
-    }
-
-    sma_hi = float(anchor_iso["sma"]) * config.outer_reg_ref_sma_factor  # type: ignore[arg-type]
-
-    candidates: List[Dict[str, object]] = [anchor_iso]
-    for iso in inwards_results:
-        if not _is_acceptable(iso):
-            continue
-        sma_v = iso.get("sma")
-        if sma_v is None or not np.isfinite(float(sma_v)):  # type: ignore[arg-type]
-            continue
-        if float(sma_v) > sma_hi:  # type: ignore[arg-type]
-            continue
-        intens_v = _intens(iso)
-        if intens_v is None:
-            continue
-        for k in ("x0", "y0", "eps", "pa"):
-            v = iso.get(k)
-            if v is None or not np.isfinite(float(v)):  # type: ignore[arg-type]
-                break
-        else:
-            candidates.append(iso)
-
-    x0s = np.array([float(iso["x0"]) for iso in candidates])  # type: ignore[arg-type]
-    y0s = np.array([float(iso["y0"]) for iso in candidates])  # type: ignore[arg-type]
-    eps_arr = np.array([float(iso["eps"]) for iso in candidates])  # type: ignore[arg-type]
-    pa_arr = np.array([float(iso["pa"]) for iso in candidates])  # type: ignore[arg-type]
-    weights = np.array(
-        [max(_intens(iso) or 1e-6, 1e-6) for iso in candidates],
-        dtype=np.float64,
-    )
-    if weights.sum() <= 0.0 or not np.all(np.isfinite(weights)):
-        return anchor_ref
-
-    x0_ref = float(np.average(x0s, weights=weights))
-    y0_ref = float(np.average(y0s, weights=weights))
-    eps_ref = float(np.average(eps_arr, weights=weights))
-
-    cos_sum = float(np.sum(weights * np.cos(2.0 * pa_arr)))
-    sin_sum = float(np.sum(weights * np.sin(2.0 * pa_arr)))
-    w_sum = float(weights.sum())
-    resultant = np.hypot(cos_sum, sin_sum) / w_sum if w_sum > 0.0 else 0.0
-    if resultant >= 0.1:
-        pa_ref = 0.5 * float(np.arctan2(sin_sum, cos_sum))
-        pa_ref = pa_ref % np.pi
-    else:
-        pa_ref = float(anchor_iso["pa"]) % np.pi  # type: ignore[arg-type]
-
-    if not all(np.isfinite([x0_ref, y0_ref, eps_ref, pa_ref])):
-        return anchor_ref
-    return {"x0": x0_ref, "y0": y0_ref, "eps": eps_ref, "pa": pa_ref}
 
 
 def _validate_inputs(
@@ -427,11 +343,9 @@ def _delegate_single_band(
         lsb_auto_lock_integrator=config_mb.lsb_auto_lock_integrator,
         use_outer_center_regularization=config_mb.use_outer_center_regularization,
         outer_reg_strength=config_mb.outer_reg_strength,
-        outer_reg_weights=config_mb.outer_reg_weights,
-        outer_reg_mode=config_mb.outer_reg_mode,
+        outer_reg_tolerance=config_mb.outer_reg_tolerance,
         outer_reg_sma_onset=config_mb.outer_reg_sma_onset,
         outer_reg_sma_width=config_mb.outer_reg_sma_width,
-        outer_reg_ref_sma_factor=config_mb.outer_reg_ref_sma_factor,
         use_central_regularization=config_mb.use_central_regularization,
         central_reg_strength=config_mb.central_reg_strength,
         central_reg_weights=config_mb.central_reg_weights,
@@ -1110,16 +1024,6 @@ def fit_image_multiband(
             if _is_acceptable(next_iso) or config.permissive_geometry:
                 current_iso = next_iso
 
-    # Build the frozen outer-region reference geometry once, when the
-    # outer damping feature is on and we have an anchor (Stage-3 Stage-B).
-    outer_ref_geom: Optional[Dict[str, float]] = None
-    if config.use_outer_center_regularization and anchor_iso is not None:
-        outer_ref_geom = _build_outer_reference_mb(
-            inwards_results,
-            anchor_iso,
-            config,
-        )
-
     # Outward growth.
     outwards_results: List[Dict[str, object]] = []
     # Stage-3 Stage-C: LSB auto-lock state. Only mutated when
@@ -1163,7 +1067,6 @@ def fit_image_multiband(
                 var_stack=var_stack,
                 sampling_stack=sampling_stack,
                 interpolation_order=interpolation_order,
-                outer_reference_geom=outer_ref_geom,
             )
             if config.lsb_auto_lock:
                 _mark_lsb_lock_state_mb(next_iso, locked=bool(lsb_state["locked"]))

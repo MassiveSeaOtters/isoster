@@ -424,7 +424,7 @@ def isophote_results_mb_to_asdf(
 
     # M13: preserve any remaining top-level keys natively
     # (forced_photometry_mode, template_n_isophotes, sky_offsets,
-    # outer-reg references, ...).
+    # the outer-reg flag, ...).
     for opt_key, opt_val in results.items():
         if opt_key not in tree and opt_key not in ("isophotes", "config"):
             tree[opt_key] = opt_val

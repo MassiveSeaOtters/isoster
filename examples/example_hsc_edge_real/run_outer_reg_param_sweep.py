@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Outer-region center regularization parameter sweep on HSC edge-real BCGs.
+"""Outer regularization parameter sweep on HSC edge-real BCGs.
 
 Isolates the three knobs that control the
 ``use_outer_center_regularization`` feature:
 
 - ``outer_reg_sma_onset`` — sma (pixels) at the logistic midpoint.
 - ``outer_reg_sma_width`` — logistic slope width (pixels).
-- ``outer_reg_strength`` — saturated peak strength of the center penalty.
+- ``outer_reg_strength`` — strength of the step damping beyond the onset.
 
 Each arm changes exactly one of the three from the fiducial
 (``onset=50, width=20, strength=2.0``), and covers both a smaller and a
@@ -129,48 +129,27 @@ ARMS = {
     "width_40": dict(outer_reg_sma_width=40.0),
     "strength_0p5": dict(outer_reg_strength=0.5),
     "strength_8": dict(outer_reg_strength=8.0),
-    # --- outer_reg_weights sweep (Option 1: symmetrize penalty across axes) ---
-    # All three ramp knobs stay at fiducial. The fiducial arm already covers
-    # the center-only weights default, so the fiducial remains the reference
-    # for these three.
+    # --- which parameters are damped --------------------------------------
+    # All three ramp knobs stay at fiducial. An infinite tolerance leaves
+    # that parameter undamped; the other tolerances keep their defaults.
+    # The fiducial arm damps centre, eps and pa (the default tolerances), so
+    # ``weights_full`` is the same configuration as ``fiducial``. The arm
+    # names are kept from the time these were set through the removed
+    # ``outer_reg_weights`` option, so existing output folders still match.
     "weights_eps": dict(
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 0.0},
+        outer_reg_tolerance={"center": 0.05, "eps": 0.05, "pa": float("inf")},
     ),
     "weights_pa": dict(
-        outer_reg_weights={"center": 1.0, "eps": 0.0, "pa": 1.0},
+        outer_reg_tolerance={"center": 0.05, "eps": float("inf"), "pa": 0.1},
     ),
     "weights_full": dict(
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
+        outer_reg_tolerance={"center": 0.05, "eps": 0.05, "pa": 0.1},
     ),
-    # --- solver-mode (Tikhonov) arms --------------------------------------
-    # All use fiducial onset/width/strength. solver_center matches the old
-    # center-only default weights; solver_full adds eps/pa; solver_strong
-    # uses strength=8 to probe whether the Tikhonov blend scales sanely;
-    # solver_full_noselector isolates the solver term by turning off the
-    # selector penalty layer.
-    "solver_center": dict(
-        outer_reg_mode="solver",
-        outer_reg_weights={"center": 1.0, "eps": 0.0, "pa": 0.0},
-    ),
-    "solver_full": dict(
-        outer_reg_mode="solver",
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-    ),
-    "solver_strong": dict(
-        outer_reg_mode="solver",
-        outer_reg_strength=8.0,
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-    ),
-    # --- damping mode (recommended default) ------------------------------
-    # onset=100 keeps the baseline-preferred inner geometry walk intact,
-    # strength=4 is gentle enough to avoid collapsing real eps/PA
-    # structure, and full weights smooth all three axes.
+    # --- a later onset with a stronger damping ----------------------------
     "damping_recommended": dict(
-        outer_reg_mode="damping",
         outer_reg_sma_onset=100.0,
         outer_reg_sma_width=20.0,
         outer_reg_strength=4.0,
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
     ),
 }
 

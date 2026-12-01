@@ -194,11 +194,7 @@ def outer_gerr_median(isophotes, sma_threshold: float) -> float:
 
 
 def reference_centroid(results, isophotes, sma0: float):
-    """Prefer the outer-reg inner reference; else the anchor isophote at sma0."""
-    x0_ref = results.get("outer_reg_x0_ref")
-    y0_ref = results.get("outer_reg_y0_ref")
-    if x0_ref is not None and y0_ref is not None:
-        return float(x0_ref), float(y0_ref)
+    """Center of the anchor isophote at ``sma0`` (or the first one beyond it)."""
     anchor = next((iso for iso in isophotes if iso.get("sma") == sma0), None)
     if anchor is None:
         anchor = next(

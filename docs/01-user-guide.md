@@ -176,11 +176,11 @@ The lock is wired only into the regular-mode driver. When combined with template
 
 ### Outer Region Center Regularization
 
-The automatic LSB lock is a hard switch — once the detector trips, the center is frozen. Outer-region regularization is a *soft* complement that runs before the lock fires: a logistic-ramp Tikhonov term that damps outward geometry updates in the LSB regime while still letting real structure dominate when the data support it. By default, the damping applies to center, ellipticity, and position angle through `outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0}`. Set an axis weight to `0.0` to leave that axis undamped.
+The automatic LSB lock is a hard switch: once the detector trips, the geometry is frozen. The outer regularization is a *soft* complement that never freezes anything. On every outward ring it shrinks each geometry step (center, ellipticity, position angle) according to how well that ring's own data can measure the parameter. A bright ring moves freely; a ring lost in the noise stays close to the ring before it. (The name of the switch is historical: all three parameters are damped. To leave one of them undamped, set its entry in `outer_reg_tolerance` to `float("inf")`.)
 
-**When to turn it on.** This feature is disabled by default because it is still being validated on a broader range of surveys. We recommend turning it on when fitting deep, low-surface-brightness structure where the outskirts are close to the sky level, and especially when contamination (nearby bright sources, scattered light, faint companions) is expected to pull the free outward fit away from the real galaxy center. On HSC-scale edge cases we see clear drift reduction in the pre-lock tail with minimal disruption in the high-S/N interior. On clean synthetic galaxies the feature is essentially a no-op at the recommended strengths.
+**When to turn it on.** The feature is disabled by default. Turn it on when the geometry of the faint outer rings wanders because of noise. On 200 SGA-2020 galaxies the default strength cut the outer wander of the geometry by about a third without a measurable cost in the image residual; on mocks with a known answer it reduced the ellipticity and position-angle errors of the faint rings to about 0.6 of the free fit's and did no harm to the bright rings.
 
-The regular-mode driver always runs the inward loop before the outward loop (this is an unconditional reorder that preserves all outward semantics). With this feature on, the inward isophotes are used to build a stable inner reference centroid (flux-weighted mean of inner isophote centers) that the outward fit is pulled toward.
+**When it is the wrong tool.** It does not stop a center drift caused by bright neighbours, scattered light or blends. The data report such a drift with high confidence, and a rule scaled by the noise lets it through. Use a better mask, `fix_center=True`, or `lsb_auto_lock=True` for that.
 
 ```python
 from isoster import fit_image
@@ -189,48 +189,44 @@ from isoster.config import IsosterConfig
 config = IsosterConfig(
     sma0=10.0,
     maxsma=200.0,
-    # Automatic LSB lock (optional, composes cleanly)
+    # Outer regularization: one switch, default strength 3
+    use_outer_center_regularization=True,
+    geometry_convergence=True,       # switched on anyway; stating it avoids a warning
+    # Automatic LSB lock (optional, can be combined)
     lsb_auto_lock=True,
     debug=True,
-    # Outer-region soft geometry regularization
-    use_outer_center_regularization=True,
-    outer_reg_sma_onset=50.0,        # penalty starts ramping near sma=50
-    outer_reg_sma_width=15.0,        # logistic width (growth-step scale)
-    outer_reg_strength=2.0,          # penalty amplitude
-    outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
 )
 result = fit_image(image, mask=mask, config=config, variance_map=variance)
-
-print("inner reference:", result["outer_reg_x0_ref"], result["outer_reg_y0_ref"])
 ```
+
+The stronger setting is `outer_reg_strength=10.0`. It roughly halves the outer wander, at a small cost in the inner residual.
 
 How it works:
 
-1. The driver runs the inward loop first to collect high-S/N inner isophotes.
-2. A flux-weighted mean of their `(x0, y0, eps, pa)` — restricted to `sma <= sma0 * outer_reg_ref_sma_factor`, with `sma0` the radius of the anchor ring — becomes the frozen inner reference. If no inward isophotes qualify, the reference falls back to the anchor isophote geometry.
-3. During outward growth, the logistic ramp `lambda(sma) = outer_reg_strength / (1 + exp(-(sma - onset) / width))` scales a per-axis Tikhonov damping term. In default `outer_reg_mode="damping"`, harmonic geometry steps are multiplied by `(1 - alpha)` in the outer region; in `outer_reg_mode="solver"`, the update also pulls toward the frozen reference.
-4. A complementary selector-level penalty still participates in the best-iteration choice through `effective_amp`, which bounds cumulative drift when several candidate iterations are available.
-5. When `lsb_auto_lock=True` fires, the locked clone sets `fix_center=True`, `fix_pa=True`, and `fix_eps=True`, so the regularization becomes a no-op for the locked tail. The two mechanisms compose: soft pre-lock, hard post-lock.
+1. On each iteration of an outward ring, the fit takes the 1-sigma error of the geometry harmonic amplitudes on that ring and converts it into a 1-sigma uncertainty of each geometry parameter.
+2. That uncertainty is divided by a tolerance (`outer_reg_tolerance`; default 0.05 of the semi-major axis for the center, 0.05 for the ellipticity, 0.1 rad for the position angle). Call the ratio `s`.
+3. The step of that parameter is multiplied by `1 / (1 + outer_reg_strength * s**2)`. A smaller tolerance damps that parameter more; a tolerance of `float("inf")` gives `s = 0` and leaves it undamped.
+4. Both numbers in the ratio have the same units, so the fit does not change when the image is multiplied by a constant. (Up to 1.2.4 it did.)
+5. When `lsb_auto_lock=True` fires, the geometry of the remaining rings is fixed and the regularization has nothing left to damp.
 
-Result dict additions when `use_outer_center_regularization=True`:
+A variance map is recommended: without one the ring's noise is estimated from its scatter about the harmonic model, which also contains real structure the model does not describe.
+
+The top-level result gains one key:
 
 ```python
 result["use_outer_center_regularization"]  # True
-result["outer_reg_x0_ref"]                 # frozen inner reference x0
-result["outer_reg_y0_ref"]                 # frozen inner reference y0
-result["outer_reg_eps_ref"]                # frozen inner reference eps
-result["outer_reg_pa_ref"]                 # frozen inner reference pa
 ```
 
 Interaction with existing flags:
 
 - **Independent from `lsb_auto_lock`**: either can run alone or both together.
-- **`minsma >= sma0`**: the reference falls back to the anchor; a `UserWarning` is emitted at config time.
-- **`outer_reg_sma_onset < sma0`**: the penalty would fire from the first outward step; a `UserWarning` is emitted.
-- **Fixed geometry flags**: a positive weight on a fixed axis is inert because that axis never moves; a `UserWarning` is emitted at config time for `fix_center`, `fix_pa`, or `fix_eps` when the corresponding `outer_reg_weights` entry is positive.
+- **`outer_reg_sma_onset`** (optional, default `None`): a radius in pixels at which the feature ramps on. It is not needed, because the noise scaling already leaves bright rings free. If it is set below `sma0`, a `UserWarning` is emitted.
+- **Fixed geometry flags**: a parameter held by `fix_center`, `fix_pa`, or `fix_eps` never moves, so there is no step to damp for it. No warning is emitted.
 - **Forced photometry (`template=[...]`)**: the feature is wired only into the regular-mode driver. When combined with a template, `fit_image` emits a `UserWarning` and the feature is silently inactive.
-- **Sampling / harmonic modes**: the feature is agnostic to `use_eccentric_anomaly`. With `simultaneous_harmonics=True` the step damping (and the `solver` pull) is not applied; only the selector-level penalty on `effective_amp` acts, and a `UserWarning` is emitted at config time.
+- **Sampling / harmonic modes**: no interaction with `use_eccentric_anomaly`. With `simultaneous_harmonics=True` the feature is skipped for the whole fit, and a `UserWarning` is emitted at config time.
 - **`geometry_convergence`**: enabling the feature sets `geometry_convergence=True`, with a `UserWarning` if it was left at `False`.
+
+**Coming from 1.2.x.** `outer_reg_mode`, `outer_reg_ref_sma_factor`, `outer_reg_weights` and the result keys `outer_reg_x0_ref`, `outer_reg_y0_ref`, `outer_reg_eps_ref`, `outer_reg_pa_ref` were removed in 1.3.0; passing a removed option raises an error. The strength has a new meaning and an old value does not carry over. See `docs/08-outer-regularization.md` for the formula, the evidence and the migration table.
 
 ### Using Variance Maps (WLS Fitting)
 
@@ -421,11 +417,7 @@ loaded = isophote_results_from_asdf('galaxy.asdf')
 | `lsb_auto_lock_sma` | float or None | Only when `lsb_auto_lock=True` | SMA at which the lock committed; `None` if the detector never triggered |
 | `lsb_auto_lock_anchor_sma` | float or None | Only when `lsb_auto_lock=True` | SMA of the true geometry anchor (the last clean isophote before the debounce streak, whose geometry the lock froze to); `None` if never committed |
 | `lsb_auto_lock_count` | int | Only when `lsb_auto_lock=True` | Number of outward isophotes fit under locked geometry |
-| `use_outer_center_regularization` | bool | Only when `use_outer_center_regularization=True` | Echoes that outer-region regularization was used |
-| `outer_reg_x0_ref` | float | Only when `use_outer_center_regularization=True` | Frozen inner reference `x0` (flux-weighted mean over qualifying inward isophotes; falls back to anchor) |
-| `outer_reg_y0_ref` | float | Only when `use_outer_center_regularization=True` | Frozen inner reference `y0` |
-| `outer_reg_eps_ref` | float | Only when `use_outer_center_regularization=True` | Frozen inner reference ellipticity |
-| `outer_reg_pa_ref` | float | Only when `use_outer_center_regularization=True` | Frozen inner reference PA |
+| `use_outer_center_regularization` | bool | Only when `use_outer_center_regularization=True` | Echoes that the outer regularization was used. It adds no other key |
 
 ### Per-Isophote Fields: Always Present
 

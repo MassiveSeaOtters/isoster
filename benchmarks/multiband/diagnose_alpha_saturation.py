@@ -14,6 +14,12 @@ the per-axis weight, parameterized by ``λ × coeff²``, with the
 range of (λ × coeff²) that the PGC outer LSB occupies marked.
 
 Stage-3 Stage-B follow-up.
+
+Note (1.3.0): this is a record of the 1.2.x rule. The per-parameter
+weights (``outer_reg_weights``) were removed in 1.3.0; the multiplier
+``w`` plotted here is now set through the tolerance, since a weight
+``w`` is the same as dividing ``outer_reg_tolerance`` by ``sqrt(w)``.
+The script does not build an isoster configuration.
 """
 
 from __future__ import annotations
@@ -73,7 +79,7 @@ def main() -> None:
             color="0.4")
 
     ax.set_xscale("log")
-    ax.set_xlabel("outer_reg_weights[axis]  (per-axis weight)")
+    ax.set_xlabel("per-axis multiplier w  (now: tolerance divided by sqrt(w))")
     ax.set_ylabel(r"Tikhonov blend $\alpha$  (1.0 = fully pinned, 0.0 = free)")
     ax.set_title(
         "α saturates above w ≈ 0.01 in the outer LSB regime\n"

@@ -1,828 +1,664 @@
-# Outer-Region Regularization for Elliptical Isophote Fitting
+# Outer Regularization: Noise-Scaled Step Damping
 
-## Abstract
+This page is the full reference for the outer regularization
+(`use_outer_center_regularization`). It describes the rule used since
+version 1.3.0. The rule of 1.2.x and earlier was replaced; see
+[section 2](#2-the-flaw-of-the-rule-used-up-to-124) for why and
+[section 9](#9-migrating-from-12x) for what to change in an old
+configuration.
 
-`isoster` implements a Tikhonov-regularized coordinate-descent fitter for
-elliptical isophote extraction that remains stable in the
-low-surface-brightness (LSB) outer regions of galaxies, where
-harmonic-driven iterative fitters (Jedrzejewski 1987; Busko 1996) are
-known to diverge or produce quantized artefacts from clipped per-iteration
-step limits. The method adds a per-iteration penalty on geometry
-displacement from a frozen inner reference, with a logistic ramp in
-semi-major axis (SMA) that keeps the inner-region fit unchanged. Two
-operating modes are supported: `damping`, which shrinks harmonic steps
-without biasing toward the reference; and `solver`, which additionally
-pulls geometry toward the reference. A complementary selector-level
-penalty ensures cumulative drift is bounded. On a benchmark suite of 9
-galaxies spanning synthetic edge cases and real HSC cluster-central
-brightest-cluster galaxies (BCGs), `damping` mode with default tuning
-preserves physical b/a(s) and PA(s) walks in the meaningful fit regime
-(sma ≲ 80 px on HSC coadds) while suppressing clip-saturated jumps in
-the LSB outskirts, at no runtime cost measurable against the
-no-regularization baseline (§6.2).
+In one sentence: on every outward ring, each change of the centre, the
+ellipticity and the position angle is shrunk by an amount that depends
+on how well that ring's own data can measure the parameter. A bright
+ring moves freely. A ring lost in the noise stays close to the ring
+before it.
 
-## 1. Background and motivation
+The feature is off by default. Fits that do not switch it on are
+unchanged.
 
-### 1.1 Elliptical isophote fitting in brief
+## 1. Motivation: geometry that wanders in the faint outskirts
 
-The standard algorithm (Jedrzejewski 1987; photutils.isophote) fits an
-intensity contour `I(φ) = I₀` at a series of SMA values by iteratively
-adjusting the ellipse geometry `(x₀, y₀, ε, PA)` until a residual
-function of azimuthal angle `φ` is minimal in a low-order harmonic
-basis. In each iteration the residuals are decomposed as
+An isophote fit adjusts the ellipse of each ring (centre `x0, y0`,
+ellipticity `eps`, position angle `pa`) until the first and second
+harmonics of the intensity around the ring vanish. Each harmonic
+amplitude is turned into a geometry step by dividing by the radial
+intensity gradient.
+
+In the faint outskirts both ingredients fail together. The harmonic
+amplitudes are mostly noise, and the gradient is small, so a noise
+fluctuation is turned into a large step. The result is a geometry
+profile that wanders: the centre drifts by many pixels, and the
+ellipticity and position angle jump from ring to ring by amounts no
+real galaxy shows. The fit already has two guards (a step reduction
+when the gradient itself is noisy, and a hard cap on each step,
+`clip_max_shift`, `clip_max_pa`, `clip_max_eps`), but neither asks the
+key question: *can this ring measure this parameter at all?*
+
+The outer regularization asks that question directly, for each
+parameter and each ring.
+
+Two other tools address the same region in a different way and are
+often the better choice (see [section 7](#7-limitations)):
+
+- `fix_center`, `fix_eps`, `fix_pa` hold a parameter fixed for the
+  whole fit.
+- `lsb_auto_lock` (the automatic LSB lock, `docs/07-lsb-features.md`)
+  freezes the whole geometry once the gradient becomes unreliable.
+
+The outer regularization never freezes anything. It only slows the
+geometry down where the data are weak.
+
+## 2. The flaw of the rule used up to 1.2.4
+
+Up to 1.2.4 each step was multiplied by `1 - alpha` with
 
 ```
-ΔI(φ) = ∑ₙ [Aₙ cos(n φ) + Bₙ sin(n φ)]
+alpha = lambda * w * c^2 / (1 + lambda * w * c^2)
 ```
 
-and the `n = 1, 2` harmonic amplitudes drive updates to `(x₀, y₀)`,
-`PA`, and `ε` respectively via analytic Jacobian relations
-(`isoster/fitting.py` § geometry update). Each parameter update is
-**clipped** to a per-iteration maximum:
+where `c` is the factor that turns a harmonic amplitude into a geometry
+step. That factor is proportional to 1 / gradient, in the flux units of
+the image. The product `lambda * w * c^2` therefore carried units of
+1 / flux². The same `outer_reg_strength` damped harder on an image
+stored in small flux units than on the same image stored in large ones.
 
-| parameter | config field | default |
+Measured consequences:
+
+- **Mock image.** On an exponential mock, multiplying the image by 1000
+  moved the fitted centre by 0.20 px with the feature on. With the
+  feature off the largest change of any geometry value was 4e-14.
+- **Real data.** On SGA-2020 galaxies (Legacy Survey images, in
+  nanomaggies) the default setting froze the geometry far inside the
+  onset radius. The model image built from the regularized fit matched
+  the data worse than the free fit's in the inner zone on 98 % of 200
+  galaxies.
+
+Two further parts of the old design had problems of their own:
+
+- **A pull toward a fixed inner reference** (`outer_reg_mode="solver"`).
+  The fit built one reference geometry from the inner rings and pulled
+  every outer ring toward it. Real galaxies change ellipticity and
+  position angle with radius, and one fixed reference contradicts that.
+  On mocks with a known answer the pull made the ellipticity errors 1.4
+  to 3.6 times those of the free fit, in every zone and every variant
+  tried ([section 6.2](#62-mocks-with-a-known-answer)).
+- **A penalty in the choice of the recorded iteration.** Among the
+  iterations of a ring, the fit recorded the one that scored best, and
+  the score included the squared distance from the same inner
+  reference. This is the same pull by another route, and it added a
+  quantity in px² or rad² to a quantity in flux units. With it, the
+  ellipticity errors in the faint zone were 1.21 times the free fit's;
+  without it, 0.80.
+
+All three were removed in 1.3.0. What remains is a step damping that
+compares two numbers in the same units.
+
+## 3. The rule
+
+On every iteration of an outward ring (the first ring at `sma0` and all
+rings beyond it), for each free parameter $p$ (centre, `eps`, `pa`):
+
+$$
+\sigma_p = |c_p| \, \sigma_{\rm amp}
+$$
+
+$$
+s_p = \frac{\sigma_p}{\tau_p}
+$$
+
+$$
+\alpha_p = \frac{\lambda \, s_p^2}{1 + \lambda \, s_p^2}
+$$
+
+$$
+\Delta p = (1 - \alpha_p) \, \Delta p_{\rm free}
+= \frac{\Delta p_{\rm free}}{1 + \lambda \, s_p^2}
+$$
+
+The symbols:
+
+| symbol | meaning | units |
 |---|---|---|
-| center shift | `clip_max_shift` | 5.0 px |
-| PA step | `clip_max_pa` | 0.5 rad (≈ 28.6°) |
-| ε step | `clip_max_eps` | 0.1 |
-
-Clipping is a safety bound preventing catastrophic single-iteration
-excursions, inherited from photutils. In
-`geometry_update_mode="simultaneous"` the center clip acts on the length
-of the two-axis shift vector, with limit `max(clip_max_shift, 0.05·sma)`.
-
-### 1.2 Failure mode in the LSB regime
-
-In the outer regions of galaxies where the intensity gradient approaches
-the background noise floor:
-
-1. All four harmonic amplitudes `(A₁, B₁, A₂, B₂)` become comparable in
-   magnitude (noise-dominated).
-2. Analytic geometry updates saturate at the clip limits.
-3. The "best iteration" selector among clipped candidates produces a
-   quantized output: either no update (`Δp = 0`) or a saturated step
-   (`|Δp| ≈ clip_max_p`).
-
-On the HSC BCGs, an uncorrected fit shows (archived `baseline` arm of
-`outputs/cross_galaxy_outer_reg_sweep/_summary.md`, rings at
-sma ≥ 10 px):
-
-- `37498869835124888`: maximum combined center drift
-  `|Δ(x, y)|_max = 91 px`. Its largest single steps stay below the clip
-  limits (`|ΔPA| = 6.29°`, `|Δε| = 0.048`).
-- `42310032070569600`: a saturated PA jump `|ΔPA| = 28.65°`
-  (= clip_max_pa) and two saturated ε steps (largest `|Δε| = 0.200`).
-
-Saturated jumps produce discontinuities in the 1-D `b/a(s)` and `PA(s)` profiles
-that no smoothing of the fit output can recover.
-
-### 1.3 Prior approach and its limitation
-
-The naive stabilization is a selector-level penalty:
-
-```
-L_selector(iter) = |max_amp(iter)| + λ(sma) · d²(geom(iter), geom_ref)
-```
-
-where `d²` is a quadratic displacement from a frozen inner reference.
-The selector picks `argmin_iter L_selector`. This method was originally
-deployed in isoster under `outer_reg_mode = "selector"` (removed in the
-current version).
-
-**Structural limitation**: the selector does not modify the iteration
-trajectory. In the noise-dominated regime the candidate set produced by
-the iterations is already quantized by clip limits; the selector is
-forced to pick between "no update" and "saturated step". The quantized
-output cannot be avoided by any choice of `λ` or weighting.
-
-Empirical evidence: on 9 benchmark galaxies, the selector-only method
-produces max `|ΔPA|` of 13–27° in the outer region — worse than the
-unregularized baseline on several cases where the baseline's natural
-convergence avoids saturating the clip.
-
-### 1.4 Solver-level Tikhonov approach
-
-The present method moves the penalty **inside** the per-iteration update
-equations, producing a candidate set that is *not* clip-quantized. Each
-iteration's step is the minimum of a Tikhonov-regularized linearized
-objective:
-
-```
-L_solver(Δp) = ½ [amp + (Δp / c_p)]² + ½ λ(sma) w_p (p + Δp − p_ref)²
-```
-
-for each geometry parameter `p ∈ {x₀, y₀, ε, PA}` with Jacobian
-coefficient `c_p`, weight `w_p`, and reference `p_ref`. Solving
-analytically produces a penalty-aware step that naturally interpolates
-between the harmonic-driven and the reference-pulled limit.
-
-## 2. Mathematical formulation
-
-### 2.1 Parameter-specific Jacobians
-
-Let `amp_p` denote the signed harmonic amplitude driving parameter `p`
-in a given iteration, and let `c_p` be the coefficient mapping
-amplitude to unregularized step:
-
-```
-Δp_harmonic = c_p · amp_p
-```
-
-up to a sign that the code fixes per parameter (the "mapping" column
-below). The explicit forms (see the geometry-update block of
-`fit_isophote` in `isoster/fitting.py`) are
-
-| p | mapping | c_p |
-|---|---|---|
-| minor-axis center shift (from `A₁`) | `aux = −amp (1 − ε) / g` | `(1 − ε) / g` |
-| major-axis center shift (from `B₁`) | `aux = −amp / g` | `1 / g` |
-| PA (from `A₂`) | `Δpa = amp · 2(1 − ε) / (s · g · ((1 − ε)² − 1))` | `2(1 − ε) / (s · g · ((1 − ε)² − 1))` |
-| ε (from `B₂`) | `Δeps = amp · 2(1 − ε) / (s · g)` | `2(1 − ε) / (s · g)` |
-
-where `s` is the SMA and `g = dI/dr` is the radial intensity gradient.
-Two damping factors are applied to all four: the fixed
-`geometry_damping`, and a gradient signal-to-noise factor
-`clip(|g/σ_g|/3, 0.1, 1)` that shortens the step when the gradient is
-poorly measured.
-
-The gradient is a one-sided (outward) difference between `s` and the next
-radius step, as in photutils. On a convex profile it underestimates
-`|dI/dr|`; for an exponential of scale length `h` the normalized harmonic
-amplitudes are biased high by `x/(1 − exp(−x))` with `x = astep·s/h`
-(measured: 5 % at one scale length and 22 % at four for the default
-`astep=0.1`).
-
-### 2.2 Tikhonov objective and closed-form step
-
-Augmenting the linearized harmonic residual with a quadratic penalty on
-geometry displacement:
-
-```
-L(Δp) = ½ [amp + Δp/c_p]²  +  ½ λ w (p + Δp − p_ref)²       (2.1)
-```
-
-Differentiating with respect to `Δp` and setting to zero:
-
-```
-(1/c_p)[amp + Δp/c_p] + λ w (p + Δp − p_ref) = 0
-Δp [1/c_p² + λ w] = −amp/c_p − λ w (p − p_ref)
-Δp = [−amp c_p − λ w c_p² (p − p_ref)] / [1 + λ w c_p²]
-```
-
-Introducing the blend fraction
-
-```
-α ≡ λ w c_p² / (1 + λ w c_p²) ∈ [0, 1)                        (2.2)
-```
-
-the closed-form update is
-
-```
-Δp = (1 − α) · (−c_p · amp)  −  α · (p − p_ref)
-   = (1 − α) · Δp_harmonic  −  α · (p − p_ref)                (2.3)
-```
-
-Here `Δp_harmonic = −c_p · amp` is the step that minimizes the first term
-of (2.1) alone. The sign in front of `amp` follows from how (2.1) is
-written; the code uses the per-parameter signs of the §2.1 table.
-
-Equation (2.3) is the **Tikhonov blend**. Two limits:
-
-- `α = 0`: recovers `Δp = Δp_harmonic`. This is byte-identical to the
-  unregularized fit. Achieved when `λ = 0` or `w = 0`. (`α` does not
-  depend on `amp`; at the harmonic minimum the harmonic part of the step
-  vanishes because `amp = 0`, not because `α = 0`.)
-- `α → 1`: recovers `Δp = −(p − p_ref)`. Full pull to reference. Reached
-  in the limit `λ w c_p² → ∞`, e.g. as `c_p → ∞` (vanishing gradient
-  `g → 0`, noise-dominated regime).
-
-The monotonic dependence of `α` on `c_p²` is astrophysically natural:
-**where the harmonic fit has less local information (small `g`), the
-penalty takes over more strongly**. Where the gradient is steep, the
-data dominates.
-
-### 2.3 Two operating modes
-
-The solver branch implements two variants of (2.3):
-
-**Damping** (default, recommended): drop the pull term.
-
-```
-Δp = (1 − α) · Δp_harmonic                                     (2.4)
-```
-
-Mathematically equivalent to a Tikhonov penalty on `Δp²` (penalize the
-step size rather than the deviation from reference). The fit still
-converges to the harmonic minimum; each step is just shorter in the
-outer region. Preserves the harmonic convergence criterion because
-`Δp → 0` when `amp → 0`.
-
-**Solver** (specialized): full form (2.3).
-
-Steps settle at a static balance point where `Δp = 0` implies
-`amp = −c_p · λ w (p − p_ref)` — i.e. the harmonic residual balances
-the reference pull. Breaks the standard `|max_amp| < tol` convergence
-criterion; requires `geometry_convergence=True` to terminate cleanly
-(see §2.7).
-
-### 2.4 Logistic ramp in SMA
-
-The strength `λ(sma)` varies smoothly from 0 in the inner region to
-`strength` in the outer region:
-
-```
-λ(s) = strength / [1 + exp(−(s − onset) / width)]             (2.5)
-```
-
-At `s = onset`, `λ = strength/2`. At `s ≫ onset`, `λ → strength`. The
-width controls the transition sharpness; smaller width = more abrupt
-transition. When not explicitly set, `width` auto-computes as
-`0.4 × onset`, which centers the transition in the `[0.6 × onset,
-1.4 × onset]` SMA range.
-
-Choice of logistic (vs. step or linear): smooth C^∞, two-parameter with
-intuitive meaning (midpoint + slope), matches the empirically observed
-shape of noise-amplitude growth in HSC edge-case galaxies (see §5).
-
-### 2.5 Position-angle wrap handling
-
-PA is an axis-like angle defined modulo π, so the residual
-`δ = pa − pa_ref` must be wrapped onto `(−π/2, π/2]` to avoid spurious
-large values when one of the two wraps through 0/π:
-
-```
-δ_wrapped = ((δ + π/2) mod π) − π/2                          (2.6)
-```
-
-All uses of `(pa − pa_ref)` in the Tikhonov update and the selector
-penalty apply (2.6) before squaring or linear combination.
-
-### 2.6 Reference geometry construction
-
-The reference `geom_ref = (x₀_ref, y₀_ref, ε_ref, PA_ref)` is built
-**once** from the inward isophote sequence (`_build_outer_reference` in
-`isoster/driver.py`) before the outward fit begins. Candidate isophotes
-are those with acceptable stop codes and
-`sma ≤ sma₀ · outer_reg_ref_sma_factor` (default factor = 2.0).
-
-For `x₀, y₀, ε`: flux-weighted arithmetic mean, with flux weights
-clamped at `max(I, 10⁻⁶)` to prevent negative-background rings from
-dominating:
-
-```
-x₀_ref = Σᵢ wᵢ x₀ᵢ / Σᵢ wᵢ,   wᵢ = max(Iᵢ, 10⁻⁶)             (2.7)
-```
-
-For `PA`: flux-weighted **circular mean on `2·PA`** (axis-like angles),
-to handle the modular ambiguity:
-
-```
-C = Σᵢ wᵢ cos(2 PAᵢ),   S = Σᵢ wᵢ sin(2 PAᵢ)
-R = √(C² + S²) / Σᵢ wᵢ                                       (2.8)
-PA_ref = (½ · atan2(S, C)) mod π    if R ≥ 0.1
-       = anchor.PA                   otherwise
-```
-
-The resultant length `R` tests whether the inner PA values are coherent
-enough to define a meaningful mean. For random-scatter inputs `R → 0`
-and the mean is undefined; the fallback to the anchor isophote's PA is
-always safe.
-
-### 2.7 Selector layer
-
-An auxiliary penalty is added to the best-iteration amplitude selector:
-
-```
-L_selector(iter) = |max_amp(iter)|  +  ∑_p λ(sma) w_p (p(iter) − p_ref)²  (2.9)
-```
-
-The selector picks the iteration that minimizes (2.9), producing the
-recorded isophote geometry. Unlike the solver-level term, the selector
-does **not** modify the iteration trajectory — it only influences which
-of the trajectory points is recorded as the output. Note that (2.9) is
-a deliberate heuristic that mixes units: `|max_amp|` is a harmonic
-amplitude in intensity units while the penalty terms are squared
-geometry offsets (px², rad²), so the relative weighting of the terms
-depends on the image's flux scale.
-
-The selector penalty composes with either operating mode:
-- With `damping`: the selector biases the recorded geometry toward
-  `geom_ref` when multiple candidates are near the harmonic minimum.
-- With `solver`: the selector over-pulls relative to the balance point
-  from (2.3), yielding results similar to the historical selector-only
-  method.
-
-In the cleaned interface the selector layer is always active when the
-feature is enabled (no independent toggle).
-
-### 2.8 Convergence criterion coupling
-
-Standard harmonic convergence is declared when
-
-```
-|max_amp| < conver · convergence_scale · rms                 (2.10)
-```
-
-The Tikhonov shrink and pull prevent this from tripping cleanly:
-
-- In `damping` mode, per-iteration steps are shrunk by `(1 − α)`, so
-  residual harmonics decay slowly; many LSB isophotes reach maxit
-  without (2.10) tripping.
-- In `solver` mode, the pull term biases geometry away from the
-  harmonic minimum, so `|max_amp|` stays above the noise floor by
-  construction; (2.10) never trips in the LSB tail.
-
-In both cases the **recorded geometry is stable** (identical at maxit
-of 50, 100, 500, or 2000 on every benchmark galaxy), but the
-`|max_amp|`-based stop code is `2` (max-iter reached) rather than `0`
-(converged).
-
-The remedy is the geometry-stability criterion
-(`geometry_convergence=True`): stop when geometry changes fall below
-`geometry_tolerance` for `geometry_stable_iters` consecutive iterations.
-This is auto-enabled by the config validator whenever
-`use_outer_center_regularization=True`, with a `UserWarning` emitted
-whenever it was `False` — including the default, which the validator
-cannot tell apart from an explicit `False`. Pass
-`geometry_convergence=True` to silence the warning.
-
-## 3. Algorithm
-
-### 3.1 Outward loop skeleton
-
-```
-# One-time setup after the inward loop completes
-outer_ref = _build_outer_reference(inward_isophotes, anchor_iso, config)
-
-for each outward sma:
-    start_geometry = previous_isophote.geometry
-    result = fit_isophote(
-        image, mask, sma, start_geometry, config,
-        previous_geometry=previous_isophote,
-        outer_reference_geom=outer_ref,
-    )
-    append result to outward_isophotes
-```
-
-### 3.2 Per-isophote fit (damping mode)
-
-```
-# Solver-setup hoist, once per isophote
-if use_outer_center_regularization and outer_reg_mode in ("damping", "solver"):
-    w_center, w_eps, w_pa = config.outer_reg_weights.{center, eps, pa}
-    onset = config.outer_reg_sma_onset
-    width = config.outer_reg_sma_width or 0.4 * onset
-    λ = config.outer_reg_strength / (1 + exp(-(sma - onset) / width))
-    solver_on = λ >= 1e-6
-    solver_use_pull = (outer_reg_mode == "solver")
-else:
-    solver_on = False
-
-for iteration i = 1..maxit:
-    sample ellipse, compute harmonic amps A1, B1, A2, B2
-
-    # Record best iteration via selector penalty (2.9). The recorded
-    # geometry is the one just sampled, before this iteration's update.
-    penalty = compute_outer_center_regularization_penalty(...)
-    eff_amp = |max_amp| + central_reg_penalty + penalty
-    if eff_amp < best_eff_amp:
-        record current geometry as best
-
-    # Harmonic convergence
-    if |max_amp| < conver · convergence_scale · rms:  break   # (2.10)
-
-    if mode == "largest":
-        pick parameter p with max |amp_p|
-    else:  # simultaneous
-        update all four
-
-    for each parameter p to be updated:
-        # unregularized step (sign per parameter as in §2.1;
-        # damping = geometry_damping · gradient S/N factor)
-        Δp_harmonic = c_p(ε, s, g) · amp_p · damping
-
-        if solver_on and w_p > 0:
-            α = λ · w_p · c_p² / (1 + λ · w_p · c_p²)
-            if solver_use_pull:
-                Δp = (1 - α) · Δp_harmonic - α · (p - p_ref)   # solver
-            else:
-                Δp = (1 - α) · Δp_harmonic                      # damping
-
-        clip Δp to ±clip_max_p
-        apply Δp to p
-
-    # Geometry-stability convergence
-    if geometry_convergence:
-        if geometry has been stable for geometry_stable_iters iterations:
-            break
-
-record best geometry for this sma
-```
-
-### 3.3 Relation to simultaneous mode
-
-In `geometry_update_mode="simultaneous"`, all four parameters are
-updated in the same iteration from their respective harmonic amps
-(rather than picking a single max-amp parameter). The Tikhonov blend is
-applied independently to each of the four updates, using that
-parameter's own `c_p` and `w_p`. The mathematics of (2.2)-(2.3) is
-unchanged; only the update schedule differs.
-
-The 7-parameter ISOFIT joint solver (`simultaneous_harmonics=True`;
-Ciambur 2015) is **not** wired into the Tikhonov term; its linear system
-includes shape harmonics `(A₃, B₃, A₄, B₄)` whose Jacobian coefficients
-are not independently expressed. When `simultaneous_harmonics=True` is
-combined with any outer-reg mode, the solver-level term is skipped and
-only the selector-layer penalty (2.9) applies. A `UserWarning` is
-emitted at config time.
-
-## 4. Composition with other mechanisms
-
-### 4.1 LSB auto-lock (`lsb_auto_lock`)
-
-Independent mechanism that freezes geometry hard after a configurable
-debounce count of high-gradient-error isophotes in the outward
-sequence. Complementary to outer-reg:
-
-- **Outer-reg**: soft pre-lock smoothing throughout the outer region.
-- **Auto-lock**: hard post-lock freeze once the fit has unambiguously
-  entered the LSB tail.
-
-The two compose without interference: `geometry_convergence` is active
-for both phases, and `_build_outer_reference` is built from the full
-inward sequence regardless of the lock state.
-
-### 4.2 Central regularization (`use_central_regularization`)
-
-Parallel mechanism ramping **inward** from the center (Gaussian
-decay in SMA, `exp(−(sma/central_reg_sma_threshold)²)`). Addresses
-the dual failure mode: noisy inner isophotes at sub-pixel SMA. The two
-features decay in opposite directions and do not overlap in SMA.
-
-### 4.3 Geometry clipping (`clip_max_*`)
-
-Safety bounds on per-iteration steps. With damping mode active, typical
-steps are shrunk below the clip limits, so clipping rarely fires in
-practice. Retained as a last-resort guard for pathological noise
-excursions.
-
-### 4.4 Fix flags (`fix_center`, `fix_pa`, `fix_eps`)
-
-Hard per-parameter freezes. Incompatible with outer-reg per axis: if
-`fix_p = True` and `outer_reg_weights[p] > 0`, a `UserWarning` is
-emitted because the penalty is inert on a frozen parameter.
-
-### 4.5 Forced photometry
-
-When a template geometry is provided (`fit_image(..., template=...)`),
-geometry is prescribed per-isophote and the outer-reg feature is a
-no-op. A `UserWarning` at runtime flags the useless flag.
-
-## 5. Configuration interface
-
-### 5.1 Primary fields (5)
-
-| field | type | default | role |
-|---|---|---|---|
-| `use_outer_center_regularization` | bool | `False` | master on/off |
-| `outer_reg_mode` | str | `"damping"` | `"damping"` (recommended) or `"solver"` (specialized) |
-| `outer_reg_strength` | float | `2.0` | peak value of `λ(s)` in the outer region |
-| `outer_reg_sma_onset` | float | `50.0` | SMA (pixels) at the logistic midpoint |
-| `outer_reg_weights` | dict | `{center: 1, eps: 1, pa: 1}` | per-axis weights `w_p` |
-
-### 5.2 Expert tuning (2)
-
-| field | type | default | role |
-|---|---|---|---|
-| `outer_reg_sma_width` | Optional[float] | `None` | logistic slope width; auto = `0.4 × onset` if `None` |
-| `outer_reg_ref_sma_factor` | float | `2.0` | inward-candidate SMA cutoff for reference build |
-
-### 5.3 Auto-coupled fields
-
-| field | coupling |
+| $\sigma_{\rm amp}$ | 1-sigma error of a geometry harmonic amplitude on this ring: the square root of the mean of the four variances of the first- and second-harmonic amplitudes | image flux |
+| $c_p$ | the factor that turns a harmonic amplitude into a step of parameter $p$ (it contains 1 / gradient) | px / flux for the centre, 1 / flux for `eps`, rad / flux for `pa` |
+| $\sigma_p$ | 1-sigma uncertainty of parameter $p$ on this ring | px, dimensionless, rad |
+| $\tau_p$ | tolerance of parameter $p$ (`outer_reg_tolerance`): the change the data must be able to detect before the ring moves freely. For the centre it is a fraction of the semi-major axis, multiplied by the semi-major axis. An infinite tolerance gives $s_p = 0$ and leaves the parameter undamped | px, dimensionless, rad |
+| $s_p$ | uncertainty in units of the tolerance | none |
+| $\lambda$ | `outer_reg_strength`, optionally multiplied by a ramp in radius ([section 4](#4-why-noise-scaling-replaces-the-onset-radius)) | none |
+| $\Delta p_{\rm free}$ | the step the fit would take without the feature | px, dimensionless, rad |
+
+The step factors $c_p$ are the standard ones of the method, with $g$ the
+radial intensity gradient and $a$ the semi-major axis:
+
+| parameter | $c_p$ |
 |---|---|
-| `geometry_convergence` | forced to `True` when outer-reg is active; warns whenever it was `False`, which is also the default |
+| centre, along the minor axis | $(1 - \epsilon) / g$ |
+| centre, along the major axis | $1 / g$ |
+| ellipticity | $2 (1 - \epsilon) / (a \, g)$ |
+| position angle | $2 (1 - \epsilon) / \left(a \, g \, [(1 - \epsilon)^2 - 1]\right)$ |
 
-### 5.4 Result-dict additions
+**Where the amplitude noise comes from.** With a variance map (weighted
+fit) $\sigma_{\rm amp}$ is read from the exact covariance matrix of the
+harmonic fit. Without one (ordinary least squares) it is the same
+matrix scaled by the scatter of the ring about its fitted harmonic
+model.
 
-On successful fit, the result dictionary carries the frozen reference:
+**Why the fit no longer depends on the flux units.** Multiply the image
+by a constant $k$. The amplitude noise grows by $k$ and the gradient
+grows by $k$, so $c_p$ shrinks by $k$ and $\sigma_p$ does not change.
+The tolerance has no flux units. Every quantity in $\alpha_p$ is a
+ratio of two numbers in the same units.
 
-- `outer_reg_x0_ref`, `outer_reg_y0_ref` (px)
-- `outer_reg_eps_ref`
-- `outer_reg_pa_ref` (rad, `[0, π)`)
-- `use_outer_center_regularization` (echo of the flag)
+**How to read the numbers.** The step is multiplied by
+$1 / (1 + \lambda s_p^2)$:
 
-## 6. Empirical validation
+| $s_p$ (uncertainty / tolerance) | step factor, strength 3 | step factor, strength 10 |
+|---:|---:|---:|
+| 0.1 | 0.97 | 0.91 |
+| 0.3 | 0.79 | 0.53 |
+| 1 | 0.25 | 0.09 |
+| 3 | 0.04 | 0.01 |
 
-### 6.1 Benchmark set
+A ring that measures a parameter ten times better than the tolerance is
+almost untouched. A ring whose uncertainty equals the tolerance has
+that step cut to a quarter at the default strength. The transition
+follows the noise of the data, ring by ring and parameter by parameter.
 
-Nine galaxies from the isoster distribution:
+**Order of operations.** The damping acts on the step after the usual
+`geometry_damping` factor and the reduction for a noisy gradient, and
+before the hard caps (`clip_max_*`). It acts on outward rings only;
+inward rings are never damped. Both ways of updating the geometry
+(`geometry_update_mode="largest"` and `"simultaneous"`) use it.
 
-- **6 mock** (`example_hsc_edgecases/`): synthetic HSC `i`-band
-  coadd-style images with controlled contaminants — clean case, nearby
-  bright star, nearby large galaxy, blending star, artifact, cluster
-  neighborhood.
-- **3 real** (`example_hsc_edge_real/`): real HSC cluster-central BCGs
-  with rich environments (companions, halos, nearby stars).
+**How a damped ring ends.** A damped ring often does not bring its
+harmonic amplitudes under the usual convergence threshold, because it
+is not allowed to chase them. Switching the feature on therefore also
+switches on `geometry_convergence=True`: a ring is accepted once its
+geometry has stopped changing. A `UserWarning` says so when
+`geometry_convergence` was left at `False`; set it to `True` yourself
+to silence the warning.
 
-All at HSC pixel scale 0.168 arcsec, zeropoint 27.0. Cutouts
-nominally 1200×1200 px with anchor from `X_OBJ/Y_OBJ` mask-header keys
-(real) or image center (mock).
+## 4. Why noise scaling replaces the onset radius
 
-Six arms tested:
+The old rule needed a radius at which to switch on
+(`outer_reg_sma_onset`, default 50 px), because nothing else protected
+the bright inner rings. That radius was in pixels and was tuned on one
+survey. It sat inside the body of a typical nearby galaxy.
 
-1. `baseline`: no outer-reg
-2. `damping_default`: mode=damping, `strength=2, onset=50, width=20`,
-   and the weights that were the default when the sweep was run,
-   `{center: 1, eps: 0, pa: 0}` (center-only; the default is now
-   `{1,1,1}`)
-3. `damping_full`: same onset=50, width=20, strength=2, with
-   weights=`{1,1,1}`
-4. `damping_recommended`: onset=100, width=20, strength=4
-5. `solver_standard`: mode=solver, onset=50, width=20, strength=2
-6. `solver_strong`: mode=solver, onset=50, width=20, strength=8
+In the new rule the noise does this job. A bright ring has a small
+$\sigma_p$, so $s_p \ll 1$ and the step is free at any radius. No
+radius has to be chosen, and the default is
+`outer_reg_sma_onset = None`.
 
-Metrics in outer region (`sma ≥ sma₀ = 10 px`):
+The measurements support this. A rule that is independent of the flux
+units but blind to the noise (the "radius" rule of
+[section 6.3](#63-comparison-with-a-rule-that-ignores-the-noise))
+cannot tell a bright ring from a faint one. A strength that helps its
+faint zone damages its bright zone unless a fixed onset radius protects
+it. The noise rule does no harm in the bright zone at any strength from
+3 to 30 without an onset.
 
-- `pl_comb`: max combined center drift (px) relative to anchor
-- `max_|Δpa|`: largest single-step PA change (deg)
-- `max_|Δeps|`: largest single-step ellipticity change
-- `n_sat_{pa,eps}`: count of transitions ≥ 90% of respective clip limit
-- `T(s)`: median of 3-run `fit_image` wall-clock
+The onset is still available as an option. When
+`outer_reg_sma_onset` is set, the strength is multiplied by
 
-Archive status. The summary now on disk,
-`outputs/cross_galaxy_outer_reg_sweep/_summary.md`, comes from a later
-three-arm run (`baseline`, `damping_default`, `damping_recommended`)
-made after the default weights became `{1,1,1}`; its `damping_default`
-arm is therefore this document's `damping_full`. The `baseline`,
-`damping_full` and `damping_recommended` columns of §6.3-§6.5 are
-checked against it. The historical center-only `damping_default` arm
-and the two `solver_*` arms are no longer on disk, so their columns are
-kept as recorded and cannot be re-checked.
+$$
+\frac{1}{1 + \exp\left(-(a - a_{\rm onset}) / a_{\rm width}\right)}
+$$
 
-### 6.2 Runtime
+with $a_{\rm width}$ = `outer_reg_sma_width` (default
+0.4 × onset). Use it only when you want the inner rings to be exactly
+those of the free fit.
 
-Median runtime per galaxy × arm (s), warm cache. The six-arm timing run
-behind this table is no longer on disk (the archived three-arm run has
-its own, different timings: totals 1.88, 1.75 and 1.71 s for `baseline`,
-`damping_default` and `damping_recommended`):
+## 5. Configuration
 
-| ID (kind)                                     | baseline | damp_default | damp_full | damp_recom | solver_std | solver_strong |
-|----------------------------------------------|---------:|-------------:|----------:|-----------:|-----------:|--------------:|
-| 10140088 (mock, clear)                       | 0.29 | 0.26 | 0.25 | 0.30 | 0.26 | 0.27 |
-| 10140002 (mock, bright star)                 | 0.26 | 0.27 | 0.26 | 0.25 | 0.28 | 0.25 |
-| 10140006 (mock, large galaxy)                | 0.35 | 0.32 | 0.29 | 0.23 | 0.26 | 0.24 |
-| 10140009 (mock, blending)                    | 0.30 | 0.25 | 0.26 | 0.23 | 0.24 | 0.23 |
-| 10140056 (mock, artifact)                    | 0.24 | 0.26 | 0.23 | 0.24 | 0.25 | 0.23 |
-| 10140093 (mock, cluster)                     | 0.24 | 0.23 | 0.26 | 0.24 | 0.24 | 0.25 |
-| 37498869835124888 (real BCG)                 | 0.33 | 0.39 | 0.31 | 0.35 | 0.30 | 0.33 |
-| 42177291811318246 (real BCG)                 | 0.32 | 0.28 | 0.35 | 0.31 | 0.29 | 0.31 |
-| 42310032070569600 (real BCG)                 | 0.24 | 0.27 | 0.24 | 0.30 | 0.27 | 0.34 |
-| **total** (9 galaxies)                       | **2.56** | **2.52** | **2.44** | **2.43** | **2.39** | **2.46** |
+| field | default | meaning |
+|---|---|---|
+| `use_outer_center_regularization` | `False` | Switch the feature on. The name is historical; the centre, `eps` and `pa` are all damped. |
+| `outer_reg_strength` | `3.0` | $\lambda$ in [section 3](#3-the-rule). `10` is the stronger setting. `0` damps nothing. |
+| `outer_reg_tolerance` | `{"center": 0.05, "eps": 0.05, "pa": 0.1}` | $\tau_p$: `center` as a fraction of the semi-major axis, `eps` dimensionless, `pa` in radians. All three keys are required and must be positive. A smaller value damps that parameter more; `float("inf")` (`.inf` in YAML) leaves it undamped. |
+| `outer_reg_sma_onset` | `None` | Optional radius (pixels) of a ramp on the strength. `None` means no ramp. |
+| `outer_reg_sma_width` | `None` | Width (pixels) of that ramp; `None` means 0.4 × onset. Used only when the onset is set. |
 
-Every arm's total lands within about 7% of baseline (`damp_default`
-−1.6%, `damp_full` −4.7%, `damp_recom` −5.1%, `solver_std` −6.6%,
-`solver_strong` −3.9%). All five are *faster* than baseline, which is
-the giveaway: these are medians of three runs on sub-second fits, so
-the spread is timing noise rather than a systematic saving, and the
-honest reading is that regularization costs nothing measurable at this
-precision — not that it speeds the fit up. An earlier version of this
-sentence claimed ±3%, which its own table does not support. Solver
-modes are equivalent because both rely on the auto-enabled
-`geometry_convergence`. The Tikhonov arithmetic adds negligible
-per-iteration overhead (≲ 10 FLOP per axis).
+The multi-band configuration (`IsosterConfigMB`) has the same fields
+with the same defaults.
 
-### 6.3 Smoothness — saturated-step counts
+**Result.** The top-level result gains one key,
+`result["use_outer_center_regularization"] = True`. No per-ring column
+is added.
 
-Summed across all 9 galaxies:
+**Warnings issued when the configuration is built:**
 
-| arm | n_sat_pa | n_sat_eps |
-|---|---:|---:|
-| baseline | 1 | 3 |
-| damping_default | 2 | 8 |
-| damping_full | **0** | **0** |
-| damping_recommended | **0** | **0** |
-| solver_standard | 1 | 0 |
-| solver_strong | 1 | 5 |
+- `outer_reg_sma_onset < sma0`: the ramp is already past its midpoint
+  on the first ring;
+- `simultaneous_harmonics=True`: the damping is skipped
+  ([section 7](#7-limitations));
+- `geometry_convergence=False`: it is switched on (section 3).
 
-**Key result**: `damping_full` and `damping_recommended` (both with
-weights `{1, 1, 1}`) achieve zero saturated clipped steps on every
-galaxy. The `damping_default` arm uses the historical
-weights-`{1, 0, 0}` defaults (center-only damping, dropped in the
-current release) and still produces 10 saturated events total,
-confirming that **full-axis weights are necessary**.
+**How it combines with other options:**
 
-### 6.4 Smoothness — max |Δpa| by galaxy (outer, deg)
+- *Automatic LSB lock* (`lsb_auto_lock`). The two can be used together.
+  The regularization smooths the rings before the lock fires; after the
+  lock the geometry is fixed and there is nothing left to damp.
+- *Central regularization* (`use_central_regularization`). It acts on
+  the innermost rings and fades within a few pixels; the two do not
+  meet. It was put on the same noise scale in 1.3.0
+  (`docs/02-configuration-reference.md`, section 9).
+- *Forced photometry* (`template=`). The geometry is prescribed, so the
+  feature is ignored, with a `UserWarning`.
+- *Eccentric-anomaly sampling* (`use_eccentric_anomaly`). No
+  interaction.
 
-| galaxy | kind | baseline | damp_default | damp_full | damp_recom | solver_std | solver_strong |
-|---|---|---:|---:|---:|---:|---:|---:|
-| 10140088 | mock | 6.05 | 4.12 | 2.38 | 2.24 | **14.81** | **14.00** |
-| 10140002 | mock | 6.69 | **12.48** | 1.84 | 1.91 | **11.41** | 9.80 |
-| 10140006 | mock | 4.04 | 3.75 | 3.06 | 3.05 | **31.46** | **42.69** |
-| 10140009 | mock | 6.59 | 3.86 | 2.22 | 2.65 | **12.79** | **13.06** |
-| 10140056 | mock | 4.42 | 3.78 | 2.54 | 2.65 | **14.03** | **12.85** |
-| 10140093 | mock | 4.46 | 6.79 | 3.08 | 4.02 | **13.97** | **11.90** |
-| 37498869835124888 | real | 6.29 | **18.51** | 2.01 | 2.50 | 0.00 | 0.00 |
-| 42177291811318246 | real | 9.91 | 7.29 | 7.66 | 6.23 | 6.97 | 5.50 |
-| 42310032070569600 | real | **28.65** | **28.65** | 0.67 | 1.11 | 11.07 | 0.00 |
+## 6. Evidence
 
-Bold: > 10° (large transitions or frozen-to-zero artefacts).
+All numbers in this section come from the design study of 2026-12-01
+(`docs/specs/2026-12-01-scale-free-regularization.md`). In the tables,
+"noise sN" is the rule of this page at strength N with the default
+tolerances and no onset; "legacy default" is the 1.2.4 rule at its
+defaults.
 
-Observations:
+### 6.1 The fit does not change when the image is rescaled
 
-- `damping_full` and `damping_recommended` are the most consistent
-  performers: ≤ 8° on every galaxy, ≤ 3° on 6 of 9.
-- `solver_standard`/`solver_strong` produce large single transitions to
-  the Tikhonov balance point (11-43°) on most mock galaxies and freeze
-  to zero variation on two real galaxies where the reference happens to
-  match the solver's equilibrium.
-- `damping_default` (historical center-only weights) exceeds 10° on
-  3/9 galaxies where full weights stay below 3° — this confirms that
-  the interface default must be full weights.
+Exponential mock, image multiplied by 0.001 and by 1000; largest
+change of any geometry value against the unscaled fit:
 
-### 6.5 Center stability
+| rule | largest geometry change |
+|---|---|
+| legacy (1.2.4) | 0.203 |
+| noise (1.3.0) | 4.2e-14 (8.5e-14 with a variance map) |
 
-Max combined center drift `pl_comb` (px) in the outer region:
+The central regularization had the same flaw (image × 0.001 changed
+the ellipticity by 0.17) and received the same cure.
 
-| arm | min | median | max | # galaxies with pl_comb > 10 px |
-|---|---:|---:|---:|---:|
-| baseline | 4.76 | 30.7 | 91.4 | 8 |
-| damping_default | 0.07 | 0.17 | 0.69 | 0 |
-| damping_full | 0.07 | 0.12 | 0.76 | 0 |
-| damping_recommended | 0.09 | 0.18 | 1.11 | 0 |
-| solver_standard | 0.00 | 0.05 | 0.28 | 0 |
-| solver_strong | 0.00 | 0.05 | 0.24 | 0 |
+### 6.2 Mocks with a known answer
 
-The `baseline`, `damping_full` and `damping_recommended` rows are the
-per-galaxy values of the archived `baseline`, `damping_default` and
-`damping_recommended` arms of
-`outputs/cross_galaxy_outer_reg_sweep/_summary.md` (see §6.1); the other
-three rows have no archive on disk.
+For each mock galaxy the noiseless image is fitted freely, and that fit
+is taken as the truth. The noisy image is then fitted freely and with
+each setting. Each entry is the median over galaxies of
 
-All regularized arms eliminate the baseline's runaway center drift
-(8 of 9 galaxies show baseline `pl_comb > 10 px`, including 91 px on
-`37498869835124888`).
+(rms error of the setting) / (rms error of the free fit on the same
+noisy image),
+
+so a value below 1 is an improvement and a value above 1 is damage.
+Rings are grouped by the true intensity in units of the pixel noise:
+*bright* ≥ 1, *faint* 0.1 to 1, *noise* < 0.1.
+
+**Huang2013 mocks, 93 galaxies, "wide" depth with the pixel noise
+multiplied by 5:**
+
+| setting | zone | centre | eps | PA | intensity |
+|---|---|---:|---:|---:|---:|
+| noise s3 | bright | 0.90 | 0.94 | 0.98 | 0.91 |
+| noise s3 | faint | 0.73 | 0.62 | 0.56 | 0.90 |
+| noise s3 | noise (23 galaxies) | 0.66 | 0.45 | 0.67 | 0.82 |
+| noise s10 | bright | 0.82 | 0.92 | 0.95 | 0.88 |
+| noise s10 | faint | 0.48 | 0.43 | 0.39 | 0.86 |
+| noise s10 | noise | 0.47 | 0.40 | 0.44 | 1.04 |
+| automatic LSB lock | faint | 0.99 | 1.00 | 1.00 | 1.00 |
+| legacy default | bright | 0.08 | 1.05 | 0.99 | 1.05 |
+| legacy default | faint | 0.01 | 0.74 | 0.45 | 0.92 |
+| legacy default | noise | 0.01 | 1.23 | 1.08 | 1.04 |
+
+The components of these mocks share one centre, so any rule that
+freezes the centre wins the centre column trivially. The legacy
+default's 0.01 to 0.08 there is that effect and not a merit.
+
+At the default strength the errors of the ellipticity and position
+angle in the faint zone fall to about 0.6 of the free fit's, and the
+bright zone is slightly better as well.
+
+**The removed parts, on the same mocks:**
+
+| setting | zone | centre | eps | PA | intensity |
+|---|---|---:|---:|---:|---:|
+| pull to inner reference, s3 | bright | 0.31 | 3.40 | 1.29 | 2.80 |
+| pull to inner reference, s3 | faint | 0.17 | 3.61 | 1.53 | 1.60 |
+| pull to inner reference, s0.3 | faint | 0.84 | 1.74 | 1.19 | 1.21 |
+| noise s1 with the iteration-choice penalty, onset 50 px | bright | 0.84 | 1.05 | 1.00 | 1.19 |
+| noise s1 with the iteration-choice penalty, onset 50 px | faint | 0.58 | 1.21 | 1.02 | 1.06 |
+| noise s1 without it, no ramp | faint | 0.90 | 0.80 | 0.63 | 0.92 |
+
+The pull damages the ellipticity and the intensity profile at every
+strength tried. The penalty in the choice of the recorded iteration
+turns a gain in the faint-zone ellipticity (0.80) into a loss (1.21).
+
+### 6.3 Comparison with a rule that ignores the noise
+
+The "radius" rule is the natural alternative: normalize the harmonic
+amplitude by semi-major axis × gradient and the centre offset by the
+semi-major axis. It is also independent of the flux units
+(largest change 4.2e-14 in the test of section 6.1; 5.9e-14 with a
+variance map), but it does not look at the noise.
+
+S4G disk mocks, 100 galaxies, "wide" depth. The bright zone is shown at
+the original noise, where a regularization must do no harm. The faint
+zone is shown with the noise multiplied by 5.
+
+| setting | bright: eps | bright: PA | bright: intensity | faint: eps | faint: PA | faint: intensity |
+|---|---:|---:|---:|---:|---:|---:|
+| noise s3 | 1.00 | 1.00 | 0.99 | 0.61 | 0.56 | 0.86 |
+| noise s10 | 1.00 | 1.00 | 0.96 | 0.42 | 0.52 | 0.83 |
+| noise s30 | 1.00 | 1.00 | 0.94 | 0.39 | 0.48 | 0.83 |
+| noise s100 | 1.02 | 1.03 | 0.94 | 0.38 | 0.42 | 0.83 |
+| radius s0.5, no ramp | 1.59 | 2.02 | 1.15 | 0.94 | 0.49 | 1.01 |
+| radius s2, no ramp | 3.87 | 4.88 | 1.96 | 0.63 | 0.88 | 0.82 |
+| radius s2, onset 50 px | 1.31 | 1.49 | 0.99 | 0.49 | 0.48 | 0.84 |
+
+The radius rule damages the bright zone (ellipticity errors 1.3 to 3.9
+times the free fit's) whenever it is strong enough to help the faint
+zone, even with an onset radius. The noise rule leaves the bright zone
+at 1.00 from strength 3 to 30.
+
+### 6.4 Real galaxies: SGA-2020
+
+200 galaxies of batch 01 of the SGA-2020 benchmark (Legacy Survey
+images with variance maps). Two kinds of measure:
+
+- *Residual, win / loss.* The residual is the mean of
+  |data − model| / noise in a radial zone, with the model image built
+  from the fitted rings. The table gives the percentage of galaxies on
+  which the setting's residual is better / worse than the free fit's.
+  A difference counts only when it exceeds what two fits that should
+  agree already show (the "null" row; thresholds inner 4.3 %,
+  mid 3.2 %, outer 0.8 %).
+- *Outer wander.* The median over galaxies of the largest change of
+  the centre, the ellipticity and the position angle in the outer
+  rings.
+
+| setting | inner win / loss | mid win / loss | outer win / loss | centre (px) | eps | PA (deg) |
+|---|---|---|---|---:|---:|---:|
+| free fit | - | - | - | 6.47 | 0.082 | 9.11 |
+| null (lazy gradient off; should agree with the free fit) | 4.5 / 2.0 | 5.5 / 2.0 | 3.0 / 2.5 | 5.68 | 0.087 | 8.55 |
+| legacy default | 0.0 / 98.0 | 0.5 / 87.5 | 1.5 / 23.5 | 0.00 | 0.000 | 0.00 |
+| **noise s3 (default)** | 1.0 / 3.0 | 1.5 / 3.0 | 3.0 / 3.5 | 4.67 | 0.059 | 6.17 |
+| noise s10 | 0.5 / 6.5 | 2.0 / 5.5 | 2.5 / 5.0 | 3.48 | 0.048 | 3.80 |
+| noise s30 | 3.0 / 15.5 | 2.0 / 14.0 | 3.0 / 5.0 | 1.99 | 0.034 | 2.67 |
+| noise s10, onset 50 px | 1.5 / 2.0 | 1.5 / 5.0 | 1.5 / 4.0 | 3.59 | 0.048 | 4.34 |
+| radius s2, onset 50 px | 4.5 / 44.5 | 0.5 / 27.0 | 2.5 / 3.5 | 3.97 | 0.055 | 3.20 |
+| automatic LSB lock | 0.0 / 0.0 | 0.5 / 0.0 | 0.5 / 2.0 | 4.95 | 0.071 | 7.42 |
+
+The rows for strength 3 and 10 were measured with the released 1.3.0
+code (2026-12-01). The other rows come from the experiment code of the
+design study, which gave 1.0 / 2.0 (inner) at strength 3 and
+1.0 / 6.5, 2.0 / 5.5, 2.5 / 4.0 with wander 3.46 px, 0.047, 3.80 deg at
+strength 10: the cleaned-up code differs from the experiment code on a
+few galaxies.
+
+Strength 3 changes the residual about as little as the null row does
+(its inner-zone loss is 3.0 % against 2.0 % for the null) and
+cuts the outer wander by about a third. That is why it is the default.
+Strength 10 roughly halves the wander at a small cost in the residual.
+Strength 30 costs more (inner-zone loss on 15.5 % of galaxies).
+
+### 6.5 Real galaxies: nine HSC edge cases
+
+Nine HSC images with bright neighbours, haloes and blends (the galaxy
+loaders of `examples/run_cross_galaxy_outer_reg_sweep.py`). The first
+three columns are medians over the nine: the largest centre offset of
+any ring beyond 10 px from the first such ring, and the largest
+ring-to-ring step of the position angle and of the ellipticity. The last
+column is the total over the nine galaxies of ring-to-ring steps within
+10 % of the per-iteration step cap (`clip_max_pa`, `clip_max_eps`).
+
+| setting | drift (px) | PA step (deg) | eps step | capped steps (PA, eps) |
+|---|---:|---:|---:|---|
+| free fit | 19.18 | 5.79 | 0.074 | 2, 5 |
+| legacy default | 0.13 | 2.81 | 0.021 | 0, 0 |
+| noise s3 | 18.78 | 4.52 | 0.047 | 0, 1 |
+| noise s10 | 8.88 | 3.44 | 0.035 | 0, 0 |
+| automatic LSB lock | 14.18 | 5.79 | 0.054 | 0, 5 |
+
+The new rule smooths the ellipticity and position-angle profiles. It
+does **not** stop the centre drift at the default strength. This is the
+main limitation and is discussed next.
 
 ## 7. Limitations
 
-### 7.1 Over-regularization in solver mode
+**Centre drift caused by contamination is not handled.** On the HSC
+edge cases the 1.2.4 rule froze the centre (drift 0.13 px). The new
+rule leaves most of the drift at strength 3 (18.78 px against 19.18 px
+for the free fit). The reason is that this drift is driven by bright
+neighbours and their haloes, and the data report it with high
+confidence. A rule scaled by the noise treats a confident measurement
+as real. The regularization is for noise. For contamination use one of:
 
-Solver mode pulls outer geometry toward the inner reference. On
-galaxies with real astrophysical structure (PA twists, outward
-flattening) this suppresses physically meaningful variation. On all 6
-mock galaxies, the solver mode's `max_|Δpa|` exceeds the baseline's
-— the single large transition to the solver-balance-point is more
-visible than the baseline's noise.
+- a better mask of the neighbours;
+- `fix_center=True` when the centre is known;
+- `lsb_auto_lock=True`, which freezes the geometry once the gradient
+  becomes unreliable.
 
-Damping mode is the recommended choice for general LSB fitting. Solver
-is useful only when the astrophysical expectation is that outer
-geometry *should* match inner geometry (e.g. contamination-dominated
-fields, deep-survey verification).
+A mixed rule that damps `eps` and `pa` and pulls only the centre toward
+an inner reference was tried. It gave an HSC drift of 20.43 px at
+strength 3 and 6.09 px at strength 10, with an SGA inner-zone loss on
+5.0 % and 10.0 % of galaxies. It was not adopted.
 
-### 7.2 Anchor precision in the inward reference
+**Without a variance map, the noise estimate includes model misfit.**
+In an unweighted fit $\sigma_{\rm amp}$ comes from the scatter of the
+ring about its fitted harmonic model. That scatter contains everything
+the model does not describe: real structure such as spiral arms, and
+the misfit of an ellipse that starts far from the right shape. Such a
+ring looks noisier than it is, so the first steps of a badly started
+ring are damped. With a variance map the noise comes from the map and
+this does not happen. A good starting geometry also avoids it.
 
-The flux-weighted inner reference (§2.6) has sub-pixel precision; the
-accuracy of the center reference depends on the inward isophote fit
-quality in the first few pixels of SMA. When the initial guess
-`(x₀, y₀)` passed to the fitter has only integer-pixel precision
-(e.g. from a smoothed peak finder), the inner fit adapts during the
-inward loop and converges to sub-pixel accuracy, but the QA plot's
-"center offset" panel (which plots `x₀(s) − x₀_config`) shows this as
-a constant ~0.3 px offset. This is cosmetic; the outer-reg reference
-correctly captures the sub-pixel center.
+**Very large strengths overshoot at very low signal-to-noise.** On the
+Huang2013 mocks with the pixel noise multiplied by 20, strength 100
+made the ellipticity errors worse than the free fit's (1.19 in the
+faint zone, 1.26 in the noise zone). Strengths 3 to 30 did not. Stay
+within 3 to 30.
 
-### 7.3 ISOFIT joint harmonic mode
+**Skipped when the harmonics are fitted jointly with the geometry.**
+The damping is not connected to the joint fit of the higher harmonics.
+With `simultaneous_harmonics=True` (single-band) or
+`multiband_higher_harmonics="simultaneous_in_loop"` (multi-band) the
+feature is skipped for the whole fit. The single-band configuration
+warns about it.
 
-Not wired into the solver-level term. When `simultaneous_harmonics=True`
-is combined with any outer-reg mode, the Tikhonov update is skipped and
-only the selector-layer penalty (2.9) applies. A `UserWarning` at
-config time makes this explicit.
+**The multi-band fit has only been run on two galaxies.** The joint
+multi-band fit uses the same rule, and the flux-unit tests cover it, but
+there is no multi-band sample with a known answer. The two demonstration
+scripts (`benchmarks/multiband/run_outer_reg_damping_pgc.py` and
+`run_outer_reg_damping_asteris.py`) were rerun under 1.3.0 on
+2026-12-01. They report the scatter (median absolute deviation) of
+`eps` and `pa` over the last 20 rings, which measures smoothness, not
+correctness:
 
-### 7.4 Degenerate inner PA scatter
+| galaxy | arm | `eps` scatter | `pa` scatter (rad) |
+|---|---|---:|---:|
+| PGC 006669 (g, r, z) | free fit | 0.157 | 0.702 |
+| PGC 006669 | default (all three damped) | 0.196 | 0.139 |
+| Asteris 37484563299062823 (g, r, i, z, y) | free fit | 0.123 | 0.172 |
+| Asteris 37484563299062823 | default (all three damped) | 0.115 | 0.134 |
 
-When inner PA values are so scattered that the circular-mean resultant
-`R < 0.1` (eq. 2.8), `PA_ref` falls back to the anchor isophote's PA.
-This is safe but may produce a less representative reference for
-galaxies where the inner isophotes genuinely lack coherent PA (near
-face-on systems with `ε < 0.05`). In such cases the PA weight
-`w_pa` can be set to 0 to disable PA regularization while retaining
-center and ε damping.
+The position angle is steadier in both; the ellipticity is steadier in
+one and less steady in the other. Two galaxies do not validate the
+default for multi-band work. On the Asteris galaxy the damped fit took
+1.04 times as long as the undamped one
+(`benchmarks/multiband/bench_outer_reg_damping_asteris.py`, median of
+three runs).
 
-### 7.5 The strength depends on the image's flux units
+**It slows wander; it does not remove it.** At the default strength the
+outer wander on SGA-2020 falls by about a third, not to zero. If you
+need one fixed geometry in the outskirts, fix it or use the lock.
 
-The shrink factor (2.2) contains `c_p²`, and `c_p` is proportional to
-`1/g`, the inverse intensity gradient in image units. Multiplying the
-image by a constant `k` therefore multiplies `λ w c_p²` by `1/k²`: the
-same `outer_reg_strength` damps much harder on an image in small flux
-units than on the same image in large ones. The fit is not invariant
-to the flux calibration when the feature is on (it is when the feature
-is off).
+## 8. Usage
 
-Measured with `benchmarks/outer_regularization/flux_scale_dependence.py`
-(exponential mock, scale length 25 px, central intensity 100, noise
-0.05, default `outer_reg_*` settings): without the feature, scaling the
-image by 0.001 or 1000 changes no geometry value by more than 4e-14.
-With it, scaling by 1000 moves the centre by up to 0.20 px and the PA
-by up to 0.023 rad, and scaling by 0.001 leaves 21 outward rings with
-exactly the geometry of the ring before them (0 at scale 1000).
-
-This is what happened on the SGA-2020 benchmark (Legacy Survey images
-in nanomaggies, gradients far below 1 per pixel). In the first batch of
-400 galaxies the median `α` for the centre was 0.973 at 10 px and 0.999
-at 20 px, far inside the 50 px onset, and the regularized fit departed
-from the default at a median radius of 14.2 px. The three `reg_outer_*`
-settings lost the inner-zone residual against the default on 98 to
-99 % of 1,999 galaxies
-(`docs/publication/reference/2026-10-13-sga2020-bm1-round2.md`). The
-defaults were tuned on HSC coadds and carry that flux scale. Until the
-term is made scale-free, `outer_reg_strength` has to be tuned per
-survey, or the image rescaled to HSC-like units before the fit.
-
-## 8. Usage guide
-
-### 8.1 Minimal recommended configuration
+**Default.** One switch:
 
 ```python
-from isoster.config import IsosterConfig
 from isoster import fit_image
+from isoster.config import IsosterConfig
 
 config = IsosterConfig(
-    x0=...,  y0=...,  sma0=...,  maxsma=...,
+    x0=x0, y0=y0, sma0=10.0, eps=0.2, pa=0.5,
     use_outer_center_regularization=True,
-    # defaults: mode="damping", strength=2.0, onset=50.0, weights={1,1,1}
+    geometry_convergence=True,  # switched on anyway; stating it avoids the warning
 )
-results = fit_image(image, mask=mask, config=config, variance_map=variance)
+result = fit_image(image, mask=mask, config=config, variance_map=variance)
 ```
 
-This is appropriate for general LSB fitting on HSC-grade data.
-
-### 8.2 Tuning `outer_reg_sma_onset`
-
-The ramp midpoint should sit roughly where the harmonic fit starts to
-degrade. For HSC coadds, this is typically 50-100 px depending on
-galaxy size. Heuristic: `onset ≈ 0.5 × R_eff` for unresolved edge of
-significant signal.
-
-### 8.3 Tuning `outer_reg_strength`
-
-| value | effect |
-|---|---|
-| `0.5` | very soft — useful only on galaxies that are nearly stable without regularization |
-| `2.0` (default) | moderate; recommended for most cases |
-| `4-8` | strong damping, for real LSB galaxies with heavy contamination |
-| `≥ 10` | may over-regularize; check QA PNGs for frozen profiles |
-
-### 8.4 Specialist: solver mode for forced-like anchoring
+**Stronger.** When the outskirts still wander and a small cost in the
+inner residual is acceptable (section 6.4):
 
 ```python
 config = IsosterConfig(
-    ...,
+    x0=x0, y0=y0, sma0=10.0, eps=0.2, pa=0.5,
     use_outer_center_regularization=True,
-    outer_reg_mode="solver",
-    outer_reg_strength=8.0,  # strong pull
+    outer_reg_strength=10.0,
+    geometry_convergence=True,
 )
 ```
 
-Anchors outer isophotes firmly to the inner flux-weighted reference.
-Appropriate when the outer fit would otherwise drift off-source
-(e.g. contamination fields), but flattens any genuine outer
-astrophysical structure. Inspect QA PNGs before committing.
-
-### 8.5 Combining with auto-lock
+**Leaving one parameter free**, for example the position angle of a
+galaxy with a real outer twist:
 
 ```python
 config = IsosterConfig(
-    ...,
-    use_outer_center_regularization=True,  # pre-lock smoothing
-    lsb_auto_lock=True,                    # post-lock hard freeze
+    x0=x0, y0=y0, sma0=10.0, eps=0.2, pa=0.5,
+    use_outer_center_regularization=True,
+    outer_reg_tolerance={"center": 0.05, "eps": 0.05, "pa": float("inf")},
+    geometry_convergence=True,
 )
 ```
 
-Damping handles the transition region; auto-lock takes over once the
-gradient quality has unambiguously collapsed. `geometry_convergence` is
-auto-enabled by the outer regularization only; `lsb_auto_lock` on its
-own leaves it as set.
+An infinite tolerance means no change of that parameter is ever
+"too small to measure", so its steps are never shrunk. The other two
+keys keep their default values here.
 
-## 9. Implementation references
+**Changing a tolerance.** A smaller tolerance damps that parameter
+earlier (at higher signal-to-noise); a larger one damps it later. All
+three keys must be given:
 
-| concern | file / function |
+```python
+config = IsosterConfig(
+    x0=x0, y0=y0, sma0=10.0, eps=0.2, pa=0.5,
+    use_outer_center_regularization=True,
+    outer_reg_tolerance={"center": 0.05, "eps": 0.03, "pa": 0.1},
+    geometry_convergence=True,
+)
+```
+
+**Optional onset**, to keep the rings inside a chosen radius exactly as
+in the free fit:
+
+```python
+config = IsosterConfig(
+    x0=x0, y0=y0, sma0=10.0, eps=0.2, pa=0.5,
+    use_outer_center_regularization=True,
+    outer_reg_strength=10.0,
+    outer_reg_sma_onset=50.0,   # pixels
+    geometry_convergence=True,
+)
+```
+
+**Together with the automatic LSB lock**, when both noise and
+contamination are present:
+
+```python
+config = IsosterConfig(
+    x0=x0, y0=y0, sma0=10.0, eps=0.2, pa=0.5,
+    use_outer_center_regularization=True,
+    geometry_convergence=True,
+    lsb_auto_lock=True,
+    debug=True,                 # the lock needs the gradient diagnostics
+)
+```
+
+A variance map is recommended whenever one exists (section 7).
+
+## 9. Migrating from 1.2.x
+
+| 1.2.x | 1.3.0 | what to do |
+|---|---|---|
+| `outer_reg_mode` (`"damping"` or `"solver"`) | removed | Delete it. Passing it raises an error that says "removed in 1.3.0". |
+| `outer_reg_ref_sma_factor` | removed | Delete it. Same error. |
+| result keys `outer_reg_x0_ref`, `outer_reg_y0_ref`, `outer_reg_eps_ref`, `outer_reg_pa_ref` | removed | There is no inner reference any more. Remove code that reads them. |
+| `outer_reg_strength` default `2.0` | default `3.0`, new meaning | An old value does not carry over. Start from the default. |
+| `outer_reg_sma_onset` default `50.0` | default `None` | Drop it unless you want the ramp. |
+| `outer_reg_weights` (single-band default `{1, 1, 1}`, multi-band default `{1, 0, 0}`) | removed | Delete it. Passing it raises an error that says "removed in 1.3.0". All three parameters are damped by default, in single-band and multi-band. See the note below the table for the equivalent tolerance. |
+| no tolerance | `outer_reg_tolerance` | Keep the default to start. |
+
+**Replacing `outer_reg_weights`.** The weights were removed because
+under the 1.3.0 rule they would duplicate the tolerances: only the
+combination strength × weight / tolerance² would enter the rule. A weight $w$ on a
+parameter with tolerance $\tau$ is the same as a tolerance
+$\tau / \sqrt{w}$ with no weight:
+
+- weight `1`: keep the tolerance;
+- weight `0` (parameter left undamped): set that tolerance to
+  `float("inf")` (`.inf` in a YAML file);
+- weight above 1 (damp that parameter more): lower the tolerance;
+- weight between 0 and 1 (damp it less): raise the tolerance.
+
+This equivalence is about the form of the 1.3.0 rule only. The
+strength itself changed meaning in 1.3.0, so a 1.2.x configuration
+does not carry over number for number in any case.
+
+If you used `outer_reg_mode="solver"` to hold the outer rings to the
+inner shape, use `fix_center` / `fix_eps` / `fix_pa`, the automatic LSB
+lock, or forced photometry on a template geometry.
+
+If you relied on the old default to keep the centre from drifting
+toward a neighbour, see the first limitation in section 7.
+
+Result files written by 1.2.x can still be read: the FITS reader keeps
+only the configuration fields it knows.
+
+The central regularization kept its options. Its penalty is now
+multiplied by the ring's amplitude noise, so its results change for
+fits that use it (it is off by default).
+
+## 10. How to reproduce
+
+The flux-unit test needs nothing but the package and takes a few
+seconds:
+
+```bash
+uv run python benchmarks/outer_regularization/flux_scale_dependence.py
+```
+
+It fits an exponential mock at three flux scales with the feature off
+and on. With 1.3.0 every line reports changes of order 1e-14.
+
+The comparison against a known answer:
+
+```bash
+uv run python benchmarks/outer_regularization/mock_truth.py ARMS.json OUT.csv \
+    --sample huang2013 --depth wide --noise-boost 5
+```
+
+`ARMS.json` maps a name to configuration overrides, for example
+
+```json
+{
+  "noise_s3": {"use_outer_center_regularization": true},
+  "noise_s10": {"use_outer_center_regularization": true, "outer_reg_strength": 10.0}
+}
+```
+
+The free fit always runs. The script reads the round-2 mock images from
+an external disk (the path is at the top of the script), so it runs
+only where those images are available.
+
+The rows for the legacy, radius and pull rules cannot be reproduced
+with 1.3.0: the switches they need exist only at commit `31f5f82`. The
+arm files, result tables and the HSC harness of the study are
+in `outputs/benchmark_outer_regularization/experiment_2026_12_01/`
+(not tracked). The SGA-2020 harness is tracked in the `sga_isoster`
+repository as `scripts/onetime/_qa_scale_free_regularization.py`, with
+the two arms of the released code next to it.
+
+## 11. Where the code lives
+
+| what | where |
 |---|---|
-| Config fields + validators | `isoster/config.py` § "Outer Region Center Regularization" |
-| `α` blend helper | `isoster/fitting.py` `_tikhonov_alpha` |
-| Selector-level penalty | `isoster/fitting.py` `compute_outer_center_regularization_penalty` |
-| Per-branch Tikhonov blend | `isoster/fitting.py` `fit_isophote` update section |
-| Reference construction | `isoster/driver.py` `_build_outer_reference` |
-| Integration test suite | `tests/integration/test_outer_center_regularization.py` |
-| Cross-galaxy benchmark | `examples/run_cross_galaxy_outer_reg_sweep.py` |
+| configuration fields and warnings | `isoster/config.py`, `isoster/multiband/config_mb.py` |
+| shrink fraction $\alpha_p$ | `isoster/_shared.py`, `_tikhonov_alpha` (the name is historical) |
+| amplitude noise and the damped steps | `isoster/fitting.py`, `fit_isophote`; `isoster/multiband/fitting_mb.py` |
+| tests | `tests/unit/test_regularization_scale_free.py`, `tests/integration/test_outer_center_regularization.py` |
 
 ## References
 
-- Jedrzejewski, R. I. 1987, MNRAS, 226, 747 (original isophote fitter).
-- Busko, I. 1996, in ASP Conf. Ser. 101, Astronomical Data Analysis
-  Software and Systems V, ed. G. H. Jacoby & J. Barnes, 139
-  (stsdas.analysis.isophote implementation).
-- Ciambur, B. C. 2015, ApJ, 810, 120 (ISOFIT joint high-order harmonic
-  solver).
-- Bradley, L., et al. 2025 (photutils.isophote reference implementation).
-- Tikhonov, A. N. 1963, Soviet Math. Dokl., 4, 1035 (original
-  regularization theory).
+- Jedrzejewski, R. I. 1987, MNRAS, 226, 747 (the isophote-fitting
+  method).
+- Ciambur, B. C. 2015, ApJ, 810, 120 (joint fit of the higher
+  harmonics).

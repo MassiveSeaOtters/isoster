@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Cross-galaxy sweep of outer-region regularization modes.
+"""Cross-galaxy sweep of the outer regularization.
 
-Validates the damping / solver / baseline trio on every HSC galaxy in
-both existing example sets:
+Compares the free fit with the outer regularization (noise-scaled step
+damping) on every HSC galaxy in both existing example sets:
 
 - ``example_hsc_edgecases``: 6 mock galaxies with controlled edge cases
   (bright-star blending, artifact, nearby companions). Anchor at image
@@ -10,21 +10,12 @@ both existing example sets:
 - ``example_hsc_edge_real``: 3 real HSC coadd BCGs (cluster centrals).
   Anchor from ``X_OBJ``/``Y_OBJ`` header keys on the custom mask FITS.
 
-Arms (6)
+Arms (3)
 --------
-1. ``baseline``            - no outer_reg.
-2. ``damping_default``     - mode=damping, default params (onset=50,
-   width=20, strength=2, weights={center:1, eps:0, pa:0}). What a user
-   gets by flipping ``use_outer_center_regularization=True`` with
-   defaults.
-3. ``damping_full``        - mode=damping, onset=50, width=20, str=2,
-   weights={1,1,1}.
-4. ``damping_recommended`` - mode=damping, onset=100, width=20, str=4,
-   weights={1,1,1}. The final recommended config.
-5. ``solver_standard``     - mode=solver, onset=50, width=20, str=2,
-   weights={1,1,1}.
-6. ``solver_strong``       - mode=solver, onset=50, width=20, str=8,
-   weights={1,1,1}.
+1. ``baseline``              - no outer regularization.
+2. ``outer_reg_default``     - ``use_outer_center_regularization=True``
+   with the defaults (strength 3, no onset radius).
+3. ``outer_reg_strength_10`` - the same with ``outer_reg_strength=10``.
 
 ``geometry_convergence=True`` is auto-enabled by the config validator
 for every arm with ``use_outer_center_regularization=True``.
@@ -55,7 +46,7 @@ Usage
     uv run python examples/run_cross_galaxy_outer_reg_sweep.py
     uv run python examples/run_cross_galaxy_outer_reg_sweep.py --no-qa
     uv run python examples/run_cross_galaxy_outer_reg_sweep.py \\
-        --galaxies 37498869835124888 10140088 --arms baseline damping_recommended
+        --galaxies 37498869835124888 10140088 --arms baseline outer_reg_default
 """
 
 from __future__ import annotations
@@ -131,46 +122,8 @@ BASE_CONFIG = dict(
 
 ARMS = {
     "baseline": dict(),
-    "damping_default": dict(
-        use_outer_center_regularization=True,
-        outer_reg_mode="damping",
-        outer_reg_sma_onset=50.0,
-        outer_reg_sma_width=20.0,
-        outer_reg_strength=2.0,
-        # default weights = {"center": 1.0, "eps": 0.0, "pa": 0.0}
-    ),
-    "damping_full": dict(
-        use_outer_center_regularization=True,
-        outer_reg_mode="damping",
-        outer_reg_sma_onset=50.0,
-        outer_reg_sma_width=20.0,
-        outer_reg_strength=2.0,
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-    ),
-    "damping_recommended": dict(
-        use_outer_center_regularization=True,
-        outer_reg_mode="damping",
-        outer_reg_sma_onset=100.0,
-        outer_reg_sma_width=20.0,
-        outer_reg_strength=4.0,
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-    ),
-    "solver_standard": dict(
-        use_outer_center_regularization=True,
-        outer_reg_mode="solver",
-        outer_reg_sma_onset=50.0,
-        outer_reg_sma_width=20.0,
-        outer_reg_strength=2.0,
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-    ),
-    "solver_strong": dict(
-        use_outer_center_regularization=True,
-        outer_reg_mode="solver",
-        outer_reg_sma_onset=50.0,
-        outer_reg_sma_width=20.0,
-        outer_reg_strength=8.0,
-        outer_reg_weights={"center": 1.0, "eps": 1.0, "pa": 1.0},
-    ),
+    "outer_reg_default": dict(use_outer_center_regularization=True),
+    "outer_reg_strength_10": dict(use_outer_center_regularization=True, outer_reg_strength=10.0),
 }
 
 

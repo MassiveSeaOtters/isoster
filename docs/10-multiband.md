@@ -86,16 +86,16 @@ whether the feature you want is available in this code path.
 |---|---|---|
 | 1 | Joint multi-band fit (shared geometry, per-band intensities + harmonics) | ✅ shipped |
 | A | `integrator='median'` for `intens_<b>` (decoupled mode) | ✅ shipped |
-| B | `outer_reg_*` damping (Tikhonov, default `outer_reg_weights = {1, 0, 0}` — center only) | ✅ shipped |
+| B | `outer_reg_*` step damping measured against the ring's own noise (1.3.0 rule; centre, eps and PA all damped by default, as in single-band) | ✅ shipped |
 | C | `lsb_auto_lock` family (matrix-mode lock, anchor capture, debounce) | ✅ shipped |
 | D | `compute_cog` per-band curve-of-growth + `sky_offsets` post-hoc kwarg | ✅ shipped |
-| F | `central_reg_*` (LSB-central geometry penalty) | ✅ shipped |
+| F | `central_reg_*` (central geometry penalty, in noise units since 1.3.0) | ✅ shipped |
 | H | Forced-photometry mode (`template_isophotes`) | ✅ shipped |
 | H.1 | Post-hoc per-band harmonics in forced mode | ✅ shipped |
 | I | ASDF I/O symmetry (`isophote_results_mb_to_asdf` / `_from_asdf`) | ✅ shipped |
 | J | Parallel CLI (`isoster-mb` console script, separate from `isoster`) | ✅ shipped |
 | 6 | Higher-order harmonic modes: `independent` / `shared` / `simultaneous_in_loop` / `simultaneous_original` | ✅ shipped (`simultaneous_*` carries an experimental warning) |
-| E | `outer_reg_mode='solver'` (reference-pull solver mode) | ⏸ deprioritized — same failure mode as `{1, 1, 1}` damping (the default before it became `{1, 0, 0}`). Reactivate on user request. |
+| E | Pull of the outer rings toward an inner reference geometry | ❌ dropped. The single-band version was removed in 1.3.0 after it was shown to damage ellipticity and intensity profiles on mocks with a known answer (`docs/08-outer-regularization.md`, section 6.2). |
 | G | `'adaptive'` integrator | ⏸ deprioritized — superseded by Stage-C `lsb_auto_lock`. |
 | — | ISOFIT (`simultaneous_harmonics` flag from single-band) | ❌ not ported. The Section-6 `multiband_higher_harmonics` enum is the multi-band replacement. |
 
@@ -105,13 +105,17 @@ Read this list before running multi-band on real data. Most items are
 real-data findings codified during the Stage-3 campaign and the
 pre-merge review pass.
 
-1. **`outer_reg_weights = {1, 1, 1}` over-pins on barred / spiral / BCG-ICL
-   systems.** The Stage-B follow-up sweep on PGC006669 showed Tikhonov
-   `α` saturates above 99.99 % for any positive eps / pa weight in the
-   user-intuition range — the eps / pa choice is **binary, not graded**.
-   Default flipped to `{1, 0, 0}` (center-only). Opt back into
-   `{1, 1, 1}` only for confirmed-static outer envelopes (cD galaxies,
-   isolated massive ellipticals).
+1. **The outer regularization was redesigned in 1.3.0; multi-band results
+   with it are not yet benchmarked.** Up to 1.2.4 the damping saturated
+   (any positive eps / pa weight froze that parameter), which is why the
+   multi-band default was center-only, `{1, 0, 0}`. The damping factor
+   of that rule contained the squared inverse gradient in image flux
+   units, which is very large in the faint outskirts. The 1.3.0 rule
+   measures each step against the ring's own noise and leaves
+   well-measured parameters free, so the default is now `{1, 1, 1}` as
+   in single-band. The evidence for the new rule
+   (`docs/08-outer-regularization.md`, section 6) is single-band; check
+   the QA figures when you use it on a multi-band fit.
 
 2. **`lsb_auto_lock` is for cD / massive ellipticals only.** On barred /
    spiral targets the lock fires inside the disc (sma ~ 100 px, well
@@ -951,38 +955,54 @@ implicitly. Demo scripts call it explicitly between FITS write and
 QA plot generation; raw FITS files always preserve the unmodified
 ``intens_<b>``.
 
-### Outer-region regularization — damping mode (Stage-3 Stage-B)
+### Outer regularization (Stage-3 Stage-B; 1.3.0 rule)
 
-Backport of the single-band ``outer_reg_*`` family in **damping**
-mode. Use ``use_outer_center_regularization=True`` to enable a soft
-Tikhonov-style step shrink in the LSB regime: per-iteration geometry
-updates ``δ_param`` are multiplied by ``(1 - α(sma))``, where ``α``
-ramps from 0 below ``outer_reg_sma_onset`` to a saturation set by
-``outer_reg_strength``. Saturated clipped jumps in PA, ellipticity,
-and center are suppressed; the fit still walks to its data-preferred
-geometry — there is no pull toward the reference. The full Tikhonov
-solver mode (with reference pull) lands in Stage E. Two differences from
-single-band: the always-on best-iteration (selector) penalty of
-single-band is not ported, and the step shrink is not applied under
-``multiband_higher_harmonics='simultaneous_in_loop'`` (no warning is
-emitted for that combination).
+Same rule and same fields as single-band. Set
+``use_outer_center_regularization=True`` to shrink each geometry step of
+an outward ring according to how well the joint fit can measure that
+parameter on the ring:
 
-Six fields, mirroring single-band semantics:
+```
+sigma_amp = 1-sigma error of a shared geometry harmonic amplitude
+            (root mean of the four variances, from the joint fit's covariance)
+s_p       = |c_p| * sigma_amp / tolerance_p
+step_p    = free step / (1 + outer_reg_strength * s_p^2)
+```
+
+``c_p`` is the factor that turns a harmonic amplitude into a step of
+parameter ``p`` (it contains 1 / gradient of the joint fit). A ring that
+measures a parameter much better than its tolerance moves freely; a ring
+lost in the noise stays near the previous ring. ``s_p`` is a ratio of
+two numbers in the same units, so the fit does not change when all
+images are multiplied by a constant. There is no reference geometry and
+no pull. The full description is in ``docs/08-outer-regularization.md``.
+
+Two things to know in multi-band:
+
+- The step damping is not applied under
+  ``multiband_higher_harmonics='simultaneous_in_loop'`` (no warning is
+  emitted for that combination).
+- The centre, the ellipticity and the position angle are all damped by
+  default since 1.3.0 (in 1.2.x only the centre was). To leave one
+  undamped, set its tolerance to ``float("inf")``.
+
+Five fields:
 
 | Field | Default | Notes |
 |---|---|---|
 | ``use_outer_center_regularization`` | ``False`` | Master toggle. |
-| ``outer_reg_sma_onset`` | ``50.0`` | Sigmoid midpoint (pixels). |
-| ``outer_reg_strength`` | ``2.0`` | Saturation amplitude of the ramp. |
-| ``outer_reg_weights`` | ``{center: 1, eps: 0, pa: 0}`` | Per-axis weights; the multi-band default ``{1,0,0}`` damps the center only — the joint solve already stabilizes eps / pa across bands (see the callout below). |
-| ``outer_reg_sma_width`` | ``None`` (auto = ``0.4 * onset``) | Sigmoid slope width. |
-| ``outer_reg_ref_sma_factor`` | ``2.0`` | Inward isophotes within ``sma0 × factor`` feed the flux-weighted reference (built, but not yet used in the arithmetic; see "Reference geometry" below). |
+| ``outer_reg_strength`` | ``3.0`` | Strength of the damping; ``10`` is a stronger setting. |
+| ``outer_reg_tolerance`` | ``{center: 0.05, eps: 0.05, pa: 0.1}`` | Change the data must be able to detect before a ring moves freely: ``center`` as a fraction of sma, ``eps`` dimensionless, ``pa`` in radians. All three keys required, all positive; a smaller value damps that parameter more and ``float("inf")`` leaves it undamped. |
+| ``outer_reg_sma_onset`` | ``None`` | Optional radius (pixels) of a logistic ramp on the strength. ``None``: no ramp; the noise scaling alone keeps bright rings free. |
+| ``outer_reg_sma_width`` | ``None`` (auto = ``0.4 * onset``) | Width of that ramp; only used when the onset is set. |
 
-The ``outer_reg_mode`` field is currently a one-value
-``Literal["damping"]``. Stage E will widen it to
-``Literal["damping", "solver"]`` and add the full Tikhonov
-ref-pull. Users who set ``outer_reg_mode='solver'`` today get a
-clear pydantic Literal validation error.
+**Removed in 1.3.0.** ``outer_reg_mode``,
+``outer_reg_ref_sma_factor`` and ``outer_reg_weights`` no longer exist;
+passing any of them raises an error that says "removed in 1.3.0". The
+reference geometry built by the driver was removed with the first two.
+The weights duplicated the tolerances: a weight ``w`` is the same as
+dividing that parameter's tolerance by ``sqrt(w)``, and a weight of 0 is
+a tolerance of ``float("inf")``.
 
 **Auto-enable.** With ``use_outer_center_regularization=True`` and
 default ``geometry_convergence=False``, the validator emits a
@@ -992,82 +1012,16 @@ isophotes with no change to recorded geometry — pure cost.
 Suppress the warning by setting ``geometry_convergence=True``
 explicitly.
 
-**Sanity warnings.** The validator also emits warnings for:
+**Sanity warning.** The validator also emits a warning for
+``outer_reg_sma_onset < sma0`` (the ramp is already past its midpoint
+on the first ring).
 
-- ``outer_reg_sma_onset < sma0`` (penalty fires from the first
-  outward step; typical onset ~ ``sma0 * 3``).
-- ``minsma >= sma0`` (no inward isophotes → reference falls back to
-  the anchor's geometry).
-- All ``outer_reg_weights`` zero (feature is inert).
-- ``fix_<axis>=True`` with ``outer_reg_weights[<axis>]>0`` (axis is
-  frozen so the penalty is identically zero).
-
-**Reference geometry.** Built once per fit by
-``_build_outer_reference_mb`` in the driver. Flux-weighted mean
-(weights = ``intens_<reference_band>``) over inward isophotes with
-``sma <= sma0 * outer_reg_ref_sma_factor`` plus the anchor; ``pa``
-uses a circular mean on ``2*pa`` so axis-like angles around 0 and π
-average sensibly. Falls back to the anchor's geometry if the inward
-sweep is empty or all candidates fail finiteness checks. In damping mode
-the reference values do not enter any update: the fitter only checks that
-a reference exists before it applies the step shrink. The reference is
-kept for the Stage-E solver mode.
-
-**Asteris benchmark.**
-``benchmarks/multiband/bench_outer_reg_damping_asteris.py`` compares
-three configs (no outer-reg, center-only damper, all-axes damper) on
-HSC g/r/i/z/y. Headline results (n_repeats=3, B=5, 768²):
-
-| configuration | median (s) | ratio vs SB | outer eps MAD | outer pa MAD |
-|---|---:|---:|---:|---:|
-| singleband (i-band) | 0.333 | 1.00× | — | — |
-| baseline (no outer-reg) | 0.425 | 1.28× | 1.17e-01 | 9.19e-02 |
-| damping center-only | 0.436 | 1.31× | 5.39e-02 | 0.00 |
-| damping all axes (the default when measured; now opt-in) | 0.388 | **1.16×** | 9.93e-06 | 0.00 |
-
-All PASS the ≤ 2.5× single-band bar. Damping-vs-baseline overhead
-is **0.91×** — the all-axes damper is faster than baseline because
-the auto-enabled ``geometry_convergence`` lets damped fits exit
-earlier than the harmonic-only criterion does in the LSB regime.
-
-> **Multi-band default is `{1, 0, 0}` (center-only) — different from
-> single-band's `{1, 1, 1}`.** The Stage-B follow-up strength ×
-> weights sweep on PGC006669 (2026-05-04) showed that the per-axis
-> Tikhonov blend factor ``α = λ·w·coeff² / (1 + λ·w·coeff²)``
-> saturates above 99.99% for any positive eps / pa weight in the
-> user-intuition range (0.25–1.0): in the outer LSB the per-axis
-> Jacobian ``coeff = (1-eps)/grad`` reaches ~ 700 because the joint
-> gradient ``→ 0``, so ``λ·w·coeff² ≫ 1`` and α is in the
-> saturation regime regardless of `w`. **The eps / pa weight choice
-> is therefore binary, not graded:** any positive value shrinks the
-> step to nearly zero, which freezes that parameter at the value
-> carried from the previous isophote (there is no pull toward the
-> inner reference in damping mode); zero leaves it free.
->
-> ``{1, 0, 0}`` is the safe default for general multi-band targets
-> (barred / spiral systems, BCG → ICL transitions, anywhere outer-
-> disc geometry might genuinely evolve). The multi-band joint
-> solver already provides cross-band stability on eps / pa via the
-> shared ``(A1, B1, A2, B2)`` harmonic constraint, so eps / pa
-> damping is largely redundant here.
->
-> ``{1, 1, 1}`` is an **advanced opt-in** for confirmed-static
-> outer envelopes (cD galaxies, isolated massive ellipticals).
-> The asteris benchmark — a massive elliptical with extended LSB
-> envelope — is exactly that regime; on asteris ``{1, 1, 1}``
-> tightens the recorded outer geometry without harm.
->
-> Down-weighted variants like ``{1, 0.5, 0.5}`` or
-> ``{1, 0.25, 0.25}`` are **empirically NOT a useful middle
-> ground**: the PGC sweep showed PA bias ≈ +0.71 rad for all four
-> down-weighted configs (16× spread in `w·strength`), versus
-> -0.24 rad for center-only. Avoid.
->
-> See ``outputs/benchmark_multiband/outer_reg_strength_sweep_pgc/
-> alpha_saturation_diagnostic.png`` for the closed-form α-vs-weight
-> curves at four ``λ·coeff²`` regimes, and the journal
-> ``docs/agent/journal/2026-05-04_stage_b_followup_strength_sweep.md``
-> for the full bias / MAD / convergence breakdown.
+**Benchmarks.** The Asteris timing table and the PGC006669 strength ×
+weights sweep that stood here were measured with the 1.2.x rule and
+were deleted: their numbers (and the "eps / pa weight is binary, not
+graded" conclusion drawn from them) describe the removed behaviour.
+``benchmarks/multiband/bench_outer_reg_damping_asteris.py`` has not
+been re-archived under 1.3.0.
 
 ### LSB auto-lock (Stage-3 Stage-C)
 
@@ -1175,28 +1129,35 @@ exactly the LSB stabilization the feature is designed for.
 
 ### Central-region geometry regularization (Stage-3 Stage-F)
 
-Verbatim port of the single-band ``central_reg_*`` family. Geometry
+Same rule as the single-band ``central_reg_*`` family. Geometry
 is shared in multi-band, so the penalty is band-agnostic — no
-per-band design choice. Set ``use_central_regularization=True`` to
-add a Gaussian-decaying penalty to the best-iteration selector
-(``effective_amp``):
+per-band design choice. Among the iterations of a ring the fit records
+the one with the smallest harmonic amplitude; with
+``use_central_regularization=True`` a penalty that fades with radius is
+added to that amplitude (``effective_amp``):
 
 ```
 λ(sma) = central_reg_strength · exp(-(sma / central_reg_sma_threshold)²)
 
 penalty = λ · ( w_eps · Δeps²  +  w_pa · Δpa²  +  w_center · (Δx0² + Δy0²) )
+
+effective_amp = |max_amp| + sigma_amp · penalty
 ```
 
 where ``Δ*`` are the per-iteration changes from the previous
 isophote's geometry. PA residual wraps onto ``[-π, π]`` (single-band
 convention). The gate is ``λ < 1e-6`` (penalty becomes exactly
-zero past ~3× the threshold SMA).
+zero past ~3× the threshold SMA). ``sigma_amp`` is the 1-sigma error of
+a shared geometry harmonic amplitude from the joint fit. Since 1.3.0
+the penalty is multiplied by it, which puts the penalty in the units of
+``max_amp``: the fit does not change when all images are multiplied by a
+constant.
 
-This is a **selector-layer** penalty — it does not modify the
-harmonic step. Iterations whose geometry jumped far from the
-previous isophote at low SMA look worse to the selector and are
+The penalty only changes which iteration is recorded — it does not
+modify the harmonic step. Iterations whose geometry jumped far from the
+previous isophote at low SMA rank worse and are
 not chosen as the new ``best_geometry``. Mechanically distinct from
-``outer_reg_*`` damping (which step-shrinks the harmonic update)
+the ``outer_reg_*`` damping (which shrinks the step itself)
 and from ``lsb_auto_lock`` (which hard-freezes geometry).
 
 Four fields:
@@ -1205,7 +1166,7 @@ Four fields:
 |---|---|---|
 | ``use_central_regularization`` | ``False`` | Master toggle. |
 | ``central_reg_sma_threshold`` | ``5.0`` | Gaussian decay scale (px). Penalty essentially zero beyond ~3× threshold. |
-| ``central_reg_strength`` | ``1.0`` | Maximum strength at SMA=0. ``ge=0`` (zero is legal — feature on but inert). |
+| ``central_reg_strength`` | ``1.0`` | Strength at SMA=0, in units of the amplitude noise per unit squared geometry change. ``ge=0`` (zero is legal — feature on but inert). |
 | ``central_reg_weights`` | ``{eps: 1, pa: 1, center: 1}`` | Per-axis weights. Unknown keys are rejected (validated unconditionally, even when the feature is off, to catch typos). |
 
 Use case: stabilize fits in low-S/N central regions where the

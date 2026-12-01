@@ -21,10 +21,14 @@ from .sampling import extract_isophote_data
 
 def compute_central_regularization_penalty(current_geom, previous_geom, sma, config):
     """
-    Compute regularization penalty for geometry changes in central region.
+    Penalty for geometry changes between consecutive rings in the central region.
 
-    Adds penalty to discourage large geometry changes at low SMA, helping stabilize
-    fits in low S/N central regions.
+    Returns ``lambda_c(sma) * sum_p w_p * dp^2`` with
+    ``lambda_c(sma) = central_reg_strength * exp(-(sma / central_reg_sma_threshold)^2)``
+    and ``dp`` the change from the previous ring in pixels (center), dimensionless
+    (eps) and radians (PA). The value carries no flux units: the caller multiplies it
+    by the ring's harmonic-amplitude noise before adding it to the amplitude that
+    ranks the iterations, so the fit does not depend on the image's flux units.
 
     Args:
         current_geom (dict): Current geometry {'x0', 'y0', 'eps', 'pa'}
@@ -33,7 +37,7 @@ def compute_central_regularization_penalty(current_geom, previous_geom, sma, con
         config (IsosterConfig): Configuration with regularization parameters
 
     Returns:
-        float: Regularization penalty value
+        float: Penalty in units of the harmonic-amplitude noise.
     """
     if not config.use_central_regularization:
         return 0.0
@@ -69,71 +73,6 @@ def compute_central_regularization_penalty(current_geom, previous_geom, sma, con
     )
 
     return penalty
-
-
-def compute_outer_center_regularization_penalty(current_geom, reference_geom, sma, config):
-    """
-    Compute ramp-up penalty for outer-region drift suppression.
-
-    Unlike compute_central_regularization_penalty (which decays outward and
-    uses the previous isophote), this penalty:
-
-    1. Ramps up outward via a logistic curve anchored at outer_reg_sma_onset.
-    2. Uses reference_geom as a frozen inner reference (flux-weighted mean of
-       inward isophotes) so the penalty does not compound with drift.
-    3. Applies per-axis weights from config.outer_reg_weights. The default
-       {center:1, eps:1, pa:1} damps center, ellipticity, and PA together;
-       setting an axis weight to zero disables damping on that axis.
-
-    Args:
-        current_geom (dict): Current iteration geometry {'x0', 'y0', 'eps', 'pa'}.
-        reference_geom (dict): Frozen reference geometry carrying all four
-            fields. Ignored if None (inward loop or feature off).
-        sma (float): Current semi-major axis (pixels).
-        config (IsosterConfig): Configuration with outer_reg_* parameters and
-            outer_reg_weights.
-
-    Returns:
-        float: Penalty value added to the best-iteration selector amplitude.
-    """
-    if not config.use_outer_center_regularization:
-        return 0.0
-
-    if reference_geom is None:
-        return 0.0
-
-    # Logistic ramp: 0 at small sma, saturates at outer_reg_strength in the outskirts.
-    # outer_reg_sma_width auto-computes as 0.4 * onset when left at None.
-    onset = config.outer_reg_sma_onset
-    width = config.outer_reg_sma_width if config.outer_reg_sma_width is not None else 0.4 * onset
-    lambda_sma = config.outer_reg_strength / (1.0 + np.exp(-(sma - onset) / width))
-
-    if lambda_sma < 1e-6:
-        return 0.0
-
-    weights = config.outer_reg_weights
-    w_center = float(weights.get("center", 1.0))
-    w_eps = float(weights.get("eps", 0.0))
-    w_pa = float(weights.get("pa", 0.0))
-
-    penalty = 0.0
-
-    if w_center > 0.0:
-        delta_x0 = current_geom["x0"] - reference_geom["x0"]
-        delta_y0 = current_geom["y0"] - reference_geom["y0"]
-        penalty += w_center * (delta_x0**2 + delta_y0**2)
-
-    if w_eps > 0.0 and "eps" in reference_geom:
-        delta_eps = current_geom["eps"] - reference_geom["eps"]
-        penalty += w_eps * delta_eps**2
-
-    if w_pa > 0.0 and "pa" in reference_geom:
-        # pa is defined mod pi (axis-like); wrap the residual onto (-pi/2, pi/2].
-        delta_pa = current_geom["pa"] - reference_geom["pa"]
-        delta_pa = ((delta_pa + 0.5 * np.pi) % np.pi) - 0.5 * np.pi
-        penalty += w_pa * delta_pa**2
-
-    return lambda_sma * penalty
 
 
 # Built once: forced photometry is called per isophote, and constructing a
@@ -1274,7 +1213,6 @@ def fit_isophote(
     going_inwards=False,
     previous_geometry=None,
     variance_map=None,
-    outer_reference_geom=None,
     variance_map_prepared=False,
     sampling_image=None,
     interpolation_order=1,
@@ -1295,11 +1233,6 @@ def fit_isophote(
             regularization (optional). This is the *rolling* previous isophote
             used by compute_central_regularization_penalty.
         variance_map (np.ndarray, optional): 2D per-pixel variance map for WLS fitting.
-        outer_reference_geom (dict, optional): Frozen reference geometry for
-            outer regularization. Carries x0/y0/eps/pa from a flux-weighted
-            mean of inward isophote geometry, computed once in the
-            driver before outward growth begins. When None, the outer center
-            regularization penalty is never applied even if the config flag is on.
 
     Returns:
         dict: The best fitted geometry and metadata for this isophote.
@@ -1390,50 +1323,27 @@ def fit_isophote(
     cached_gradient_error = None
     no_improvement_count = 0
 
-    # Outer-region Tikhonov (solver-level) regularization setup. Hoisted
-    # out of the iteration loop so the config lookups and reference reads
-    # are paid once per isophote, not once per iteration. When the feature
-    # is off or the mode is 'selector', outer_solver_on is False and the
-    # per-iteration update path is byte-identical to the pre-change code.
-    # The ISOFIT joint-harmonic mode (simultaneous_harmonics=True) falls
-    # back to selector-only; this is announced at config time.
-    #
-    # Two solver-level variants share the same alpha blend:
-    #   'solver'  - full Tikhonov: (1-alpha)*step_harmonic - alpha*(param-ref).
-    #               Biases toward the reference; breaks harmonic convergence.
-    #   'damping' - step shrink only: (1-alpha)*step_harmonic.  No ref pull,
-    #               so the fit still converges to its data-preferred geometry
-    #               but saturated clipped steps are suppressed in the outer.
-    outer_solver_on = False
-    outer_solver_use_pull = False
-    outer_solver_w_center = 0.0
-    outer_solver_w_eps = 0.0
-    outer_solver_w_pa = 0.0
-    outer_solver_x0_ref = x0
-    outer_solver_y0_ref = y0
-    outer_solver_eps_ref = eps
-    outer_solver_pa_ref = pa
-    outer_solver_lambda = 0.0
-    if (
-        bool(cfg.use_outer_center_regularization)
-        and cfg.outer_reg_mode in ("solver", "damping")
-        and outer_reference_geom is not None
-        and not simultaneous_harmonics
-    ):
-        _ow = cfg.outer_reg_weights
-        outer_solver_w_center = float(_ow.get("center", 0.0))
-        outer_solver_w_eps = float(_ow.get("eps", 0.0))
-        outer_solver_w_pa = float(_ow.get("pa", 0.0))
-        outer_solver_x0_ref = float(outer_reference_geom["x0"])
-        outer_solver_y0_ref = float(outer_reference_geom["y0"])
-        outer_solver_eps_ref = float(outer_reference_geom.get("eps", eps))
-        outer_solver_pa_ref = float(outer_reference_geom.get("pa", pa))
-        _onset = cfg.outer_reg_sma_onset
-        # outer_reg_sma_width auto-computes as 0.4 * onset when left at None.
-        _width = cfg.outer_reg_sma_width if cfg.outer_reg_sma_width is not None else 0.4 * _onset
-        outer_solver_lambda = cfg.outer_reg_strength / (1.0 + np.exp(-(sma - _onset) / _width))
-        outer_solver_on = outer_solver_lambda >= 1e-6
-        outer_solver_use_pull = cfg.outer_reg_mode == "solver"
+    # Outer regularization (step damping) setup, read once per isophote. It acts
+    # on outward rings only and is skipped by the joint ISOFIT solver
+    # (simultaneous_harmonics=True; announced at config time). When it is off the
+    # per-iteration update path is identical to the unregularized code.
+    outer_damp_on = False
+    outer_damp_lambda = 0.0
+    if cfg.use_outer_center_regularization and not going_inwards and not simultaneous_harmonics:
+        # Tolerances: the centre's is a fraction of sma; eps and PA are absolute.
+        _tol = cfg.outer_reg_tolerance
+        outer_damp_tau_center = float(_tol["center"]) * sma
+        outer_damp_tau_eps = float(_tol["eps"])
+        outer_damp_tau_pa = float(_tol["pa"])
+        outer_damp_lambda = cfg.outer_reg_strength
+        if cfg.outer_reg_sma_onset is not None:
+            # Optional logistic ramp in sma; the width defaults to 0.4 * onset.
+            _onset = cfg.outer_reg_sma_onset
+            _width = cfg.outer_reg_sma_width if cfg.outer_reg_sma_width is not None else 0.4 * _onset
+            outer_damp_lambda /= 1.0 + np.exp(-(sma - _onset) / _width)
+        outer_damp_on = outer_damp_lambda >= 1e-6
+    # The amplitude noise is only computed for fits that use a regularization.
+    uses_amplitude_noise = outer_damp_on or cfg.use_central_regularization
 
     for i in range(maxit):
         niter = i + 1
@@ -1622,6 +1532,17 @@ def fit_isophote(
         else:
             model = harmonic_function(angles, coeffs)
         rms = np.std(intens - model)
+        # 1-sigma error of a geometry harmonic amplitude on this ring (flux units):
+        # root mean of the four geometry-harmonic variances. Both regularizations are
+        # measured against it, which makes them independent of the image's flux units.
+        sigma_amp = 0.0
+        if uses_amplitude_noise:
+            if cov_matrix is not None:
+                sigma_amp = float(np.sqrt(np.mean(np.diagonal(cov_matrix)[1:5])))
+                if variances is None:
+                    sigma_amp *= rms  # OLS returns (A^T A)^-1, not yet a covariance
+            else:
+                sigma_amp = rms * np.sqrt(2.0 / max(len(intens), 1))
         harmonics = [A1, B1, A2, B2]
         if fix_center:
             harmonics[0] = harmonics[1] = 0
@@ -1633,18 +1554,12 @@ def fit_isophote(
         max_idx = np.argmax(np.abs(harmonics))
         max_amp = harmonics[max_idx]
 
-        # Apply central region regularization penalty if enabled
+        # Central regularization: among the iterations of this ring, prefer one
+        # whose geometry is close to the previous ring's. The penalty is in
+        # amplitude-noise units, so multiply by sigma_amp to get flux units.
         current_geom = {"x0": x0, "y0": y0, "eps": eps, "pa": pa}
         reg_penalty = compute_central_regularization_penalty(current_geom, previous_geometry, sma, cfg)
-
-        # Apply outer-region regularization penalty if enabled.
-        # The frozen reference comes from the driver (built once from inward
-        # isophotes). It ramps up outward via a logistic in sma and applies
-        # per-axis weights to center, ellipticity, and PA.
-        outer_reg_penalty = compute_outer_center_regularization_penalty(current_geom, outer_reference_geom, sma, cfg)
-
-        # Effective amplitude includes regularization penalties.
-        effective_amp = abs(max_amp) + reg_penalty + outer_reg_penalty
+        effective_amp = abs(max_amp) + sigma_amp * reg_penalty
 
         if effective_amp < min_amplitude:
             min_amplitude = effective_amp
@@ -1842,6 +1757,13 @@ def fit_isophote(
             snr_damping = np.clip(grad_snr / 3.0, 0.1, 1.0)
             damping *= snr_damping
 
+        if outer_damp_on:
+            # sigma_amp / tolerance: multiplied by a step-per-amplitude coefficient it
+            # gives (1-sigma uncertainty of the parameter) / (its tolerance).
+            reg_center = sigma_amp / outer_damp_tau_center
+            reg_eps = sigma_amp / outer_damp_tau_eps
+            reg_pa = sigma_amp / outer_damp_tau_pa
+
         if geometry_update_mode == "simultaneous":
             # Simultaneous: update ALL geometry parameters each iteration
             # Center corrections (minor/major axis)
@@ -1851,17 +1773,11 @@ def fit_isophote(
                 aux_minor = -harmonics[0] * coeff_c_minor * damping
                 aux_major = -harmonics[1] * coeff_c_major * damping
 
-                if outer_solver_on and outer_solver_w_center > 0.0:
-                    alpha_minor = _tikhonov_alpha(coeff_c_minor, outer_solver_lambda, outer_solver_w_center)
-                    alpha_major = _tikhonov_alpha(coeff_c_major, outer_solver_lambda, outer_solver_w_center)
-                    if outer_solver_use_pull:
-                        dc_minor = (x0 - outer_solver_x0_ref) * (-np.sin(pa)) + (y0 - outer_solver_y0_ref) * np.cos(pa)
-                        dc_major = (x0 - outer_solver_x0_ref) * np.cos(pa) + (y0 - outer_solver_y0_ref) * np.sin(pa)
-                        aux_minor = (1.0 - alpha_minor) * aux_minor - alpha_minor * dc_minor
-                        aux_major = (1.0 - alpha_major) * aux_major - alpha_major * dc_major
-                    else:
-                        aux_minor = (1.0 - alpha_minor) * aux_minor
-                        aux_major = (1.0 - alpha_major) * aux_major
+                if outer_damp_on:
+                    alpha_minor = _tikhonov_alpha(coeff_c_minor * reg_center, outer_damp_lambda)
+                    alpha_major = _tikhonov_alpha(coeff_c_major * reg_center, outer_damp_lambda)
+                    aux_minor = (1.0 - alpha_minor) * aux_minor
+                    aux_major = (1.0 - alpha_major) * aux_major
 
                 # Safety: Clip large jumps in a single iteration. The
                 # simultaneous (both-axes) update clips the total shift
@@ -1885,14 +1801,9 @@ def fit_isophote(
                     denom = -1e-10
                 coeff_pa = 2.0 * (1.0 - eps) / sma / gradient / denom
                 pa_corr = harmonics[2] * coeff_pa * damping
-                if outer_solver_on and outer_solver_w_pa > 0.0:
-                    alpha_pa = _tikhonov_alpha(coeff_pa, outer_solver_lambda, outer_solver_w_pa)
-                    if outer_solver_use_pull:
-                        delta_pa_ref = pa - outer_solver_pa_ref
-                        delta_pa_ref = (delta_pa_ref + 0.5 * np.pi) % np.pi - 0.5 * np.pi
-                        pa_corr = (1.0 - alpha_pa) * pa_corr - alpha_pa * delta_pa_ref
-                    else:
-                        pa_corr = (1.0 - alpha_pa) * pa_corr
+                if outer_damp_on:
+                    alpha_pa = _tikhonov_alpha(coeff_pa * reg_pa, outer_damp_lambda)
+                    pa_corr = (1.0 - alpha_pa) * pa_corr
                 if cfg.clip_max_pa is not None:
                     pa_corr = np.clip(pa_corr, -cfg.clip_max_pa, cfg.clip_max_pa)
                 pa = (pa + pa_corr) % np.pi
@@ -1900,12 +1811,9 @@ def fit_isophote(
             if not fix_eps:
                 coeff_eps = 2.0 * (1.0 - eps) / sma / gradient
                 eps_corr = harmonics[3] * coeff_eps * damping
-                if outer_solver_on and outer_solver_w_eps > 0.0:
-                    alpha_eps = _tikhonov_alpha(coeff_eps, outer_solver_lambda, outer_solver_w_eps)
-                    if outer_solver_use_pull:
-                        eps_corr = (1.0 - alpha_eps) * eps_corr + alpha_eps * (eps - outer_solver_eps_ref)
-                    else:
-                        eps_corr = (1.0 - alpha_eps) * eps_corr
+                if outer_damp_on:
+                    alpha_eps = _tikhonov_alpha(coeff_eps * reg_eps, outer_damp_lambda)
+                    eps_corr = (1.0 - alpha_eps) * eps_corr
                 if cfg.clip_max_eps is not None:
                     eps_corr = np.clip(eps_corr, -cfg.clip_max_eps, cfg.clip_max_eps)
                 eps = min(eps - eps_corr, 0.95)
@@ -1919,16 +1827,9 @@ def fit_isophote(
             if max_idx == 0:  # A1: center shift (minor-axis direction)
                 coeff = (1.0 - eps) / gradient
                 aux = -max_amp * coeff * damping
-                if outer_solver_on and outer_solver_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_center)
-                    if outer_solver_use_pull:
-                        # Project current offset onto the minor-axis direction.
-                        dc_minor = (x0 - outer_solver_x0_ref) * (-np.sin(pa)) + (y0 - outer_solver_y0_ref) * np.cos(pa)
-                        aux = (1.0 - alpha) * aux - alpha * dc_minor
-                    else:
-                        # 'damping' mode: shrink the harmonic step only,
-                        # do not pull toward reference.
-                        aux = (1.0 - alpha) * aux
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
+                    aux = (1.0 - alpha) * aux
                 if cfg.clip_max_shift is not None:
                     aux = np.clip(aux, -cfg.clip_max_shift, cfg.clip_max_shift)
                 x0 -= aux * np.sin(pa)
@@ -1936,13 +1837,9 @@ def fit_isophote(
             elif max_idx == 1:  # B1: center shift (major-axis direction)
                 coeff = 1.0 / gradient
                 aux = -max_amp * coeff * damping
-                if outer_solver_on and outer_solver_w_center > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_center)
-                    if outer_solver_use_pull:
-                        dc_major = (x0 - outer_solver_x0_ref) * np.cos(pa) + (y0 - outer_solver_y0_ref) * np.sin(pa)
-                        aux = (1.0 - alpha) * aux - alpha * dc_major
-                    else:
-                        aux = (1.0 - alpha) * aux
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
+                    aux = (1.0 - alpha) * aux
                 if cfg.clip_max_shift is not None:
                     aux = np.clip(aux, -cfg.clip_max_shift, cfg.clip_max_shift)
                 x0 += aux * np.cos(pa)
@@ -1953,30 +1850,18 @@ def fit_isophote(
                     denom = -1e-10
                 coeff = 2.0 * (1.0 - eps) / sma / gradient / denom
                 pa_corr = max_amp * coeff * damping
-                if outer_solver_on and outer_solver_w_pa > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_pa)
-                    if outer_solver_use_pull:
-                        # Wrap PA residual onto (-pi/2, pi/2] so pa ~ 0 and pa
-                        # ~ pi do not read as a huge mod-pi displacement.
-                        delta_pa_ref = pa - outer_solver_pa_ref
-                        delta_pa_ref = (delta_pa_ref + 0.5 * np.pi) % np.pi - 0.5 * np.pi
-                        pa_corr = (1.0 - alpha) * pa_corr - alpha * delta_pa_ref
-                    else:
-                        pa_corr = (1.0 - alpha) * pa_corr
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_pa, outer_damp_lambda)
+                    pa_corr = (1.0 - alpha) * pa_corr
                 if cfg.clip_max_pa is not None:
                     pa_corr = np.clip(pa_corr, -cfg.clip_max_pa, cfg.clip_max_pa)
                 pa = (pa + pa_corr) % np.pi
             elif max_idx == 3:  # B2: ellipticity
                 coeff = 2.0 * (1.0 - eps) / sma / gradient
                 eps_corr = max_amp * coeff * damping
-                if outer_solver_on and outer_solver_w_eps > 0.0:
-                    alpha = _tikhonov_alpha(coeff, outer_solver_lambda, outer_solver_w_eps)
-                    if outer_solver_use_pull:
-                        # Update convention: eps <- eps - eps_corr, so the
-                        # pull toward eps_ref adds +(eps - eps_ref) to eps_corr.
-                        eps_corr = (1.0 - alpha) * eps_corr + alpha * (eps - outer_solver_eps_ref)
-                    else:
-                        eps_corr = (1.0 - alpha) * eps_corr
+                if outer_damp_on:
+                    alpha = _tikhonov_alpha(coeff * reg_eps, outer_damp_lambda)
+                    eps_corr = (1.0 - alpha) * eps_corr
                 if cfg.clip_max_eps is not None:
                     eps_corr = np.clip(eps_corr, -cfg.clip_max_eps, cfg.clip_max_eps)
                 eps = min(eps - eps_corr, 0.95)

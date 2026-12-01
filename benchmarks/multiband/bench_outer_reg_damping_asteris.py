@@ -7,11 +7,10 @@ cutout (object 37484563299062823):
    Stage-1 default; Stage-A bit-identical reference for inner / mid
    isophotes.
 2. ``damping center-only``      — ``use_outer_center_regularization=True``,
-   ``outer_reg_weights={center: 1, eps: 0, pa: 0}``. Damps only x0/y0
-   in the LSB regime; reproduces the historical single-band default
-   before the {1,1,1} extension landed.
-3. ``damping all axes``         — ``outer_reg_weights={center: 1, eps: 1,
-   pa: 1}`` (Stage-B default). Damps all four geometry parameters and
+   ``outer_reg_tolerance`` infinite for eps and pa. Damps only x0/y0
+   in the LSB regime.
+3. ``damping all axes``         — default ``outer_reg_tolerance``.
+   Damps all four geometry parameters and
    prevents the selector-asymmetry failure mode where center-only
    damping redirects the outer random walk into eps/pa.
 
@@ -122,7 +121,7 @@ def _time_run(label: str, callable_: Callable[[], object], n_repeats: int = 3) -
 
 
 def _make_cfg(
-    *, h: int, w: int, outer_reg: bool, weights: Dict[str, float],
+    *, h: int, w: int, outer_reg: bool, tolerance: Dict[str, float],
 ) -> IsosterConfigMB:
     with warnings.catch_warnings():
         # Auto-enable geometry_convergence emits a UserWarning we want
@@ -138,7 +137,7 @@ def _make_cfg(
             use_outer_center_regularization=outer_reg,
             outer_reg_sma_onset=80.0,  # mid-galaxy → outer LSB transition
             outer_reg_strength=2.0,
-            outer_reg_weights=weights,
+            outer_reg_tolerance=tolerance,
         )
 
 
@@ -216,16 +215,19 @@ def main() -> None:
     sb_timing = _time_run("singleband (i-band)", _run_singleband, args.n_repeats)
     sb_med = sb_timing["median_s"]
 
+    # An infinite tolerance leaves that parameter undamped.
+    all_axes_tolerance = {"center": 0.05, "eps": 0.05, "pa": 0.1}
+    center_only_tolerance = {"center": 0.05, "eps": float("inf"), "pa": float("inf")}
     configs = [
-        ("baseline (no outer-reg)", False, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
-        ("damping center-only", True, {"center": 1.0, "eps": 0.0, "pa": 0.0}),
-        ("damping all axes", True, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
+        ("baseline (no outer-reg)", False, all_axes_tolerance),
+        ("damping center-only", True, center_only_tolerance),
+        ("damping all axes", True, all_axes_tolerance),
     ]
     timings: List[dict] = [sb_timing]
     results: Dict[str, dict] = {}
     fits_paths: Dict[str, str] = {}
-    for label, on, weights in configs:
-        cfg = _make_cfg(h=h, w=w, outer_reg=on, weights=weights)
+    for label, on, tolerance in configs:
+        cfg = _make_cfg(h=h, w=w, outer_reg=on, tolerance=tolerance)
         def _run(cfg=cfg) -> object:
             return fit_image_multiband(
                 images=images, masks=mask, config=cfg,

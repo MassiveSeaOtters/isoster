@@ -1,4 +1,11 @@
-"""Outer-region damping strength × weights sweep on PGC006669.
+"""Outer-region damping strength × tolerance sweep on PGC006669.
+
+Note (1.3.0): the per-parameter weights this sweep was first written
+for (``outer_reg_weights``) were removed, because a weight ``w`` only
+ever acted as a tolerance ``tau / sqrt(w)``. The arms below are the same
+arms written as tolerances: weight 0 is an infinite tolerance, weight
+0.25 doubles the default eps and pa tolerances, weight 0.5 multiplies
+them by sqrt(2). The questions below are kept as first written.
 
 Stage-3 Stage-B follow-up. The Stage-B real-data QA (journal entry
 ``2026-05-04_stage_b_outer_reg_damping.md``) showed that the all-
@@ -59,16 +66,24 @@ from isoster.multiband import (
     isophote_results_mb_to_fits,
 )
 
-# (label, use_outer_reg, strength, weights). Order drives the legend
+# Per-parameter tolerances. ``ALL_AXES`` is the package default; the looser
+# sets multiply the eps and pa tolerances (a factor f in tolerance is the
+# former weight 1 / f**2); an infinite tolerance leaves a parameter undamped.
+ALL_AXES_TOLERANCE = {"center": 0.05, "eps": 0.05, "pa": 0.1}
+CENTER_ONLY_TOLERANCE = {"center": 0.05, "eps": float("inf"), "pa": float("inf")}
+LOOSE_X2_TOLERANCE = {"center": 0.05, "eps": 0.05 * 2.0, "pa": 0.1 * 2.0}
+LOOSE_XSQRT2_TOLERANCE = {"center": 0.05, "eps": 0.05 * 2.0**0.5, "pa": 0.1 * 2.0**0.5}
+
+# (label, use_outer_reg, strength, tolerance). Order drives the legend
 # and the comparison-panel line ordering.
 SWEEP_CONFIGS: Tuple[Tuple[str, bool, float, Dict[str, float]], ...] = (
-    ("baseline (off)", False, 0.0, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
-    ("center-only / s=2", True, 2.0, {"center": 1.0, "eps": 0.0, "pa": 0.0}),
-    ("all-axes / s=2", True, 2.0, {"center": 1.0, "eps": 1.0, "pa": 1.0}),
-    ("down-weight w=0.25 / s=2", True, 2.0, {"center": 1.0, "eps": 0.25, "pa": 0.25}),
-    ("down-weight w=0.5  / s=2", True, 2.0, {"center": 1.0, "eps": 0.5, "pa": 0.5}),
-    ("down-weight w=0.25 / s=1", True, 1.0, {"center": 1.0, "eps": 0.25, "pa": 0.25}),
-    ("down-weight w=0.25 / s=4", True, 4.0, {"center": 1.0, "eps": 0.25, "pa": 0.25}),
+    ("baseline (off)", False, 0.0, ALL_AXES_TOLERANCE),
+    ("center-only / s=2", True, 2.0, CENTER_ONLY_TOLERANCE),
+    ("all-axes / s=2", True, 2.0, ALL_AXES_TOLERANCE),
+    ("eps-pa tol x2 / s=2", True, 2.0, LOOSE_X2_TOLERANCE),
+    ("eps-pa tol xsqrt2 / s=2", True, 2.0, LOOSE_XSQRT2_TOLERANCE),
+    ("eps-pa tol x2 / s=1", True, 1.0, LOOSE_X2_TOLERANCE),
+    ("eps-pa tol x2 / s=4", True, 4.0, LOOSE_X2_TOLERANCE),
 )
 
 # Color palette: baseline gets black; the rest cycle through a
@@ -80,7 +95,7 @@ SWEEP_COLORS = (
 
 def _build_cfg(
     bands: List[str], maxsma: float, *,
-    use_outer_reg: bool, strength: float, weights: Dict[str, float],
+    use_outer_reg: bool, strength: float, tolerance: Dict[str, float],
 ) -> IsosterConfigMB:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -93,7 +108,7 @@ def _build_cfg(
             use_outer_center_regularization=use_outer_reg,
             outer_reg_sma_onset=40.0,  # match the existing PGC demo
             outer_reg_strength=strength,
-            outer_reg_weights=weights,
+            outer_reg_tolerance=tolerance,
         )
 
 
@@ -216,12 +231,12 @@ def run(galaxy_dir: Path, galaxy_prefix: str, out_dir: Path) -> None:
 
     # Run baseline first; metrics for damper configs use it as the
     # reference for the bias calculation.
-    print("=== Strength × weights sweep on PGC006669 ===")
-    for label, on, strength, weights in SWEEP_CONFIGS:
+    print("=== Strength × tolerance sweep on PGC006669 ===")
+    for label, on, strength, tolerance in SWEEP_CONFIGS:
         print(f"  fitting: {label}")
         cfg = _build_cfg(
             bands, maxsma,
-            use_outer_reg=on, strength=strength, weights=weights,
+            use_outer_reg=on, strength=strength, tolerance=tolerance,
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
@@ -249,7 +264,7 @@ def run(galaxy_dir: Path, galaxy_prefix: str, out_dir: Path) -> None:
     _comparison_figure(
         geometries, cmp_path,
         title_prefix=(
-            "PGC006669 — outer_reg strength × weights sweep "
+            "PGC006669 — outer_reg strength × tolerance sweep "
             "(dotted line: outer_reg_sma_onset = 40 px)"
         ),
         sma_onset=40.0,
@@ -260,8 +275,8 @@ def run(galaxy_dir: Path, galaxy_prefix: str, out_dir: Path) -> None:
     stats_path.write_text(json.dumps({
         "galaxy_prefix": galaxy_prefix,
         "sweep_configs": [
-            {"label": label, "use_outer_reg": on, "strength": s, "weights": w}
-            for (label, on, s, w) in SWEEP_CONFIGS
+            {"label": label, "use_outer_reg": on, "strength": s, "tolerance": tolerance}
+            for (label, on, s, tolerance) in SWEEP_CONFIGS
         ],
         "outer_metrics": metrics_by_label,
         "fits_paths": fits_paths,

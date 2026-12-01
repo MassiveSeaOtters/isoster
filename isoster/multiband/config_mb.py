@@ -22,7 +22,7 @@ Excluded fields (deliberately not copied):
   LSB auto-lock via ``lsb_auto_lock_integrator``).
 
 All other single-band feature families are implemented here with
-multi-band semantics: LSB auto-lock (``lsb_auto_lock_*``), outer-center
+multi-band semantics: LSB auto-lock (``lsb_auto_lock_*``), outer
 regularization (``use_outer_center_regularization`` and
 ``outer_reg_*``), central regularization (``central_reg_*``), and
 curve-of-growth photometry (``compute_cog``). See the field
@@ -34,6 +34,8 @@ import warnings
 from typing import Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field, model_validator
+
+from ..config import _check_outer_reg_tolerance, _reject_removed_options
 
 # Band-name regex: must start with a letter, then letters/digits/underscores
 # only. Hyphens and other punctuation are rejected so that band strings
@@ -468,21 +470,16 @@ class IsosterConfigMB(BaseModel):
     )
 
     # --- Stage-3 Stage-F: central-region geometry regularization ---
-    # Verbatim lift of the single-band central_reg_* family. Geometry is
-    # shared in multi-band so the math is band-agnostic; the penalty
-    # adds to the best-iteration selector (effective_amp) for SMA below
-    # the threshold, discouraging large per-iteration geometry jumps in
-    # the low-S/N central region. Plan section 7 S8.
+    # Same rule as the single-band central_reg_* family. Geometry is shared
+    # across bands, so there is no per-band choice to make.
     use_central_regularization: bool = Field(
         default=False,
-        description="Enable geometry regularization for the central region "
-        "to stabilize fitting at low SMA. Adds a Gaussian-decaying penalty "
-        "``λ(sma) = strength · exp(-(sma/threshold)²)`` to the best-"
-        "iteration selector (``effective_amp``); iterations whose "
-        "geometry jumped far from the previous isophote then look worse "
-        "to the selector and are not chosen. Mirrors single-band "
-        "semantics; geometry is shared across bands so no per-band "
-        "design choice is needed.",
+        description="Stabilize the innermost rings. Among the iterations of a "
+        "ring, the fit prefers one whose geometry is close to the previous "
+        "ring's: a penalty for the change is added to the harmonic amplitude "
+        "that ranks the iterations. The penalty fades with radius as "
+        "``exp(-(sma / central_reg_sma_threshold)^2)``. Same rule as "
+        "single-band.",
     )
     central_reg_sma_threshold: float = Field(
         default=5.0,
@@ -494,8 +491,12 @@ class IsosterConfigMB(BaseModel):
     central_reg_strength: float = Field(
         default=1.0,
         ge=0.0,
-        description="Maximum regularization strength at SMA=0. 0=no "
-        "regularization, 1=moderate, 10=strong. Typical range 0.1–10.",
+        description="Strength of the central regularization at sma=0, in "
+        "units of the ring's harmonic-amplitude noise per unit squared "
+        "geometry change (pixels for the center, dimensionless for eps, "
+        "radians for pa). Measuring the penalty in noise units makes it "
+        "independent of the images' flux units. 0 = off, 1 = moderate, "
+        "10 = strong.",
     )
     central_reg_weights: Dict[str, float] = Field(
         default_factory=lambda: {"eps": 1.0, "pa": 1.0, "center": 1.0},
@@ -505,107 +506,52 @@ class IsosterConfigMB(BaseModel):
         "``pa``, ``center``.",
     )
 
-    # --- Stage-3 Stage-B: outer-region center regularization (damping mode) ---
-    # Backport of the single-band ``outer_reg_*`` family with the ``damping``
-    # mode only. ``solver`` mode lands in Stage E. See plan section 7 (S5).
+    # --- Outer regularization: same rule and fields as single-band ---
     use_outer_center_regularization: bool = Field(
         default=False,
-        description="Enable soft outer-region geometry damping in the LSB "
-        "regime. When True, the outward sweep softly shrinks per-iteration "
-        "geometry steps via a Tikhonov-style ``alpha`` blend in regions "
-        "above ``outer_reg_sma_onset`` — saturated clipped jumps in PA / "
-        "ellipticity / center are suppressed, but the fit still walks to "
-        "its data-preferred geometry (no pull toward a frozen reference; "
-        "that is ``outer_reg_mode='solver'``, which lands in Stage E). "
-        "Requires the inward sweep to run before outward growth so the "
-        "frozen inner reference geometry can be built. Disabled by default; "
-        "recommended for outer LSB on real-data BCG / ICL fits.",
-    )
-    outer_reg_sma_onset: float = Field(
-        default=50.0,
-        gt=0.0,
-        description="SMA (pixels) at the midpoint of the outer-regularization "
-        "sigmoid. Below this the damping is near zero; above it the alpha "
-        "blend ramps up toward a saturation set by ``outer_reg_strength``.",
+        description="Enable the outer regularization: on outward rings, each "
+        "geometry step (center, eps, pa) is shrunk according to how well the "
+        "ring's data constrain that parameter. Where the data fix a parameter "
+        "much better than ``outer_reg_tolerance`` the ring moves freely; "
+        "where they do not, it stays near the previous ring. The rule "
+        "compares the joint fit's own noise with a tolerance, so the fit does "
+        "not change when all images are multiplied by a constant. Geometry "
+        "is never frozen (unlike ``lsb_auto_lock``). Skipped under "
+        "``multiband_higher_harmonics='simultaneous_in_loop'``. Disabled by "
+        "default.",
     )
     outer_reg_strength: float = Field(
-        default=2.0,
+        default=3.0,
         ge=0.0,
-        description="Peak strength of the outer-region damping ramp. Controls "
-        "how aggressively per-iteration geometry steps are shrunk above the "
-        "onset. Typical range 2–8 for HSC-grade LSB data; default 2.0 was "
-        "the single-band benchmark winner on the HSC edge-case suite.",
+        description="Strength of the outer regularization. With s = (1-sigma "
+        "uncertainty of a parameter on this ring) / (its tolerance), the step "
+        "is multiplied by ``1 / (1 + strength * s^2)``. Default 3.0 "
+        "as in single-band; 10 is a stronger setting.",
     )
-    outer_reg_weights: Dict[str, float] = Field(
-        default_factory=lambda: {"center": 1.0, "eps": 0.0, "pa": 0.0},
-        description="Per-axis weights for the outer-region damping. The "
-        "**multi-band default is** ``{center: 1, eps: 0, pa: 0}`` "
-        "(center-only) — different from the historical single-band "
-        "``{1, 1, 1}`` default. Set unused axes to 0 to disable damping "
-        "on that axis; unknown keys are rejected.\n"
-        "\n"
-        "**The eps / pa weight choice is binary, not graded.** A "
-        "strength × weights sweep on PGC006669 (Stage-B follow-up, "
-        "2026-05-04 journal) showed that down-weighting eps / pa from "
-        "``1.0`` to ``0.25`` produces *essentially identical* outer-"
-        "region pinning, because the per-axis Tikhonov blend factor "
-        "``α = λ·w·coeff² / (1 + λ·w·coeff²)`` saturates above ~ 99.99 % "
-        "for any positive weight in the user-intuition range "
-        "(0.25–1.0). In PGC's outer LSB the per-axis Jacobian "
-        "``coeff = (1-eps)/grad`` reaches ~ 700 because the joint "
-        "gradient ``→ 0`` in the LSB; ``coeff² ≈ 5×10⁵``, so "
-        "``λ·w·coeff² ≫ 1`` for any ``w ≳ 10⁻⁴``. The honest 'partial "
-        "damping' regime would need ``w ~ 10⁻⁴`` — far below user "
-        "intuition. So the eps / pa weights are effectively a binary "
-        "switch: any positive value pins the geometry; zero leaves it "
-        "free.\n"
-        "\n"
-        "**Recommendation by galaxy type:**\n"
-        "  - **Default ``{1, 0, 0}``** — works on the broad range of "
-        "multi-band targets including barred / spiral systems, BCG → "
-        "ICL transitions, and any galaxy where the outer-disc "
-        "geometry might genuinely evolve. The multi-band joint solver "
-        "already provides cross-band stability on eps / pa via the "
-        "shared ``(A1, B1, A2, B2)`` harmonic constraint, so eps / pa "
-        "damping is largely redundant here.\n"
-        "  - **``{1, 1, 1}`` — advanced opt-in** for confirmed-static "
-        "outer envelopes (cD galaxies, isolated massive ellipticals "
-        "like asteris where the LSB envelope is genuinely round and "
-        "not evolving). On those targets the all-axes pin tightens "
-        "the recorded outer geometry.\n"
-        "  - **Down-weighted variants like ``{1, 0.5, 0.5}`` or "
-        "``{1, 0.25, 0.25}``** — empirically NOT a useful middle "
-        "ground; produce essentially the same pinning as ``{1, 1, 1}``. "
-        "Avoid.\n"
-        "\n"
-        "Validator warning fires when ``fix_<axis>=True`` is set with "
-        "a positive ``outer_reg_weights[<axis>]`` (the penalty is "
-        "identically zero on a frozen axis); with the new ``{1, 0, 0}`` "
-        "default this warning no longer triggers spuriously when "
-        "users set ``fix_eps=True`` or ``fix_pa=True``.",
+    outer_reg_tolerance: Dict[str, float] = Field(
+        default_factory=lambda: {"center": 0.05, "eps": 0.05, "pa": 0.1},
+        description="Geometry change the data must be able to detect before a "
+        "ring moves freely: ``center`` as a fraction of sma, ``eps`` "
+        "dimensionless, ``pa`` in radians. A ring whose 1-sigma uncertainty "
+        "on a parameter equals the tolerance has that step halved at "
+        "strength 1. All three keys are required and must be positive; "
+        "``float('inf')`` leaves that parameter undamped.",
     )
-    outer_reg_mode: Literal["damping"] = Field(
-        default="damping",
-        description="How the outer-region penalty enters the fit. Stage B "
-        "ships ``'damping'`` only — step shrink ``(1 - alpha)`` on the "
-        "harmonic update, no pull toward the reference. ``'solver'`` mode "
-        "(full Tikhonov with ref-pull) lands in Stage E and will widen "
-        "this Literal at that time.",
+    outer_reg_sma_onset: Optional[float] = Field(
+        default=None,
+        gt=0.0,
+        description="Optional radius (pixels) at which the outer "
+        "regularization switches on. ``None`` (default): the full strength "
+        "applies at every outward ring, and the noise scaling alone keeps "
+        "bright rings free. When set, the strength is multiplied by the "
+        "logistic ramp ``1 / (1 + exp(-(sma - onset) / width))``.",
     )
     outer_reg_sma_width: Optional[float] = Field(
         default=None,
         gt=0.0,
-        description="Sigmoid slope width (pixels) for the outer-region "
-        "damping ramp. ``None`` (default) auto-computes as "
-        "``0.4 * outer_reg_sma_onset``. Smaller values give a sharper "
-        "transition at the onset; expert tuning only.",
-    )
-    outer_reg_ref_sma_factor: float = Field(
-        default=2.0,
-        gt=1.0,
-        description="Inward isophotes with ``sma <= sma0 * this factor`` "
-        "feed the flux-weighted reference geometry. Default 2.0 mirrors "
-        "single-band; typical range 1.5–3. Expert tuning only.",
+        description="Width (pixels) of the logistic ramp; only used when "
+        "``outer_reg_sma_onset`` is set. ``None`` (default) means "
+        "``0.4 * outer_reg_sma_onset``.",
     )
 
     # --- Stage-3 Stage-C: automatic LSB geometry lock (lsb_auto_lock_*) ---
@@ -638,8 +584,7 @@ class IsosterConfigMB(BaseModel):
         "geometry evolution (barred galaxies, S0/spiral systems with "
         "a real bulge → disc transition, BCG → ICL transitions), the "
         "lock will pin the outer envelope to the inner geometry and "
-        "obscure real structural change. Same failure mode as outer-reg "
-        "``{1, 1, 1}`` damping (Stage-B caveat). For those targets, "
+        "obscure real structural change. For those targets, "
         "either leave the lock off, or raise ``lsb_auto_lock_maxgerr`` "
         "(e.g. to 0.5, matching the free-fit ``maxgerr``) so the lock "
         "delays firing until the gradient is genuinely lost. Default "
@@ -711,7 +656,8 @@ class IsosterConfigMB(BaseModel):
                 f"docs/agent/plan-2026-04-29-multiband-feasibility.md "
                 f"for the rationale."
             )
-        return data
+        # Options removed in 1.3.0 raise the same error as in single-band.
+        return _reject_removed_options(data)
 
     @model_validator(mode="after")
     def _check_multiband_consistency(self):
@@ -926,64 +872,29 @@ class IsosterConfigMB(BaseModel):
                 f"{sorted(valid_central_axes)}."
             )
 
-        # --- Stage-3 Stage-B: outer-region regularization sanity ---
+        # --- Outer regularization sanity ---
+        _check_outer_reg_tolerance(self.outer_reg_tolerance)
         if self.use_outer_center_regularization:
-            valid_axes = {"center", "eps", "pa"}
-            unknown_axes = set(self.outer_reg_weights.keys()) - valid_axes
-            if unknown_axes:
-                raise ValueError(
-                    f"outer_reg_weights contains unknown keys: {sorted(unknown_axes)}. "
-                    f"Valid keys: {sorted(valid_axes)}."
-                )
-            if self.outer_reg_sma_onset < self.sma0:
+            if self.outer_reg_sma_onset is not None and self.outer_reg_sma_onset < self.sma0:
                 warnings.warn(
                     f"outer_reg_sma_onset ({self.outer_reg_sma_onset}) < sma0 "
-                    f"({self.sma0}): the outer-regularization damping will "
-                    f"fire from the first outward step and may over-constrain "
-                    f"the mid-sma region. Typical onset ~ sma0 * 3.",
+                    f"({self.sma0}): the outer regularization is already at "
+                    f"more than half strength on the first outward ring, so "
+                    f"the onset has little effect.",
                     UserWarning,
                     stacklevel=2,
                 )
-            if self.minsma >= self.sma0:
-                warnings.warn(
-                    f"use_outer_center_regularization=True with minsma "
-                    f"({self.minsma}) >= sma0 ({self.sma0}): no inward "
-                    f"isophotes to build the reference centroid, so the "
-                    f"reference will fall back to the anchor isophote center.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            for axis in ("center", "eps", "pa"):
-                fixed = {"center": "fix_center", "eps": "fix_eps", "pa": "fix_pa"}[axis]
-                if getattr(self, fixed) and float(self.outer_reg_weights.get(axis, 0.0)) > 0.0:
-                    warnings.warn(
-                        f"outer_reg_weights[{axis!r}]>0 with {fixed}=True: "
-                        f"the {axis} parameter is frozen so the {axis} "
-                        f"penalty is identically zero. Set "
-                        f"outer_reg_weights[{axis!r}]=0 or disable {fixed}.",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-            if all(float(self.outer_reg_weights.get(k, 0.0)) <= 0.0 for k in ("center", "eps", "pa")):
-                warnings.warn(
-                    "use_outer_center_regularization=True but all "
-                    "outer_reg_weights are zero: the damping is identically "
-                    "zero and the feature is inert. Set at least one of "
-                    "center/eps/pa to a positive value.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            # Auto-enable geometry_convergence: with damping the geometry
-            # genuinely settles, but the harmonic criterion may keep tripping
-            # near saturation; without geometry_convergence the fit runs to
-            # maxit on many outer isophotes with no change to recorded
-            # geometry. Pure cost, no benefit. Mirrors single-band behavior.
+            # Damped steps rarely bring the harmonic amplitude under the
+            # convergence threshold, so a ring would run to maxit while its
+            # geometry has already settled. Geometry-stability convergence
+            # ends such rings as soon as the geometry stops moving.
             if not self.geometry_convergence:
                 warnings.warn(
                     "use_outer_center_regularization=True auto-enables "
-                    "geometry_convergence=True because the outer damping "
-                    "term otherwise prevents the harmonic criterion from "
-                    "tripping in the LSB regime. To keep "
+                    "geometry_convergence=True: damped steps end a ring "
+                    "through geometry stability, and without it many outer "
+                    "rings would run to maxit with no change to the recorded "
+                    "geometry. To keep "
                     "geometry_convergence=False, disable "
                     "use_outer_center_regularization instead.",
                     UserWarning,

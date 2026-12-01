@@ -106,7 +106,7 @@ def isophote_results_to_fits(results, filename, overwrite=True):
     - HDU 2: BinTableHDU 'CONFIG' (two columns: PARAM, VALUE with JSON-serialized config)
     - HDU 3: BinTableHDU 'META' (JSON PARAM/VALUE rows for the remaining
       top-level result keys: lsb_auto_lock*, first_isophote_*, outer-reg
-      references, ...)
+      flag, ...)
 
     Config is stored in a dedicated table extension rather than as header
     keywords, avoiding HIERARCH promotion warnings for long parameter names.
@@ -128,7 +128,7 @@ def isophote_results_to_fits(results, filename, overwrite=True):
     config_hdu = _build_config_hdu(results)
 
     # Non-structural top-level keys (lsb_auto_lock*, first_isophote_*,
-    # outer-reg references) ride in a META HDU so the round-trip preserves
+    # outer-reg flag) ride in a META HDU so the round-trip preserves
     # them (same pattern as the multi-band writer, M13/Q2).
     meta = {k: v for k, v in results.items() if k not in ("isophotes", "config")}
     meta_hdu = _build_meta_hdu(meta)
@@ -181,7 +181,7 @@ def isophote_results_from_fits(filename):
             config = _parse_config_hdu(hdulist["CONFIG"])
 
         # Non-structural top-level keys (lsb_auto_lock*, first_isophote_*,
-        # outer-reg references); absent in files written before the META
+        # outer-reg flag); absent in files written before the META
         # HDU existed.
         meta = {}
         if "META" in hdulist:
@@ -261,7 +261,7 @@ def isophote_results_to_asdf(results, filename):
         "config": config_dict,
     }
     # Preserve non-structural top-level keys (lsb_auto_lock*,
-    # first_isophote_*, outer-reg references) so the round-trip is
+    # first_isophote_*, outer-reg flag) so the round-trip is
     # lossless (Q2).
     if isinstance(results, dict):
         for key, value in results.items():
@@ -307,7 +307,7 @@ def isophote_results_from_asdf(filename):
         isophotes = list(af.tree.get("isophotes", []))
         config_dict = dict(af.tree.get("config", {}))
         # Non-structural top-level keys (lsb_auto_lock*, first_isophote_*,
-        # outer-reg references) written by isophote_results_to_asdf (Q2).
+        # outer-reg flag) written by isophote_results_to_asdf (Q2).
         extra = {k: v for k, v in af.tree.items() if k not in ("format_version", "isophotes", "config")}
 
     # Convert isophote values from numpy to native Python types

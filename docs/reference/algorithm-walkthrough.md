@@ -34,19 +34,19 @@ flowchart TD
 
 *Figure 1 — Image-level pipeline. `template` takes priority over
 regular mode; the inward loop unconditionally runs before the
-outward loop so that outer-region regularization can build an inner
-reference; the result list is always assembled in ascending-SMA
+outward loop; the result list is always assembled in ascending-SMA
 order.*
 
 :::{admonition} Inward-first execution order
 :class: note
 
 The inward loop runs before the outward loop in *every*
-regular-mode fit, not just when outer-region regularization is
-enabled. This is a precondition for that feature but is always
-active. Consumers that iterate `results['isophotes']` by index
-are unaffected because the list is still assembled in
-SMA-sorted order.
+regular-mode fit. The order does not affect the output: the
+inward loop uses no outward result, and consumers that iterate
+`results['isophotes']` by index are unaffected because the list
+is still assembled in SMA-sorted order. (The order was introduced
+for an earlier design of the outer regularization, removed in
+1.3.0, that built a reference geometry from the inner rings.)
 :::
 
 ### Mode-selection priority
@@ -273,18 +273,18 @@ cost over the default post-hoc path.*
 ## 7. LSB outskirt strategies
 
 Two independent features address geometry drift in the
-low-surface-brightness outskirts. They are designed to compose:
-**outer-region regularization** is a *soft* Tikhonov damping that
-runs in every outward iteration once the SMA crosses an onset
-radius; the **automatic LSB lock** is a *hard* one-way switch
-that, when triggered, freezes geometry for the remainder of
-outward growth.
+low-surface-brightness outskirts. They can be used together:
+the **outer regularization** is a *soft* step damping that runs
+in every iteration of every outward ring and shrinks each
+geometry step according to how well that ring's own data can
+measure the parameter; the **automatic LSB lock** is a *hard*
+one-way switch that, when triggered, freezes geometry for the
+remainder of outward growth.
 
 ```{mermaid}
 flowchart TD
     Outward([Outward growth iteration]) --> OR{"use_outer_center<br/>_regularization?"}
-    OR -- yes --> Ref["Inner reference (built once):<br/>flux-weighted mean of inward<br/>isophote (x₀, y₀, eps, pa)<br/>up to sma0·outer_reg_ref_sma_factor"]
-    Ref --> Ramp["Per-iteration:<br/>λ(sma) = strength / (1 + exp(−(sma − onset)/width))<br/>damps Δx₀, Δy₀, Δeps, Δpa toward reference<br/>(damping mode) or pulls geometry (solver mode)"]
+    OR -- yes --> Ramp["Per iteration, per parameter p:<br/>σ_p = 1σ uncertainty of p on this ring<br/>(from the noise of the harmonic amplitudes)<br/>s = σ_p / tolerance_p<br/>step × 1 / (1 + strength · s²)"]
     Ramp --> AL
     OR -- no --> AL
     AL{"lsb_auto_lock?"}
@@ -299,25 +299,37 @@ flowchart TD
 ```
 
 *Figure 6 — LSB outskirt strategies. The two mechanisms are
-independent and compose cleanly: soft damping pre-lock, hard
-freeze post-lock.*
+independent and can be combined: soft damping before the lock,
+hard freeze after it.*
 
 ### Soft regularization details
 
-- The inner reference is built from inward isophotes with
-  acceptable stop codes and `sma ≤ sma0 · outer_reg_ref_sma_factor`.
-  If none qualify, the reference falls back to the anchor.
-- `outer_reg_mode='damping'` (default) shrinks harmonic geometry
-  steps in the outer region; `'solver'` additionally pulls the
-  geometry toward the reference. Both are applied in the
-  geometry-update equations (after the harmonic solve), not inside
-  the linear system.
-- A complementary selector penalty
-  (`compute_outer_center_regularization_penalty`) contributes to
-  `effective_amp` so the best-iteration tracker also prefers
-  regularized geometries.
-- Per-axis weights `outer_reg_weights={"center", "eps", "pa"}`
-  let you damp some axes and leave others free.
+- The 1-sigma uncertainty of a parameter on a ring is the
+  step-per-amplitude factor of the method (it contains
+  1 / gradient) times the 1-sigma error of the geometry harmonic
+  amplitudes. With a variance map that error comes from the exact
+  covariance of the harmonic fit; without one, from the scatter of
+  the ring about its harmonic model.
+- The tolerances (`outer_reg_tolerance`) default to 0.05 of the
+  semi-major axis for the center, 0.05 for the ellipticity and
+  0.1 rad for the position angle. A ring that measures a parameter
+  much better than its tolerance moves freely; a ring lost in the
+  noise stays near the previous ring.
+- Uncertainty and tolerance have the same units, so the fit does
+  not change when the image is multiplied by a constant.
+- The damping is applied in the geometry-update equations (after
+  the harmonic fit, before the `clip_max_*` caps), on outward
+  rings only. It is skipped under `simultaneous_harmonics=True`.
+- The tolerance is set per parameter (`"center"`, `"eps"`, `"pa"`).
+  A smaller tolerance damps that parameter more; a tolerance of
+  `float("inf")` leaves it free.
+- There is no reference geometry and no onset radius by default
+  (`outer_reg_sma_onset=None`). The pull toward an inner reference
+  of 1.2.x (`outer_reg_mode="solver"`) was removed in 1.3.0.
+- It is a tool against noise. A center drift caused by bright
+  neighbours is reported by the data with high confidence and is
+  not damped; use a mask, `fix_center` or the lock for that. See
+  [Outer regularization](../08-outer-regularization.md).
 
 ### Hard auto-lock details
 
