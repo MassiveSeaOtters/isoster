@@ -538,14 +538,12 @@ class IsosterConfigMB(BaseModel):
         "positive.",
     )
     outer_reg_weights: Dict[str, float] = Field(
-        default_factory=lambda: {"center": 1.0, "eps": 0.0, "pa": 0.0},
+        default_factory=lambda: {"center": 1.0, "eps": 1.0, "pa": 1.0},
         description="Per-parameter multipliers of ``outer_reg_strength`` "
         "(keys ``center``, ``eps``, ``pa``); 0 leaves that parameter "
-        "undamped and unknown keys are rejected. The **multi-band default "
-        "is** ``{center: 1, eps: 0, pa: 0}`` (center only), unlike the "
-        "single-band ``{1, 1, 1}``: the joint solve already steadies eps and "
-        "pa through the harmonics shared by all bands. Use ``{1, 1, 1}`` to "
-        "damp all three as in single-band.",
+        "undamped and unknown keys are rejected. Default ``{1, 1, 1}``, as in "
+        "single-band: the noise scaling already leaves well-measured "
+        "parameters free.",
     )
     outer_reg_sma_onset: Optional[float] = Field(
         default=None,

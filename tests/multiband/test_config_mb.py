@@ -528,7 +528,7 @@ def test_outer_reg_default_off_with_neutral_fields():
     # Multi-band default is center-only {1, 0, 0}, unlike the single-band
     # {1, 1, 1}: the joint solve already steadies eps/pa through the
     # (A1, B1, A2, B2) harmonics shared by all bands.
-    assert cfg.outer_reg_weights == {"center": 1.0, "eps": 0.0, "pa": 0.0}
+    assert cfg.outer_reg_weights == {"center": 1.0, "eps": 1.0, "pa": 1.0}
     assert cfg.outer_reg_sma_width is None
 
 
