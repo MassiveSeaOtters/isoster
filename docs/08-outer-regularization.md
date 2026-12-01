@@ -369,14 +369,22 @@ images with variance maps). Two kinds of measure:
 | free fit | - | - | - | 6.47 | 0.082 | 9.11 |
 | null (lazy gradient off; should agree with the free fit) | 4.5 / 2.0 | 5.5 / 2.0 | 3.0 / 2.5 | 5.68 | 0.087 | 8.55 |
 | legacy default | 0.0 / 98.0 | 0.5 / 87.5 | 1.5 / 23.5 | 0.00 | 0.000 | 0.00 |
-| **noise s3 (default)** | 1.0 / 2.0 | 1.5 / 3.0 | 3.0 / 3.5 | 4.67 | 0.059 | 6.17 |
-| noise s10 | 1.0 / 6.5 | 2.0 / 5.5 | 2.5 / 4.0 | 3.46 | 0.047 | 3.80 |
+| **noise s3 (default)** | 1.0 / 3.0 | 1.5 / 3.0 | 3.0 / 3.5 | 4.67 | 0.059 | 6.17 |
+| noise s10 | 0.5 / 6.5 | 2.0 / 5.5 | 2.5 / 5.0 | 3.48 | 0.048 | 3.80 |
 | noise s30 | 3.0 / 15.5 | 2.0 / 14.0 | 3.0 / 5.0 | 1.99 | 0.034 | 2.67 |
 | noise s10, onset 50 px | 1.5 / 2.0 | 1.5 / 5.0 | 1.5 / 4.0 | 3.59 | 0.048 | 4.34 |
 | radius s2, onset 50 px | 4.5 / 44.5 | 0.5 / 27.0 | 2.5 / 3.5 | 3.97 | 0.055 | 3.20 |
 | automatic LSB lock | 0.0 / 0.0 | 0.5 / 0.0 | 0.5 / 2.0 | 4.95 | 0.071 | 7.42 |
 
-Strength 3 changes the residual no more than the null row does and
+The rows for strength 3 and 10 were measured with the released 1.3.0
+code (2026-12-01). The other rows come from the experiment code of the
+design study, which gave 1.0 / 2.0 (inner) at strength 3 and
+1.0 / 6.5, 2.0 / 5.5, 2.5 / 4.0 with wander 3.46 px, 0.047, 3.80 deg at
+strength 10: the cleaned-up code differs from the experiment code on a
+few galaxies.
+
+Strength 3 changes the residual about as little as the null row does
+(its inner-zone loss is 3.0 % against 2.0 % for the null) and
 cuts the outer wander by about a third. That is why it is the default.
 Strength 10 roughly halves the wander at a small cost in the residual.
 Strength 30 costs more (inner-zone loss on 15.5 % of galaxies).
@@ -444,6 +452,29 @@ With `simultaneous_harmonics=True` (single-band) or
 `multiband_higher_harmonics="simultaneous_in_loop"` (multi-band) the
 feature is skipped for the whole fit. The single-band configuration
 warns about it.
+
+**The multi-band fit has only been run on two galaxies.** The joint
+multi-band fit uses the same rule, and the flux-unit tests cover it, but
+there is no multi-band sample with a known answer. The two demonstration
+scripts (`benchmarks/multiband/run_outer_reg_damping_pgc.py` and
+`run_outer_reg_damping_asteris.py`) were rerun under 1.3.0 on
+2026-12-01. They report the scatter (median absolute deviation) of
+`eps` and `pa` over the last 20 rings, which measures smoothness, not
+correctness:
+
+| galaxy | arm | `eps` scatter | `pa` scatter (rad) |
+|---|---|---:|---:|
+| PGC 006669 (g, r, z) | free fit | 0.157 | 0.702 |
+| PGC 006669 | default (all three damped) | 0.196 | 0.139 |
+| Asteris 37484563299062823 (g, r, i, z, y) | free fit | 0.123 | 0.172 |
+| Asteris 37484563299062823 | default (all three damped) | 0.115 | 0.134 |
+
+The position angle is steadier in both; the ellipticity is steadier in
+one and less steady in the other. Two galaxies do not validate the
+default for multi-band work. On the Asteris galaxy the damped fit took
+1.04 times as long as the undamped one
+(`benchmarks/multiband/bench_outer_reg_damping_asteris.py`, median of
+three runs).
 
 **It slows wander; it does not remove it.** At the default strength the
 outer wander on SGA-2020 falls by about a third, not to zero. If you
@@ -610,9 +641,11 @@ only where those images are available.
 
 The rows for the legacy, radius and pull rules cannot be reproduced
 with 1.3.0: the switches they need exist only at commit `31f5f82`. The
-arm files, result tables and the SGA and HSC harnesses of the study are
+arm files, result tables and the HSC harness of the study are
 in `outputs/benchmark_outer_regularization/experiment_2026_12_01/`
-(not tracked).
+(not tracked). The SGA-2020 harness is tracked in the `sga_isoster`
+repository as `scripts/onetime/_qa_scale_free_regularization.py`, with
+the two arms of the released code next to it.
 
 ## 11. Where the code lives
 

@@ -230,3 +230,10 @@ Implemented in 1.3.0 (commits `1c0c847` and `60bd337`; documents updated in the 
 that added this section). `docs/08-outer-regularization.md` is now the canonical
 document for the outer regularization: formula, configuration, evidence, limitations
 and migration from 1.2.x. This file stays as the dated design record.
+
+The SGA-2020 rows above for strength 3 and 10 are from the experiment code. The released
+code, rerun on the same 200 galaxies on 2026-12-01, gives 1.0 / 3.0, 1.5 / 3.0, 3.0 / 3.5
+with wander 4.67 px, 0.059, 6.17 deg at strength 3, and 0.5 / 6.5, 2.0 / 5.5, 2.5 / 5.0
+with 3.48 px, 0.048, 3.80 deg at strength 10. The SGA harness is tracked in `sga_isoster`
+(`scripts/onetime/_qa_scale_free_regularization.py`). The multi-band scripts and the HSC
+example sweep were rerun under 1.3.0 the same day (section 7 of the canonical document).
