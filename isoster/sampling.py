@@ -196,13 +196,13 @@ def _nearest_pixel_is_masked(mask, x, y):
     itself, which :func:`extract_isophote_data` does through the NaN the image
     read returns there.
 
-    A boolean mask is used as it is. Any other dtype is masked where the value
-    is at least 0.5, the threshold the float-mask read always used.
+    A boolean mask is used as it is. Any other dtype is good where the value is
+    below 0.5 and masked otherwise, NaN included, as the float-mask read did.
     """
     # Truncation equals floor for every coordinate above -0.5, i.e. inside the image.
     flat_index = (y + 0.5).astype(np.intp) * mask.shape[1] + (x + 0.5).astype(np.intp)
     values = mask.reshape(-1).take(flat_index, mode="clip")
-    return values if values.dtype == np.bool_ else values >= 0.5
+    return values if values.dtype == np.bool_ else ~(values < 0.5)
 
 
 def extract_isophote_data(

@@ -26,7 +26,23 @@ import numpy as np
 
 CAMPAIGN_YAML = "config/campaign/campaign_bm1r2_batch01.yaml"
 HARMONIC_KEYS = ("a3", "b3", "a4", "b4")
-UNCHANGED_KEYS = ("x0", "y0", "eps", "pa", "intens", "intens_err", "rms", "eps_err", "pa_err", "stop_code", "niter")
+UNCHANGED_KEYS = (
+    "x0",
+    "y0",
+    "eps",
+    "pa",
+    "intens",
+    "intens_err",
+    "rms",
+    "x0_err",
+    "y0_err",
+    "eps_err",
+    "pa_err",
+    "stop_code",
+    "niter",
+    "grad",
+    "grad_r_error",
+)
 NULL_THRESHOLDS = dict(inner=0.043, mid=0.032, outer=0.008)
 
 
@@ -63,8 +79,7 @@ def fit_one_galaxy(galaxy):
         row = dict(galaxy=galaxy, sma=iso["sma"], r_ref=reference_radius)
         for key in UNCHANGED_KEYS + HARMONIC_KEYS + tuple(f"{k}_err" for k in HARMONIC_KEYS):
             row[key] = iso.get(key, np.nan)
-        for key in ("grad", "grad_r_error", "grad_harmonic"):
-            row[key] = iso.get(key, np.nan)
+        row["grad_harmonic"] = iso.get("grad_harmonic", np.nan)
         ring_rows.append(row)
 
     galaxy_row = dict(galaxy=galaxy, r_ref=reference_radius, n_rings=len(isophotes), fit_seconds=fit_seconds)
@@ -126,7 +141,7 @@ def run_compare(old_prefix, new_prefix):
         if differing:
             print(f"  {key}: differs on {differing} rings")
     print(
-        "  (no line above this one means geometry, intensity, their errors, stop codes and iteration counts are identical)"
+        f"  compared: {', '.join(UNCHANGED_KEYS)}\n  (no 'differs' line above means all of them are identical on every ring)"
     )
 
     had = (old.a4 != 0) | (old.b4 != 0)

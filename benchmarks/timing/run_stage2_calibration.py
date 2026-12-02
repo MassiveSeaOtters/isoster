@@ -296,7 +296,8 @@ def _isoster_end_to_end(image, spec, harmonics_enabled, output_path):
             "harmonic_conversion_valid": True,
         }
         if harmonics_enabled:
-            gradient = float(iso.get("grad", math.nan))
+            # isoster >= 1.4.0 divides the harmonics by grad_harmonic; earlier releases by grad.
+            gradient = float(iso.get("grad_harmonic", iso.get("grad", math.nan)))
             for order in ORDERS:
                 s_raw, c_raw = raw_from_bender(iso[f"a{order}"], iso[f"b{order}"], iso["sma"], gradient)
                 row[f"s{order}_raw_major"] = s_raw

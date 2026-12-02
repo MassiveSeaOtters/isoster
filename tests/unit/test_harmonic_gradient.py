@@ -171,7 +171,10 @@ def test_stored_denominator_is_the_centred_gradient_on_the_reported_ellipse():
 
 
 def test_harmonics_unchanged_by_flux_scale_and_background_offset():
-    """Multiplying the image or adding a constant must leave a_n, b_n where they were."""
+    """Multiplying the image or adding a constant must leave a_n, b_n where they were.
+
+    A guard, not a regression test: it held before the centred gradient too.
+    """
     image, _ = planted_mock()
     template = [geometry(sma) for sma in (30.0, 60.0)]
     reference = fit_image(image, config=fit_config(), template=template)["isophotes"]
@@ -203,3 +206,74 @@ def test_unmeasurable_denominator_means_unmeasured_harmonics():
 
     forced = fit_image(image, mask=mask, config=fit_config(), template=[geometry(sma)])["isophotes"][0]
     assert np.isnan(forced["b4"]) and np.isnan(forced["a3_err"])
+
+
+def test_denominator_follows_the_kernel_integrator_clipping_and_angle_mode_of_the_fit():
+    """Non-default settings: cubic read, median, asymmetric clipping, eccentric anomaly, variance map.
+
+    The expected value is rebuilt outside ``fit_isophote`` from the same public pieces; a
+    wrong kernel, integrator, clip threshold or angle mode moves it by 0.01 to several per cent.
+    """
+    from isoster.sampling import prepare_sampling_image
+
+    rng = np.random.default_rng(11)
+    image, _ = planted_mock()
+    image = image + rng.normal(0.0, 3.0, image.shape)
+    variance = np.full(image.shape, 9.0)
+    config = fit_config(
+        debug=True, integrator="median", use_eccentric_anomaly=True, nclip=2, sclip_low=2.0, sclip_high=2.5
+    )
+    isophotes = fit_image(image, config=config, variance_map=variance)["isophotes"]
+    sampling_image, order = prepare_sampling_image(image, "cubic")
+    settings = gradient_config(
+        integrator="median", use_eccentric_anomaly=True, sclip=config.sclip, nclip=2, sclip_low=2.0, sclip_high=2.5
+    )
+    no_mask = np.zeros(image.shape, dtype=bool)
+    checked = 0
+    for iso in isophotes:
+        if iso["stop_code"] != 0 or iso["sma"] < 10 or not np.isfinite(iso["grad_harmonic"]):
+            continue
+        expected = compute_harmonic_gradient(
+            sampling_image, no_mask, iso, settings, variance_map=variance, interpolation_order=order
+        )
+        assert iso["grad_harmonic"] == expected
+        wrong_integrator = compute_harmonic_gradient(
+            sampling_image,
+            no_mask,
+            iso,
+            dict(settings, integrator="mean"),
+            variance_map=variance,
+            interpolation_order=order,
+        )
+        checked += wrong_integrator != expected
+    assert checked >= 10  # the comparison can tell the settings apart
+
+
+def test_ring_stopped_for_too_many_clipped_samples_keeps_its_errors_and_columns():
+    """Stop code 1 after a first good iteration returns early; it must still carry what 1.3.0 gave it.
+
+    The geometry errors are computed after the loop, and this is the one return that
+    leaves before the end of the function.
+    """
+    rng = np.random.default_rng(3)
+    image, _ = planted_mock()
+    image = image + rng.normal(0.0, 5.0, image.shape)
+    # Small inward rings have few samples, so losing two of them already exceeds fflag.
+    config = fit_config(debug=True, fflag=0.02, nclip=3, sclip=2.0, minsma=0.0)
+    isophotes = fit_image(image, config=config)["isophotes"]
+    stopped = [iso for iso in isophotes if iso["stop_code"] == 1 and iso["niter"] > 1 and iso["sma"] > 0]
+    assert stopped, "the fixture no longer produces a stop-code-1 ring with a best iteration"
+    for iso in stopped:
+        assert iso["eps_err"] > 0 and iso["x0_err"] > 0
+        assert "grad_harmonic" in iso and np.isnan(iso["grad_harmonic"])
+        assert iso["a4"] == 0.0 and iso["b4"] == 0.0
+
+
+def test_nan_in_a_float_mask_counts_as_masked():
+    from isoster.sampling import _nearest_pixel_is_masked
+
+    mask = np.zeros((5, 5))
+    mask[2, 3] = np.nan
+    mask[1, 1] = 0.7
+    x, y = np.array([3.2, 1.0, 0.0]), np.array([1.9, 1.4, 0.0])
+    assert _nearest_pixel_is_masked(mask, x, y).tolist() == [True, True, False]

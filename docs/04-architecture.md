@@ -219,13 +219,12 @@ Two consequences of sharing the harmonic measurement are easy to get
 wrong in opposite directions:
 
 - **Harmonics are measured, not skipped.** When `compute_deviations` (or
-  `simultaneous_harmonics`) is on, the function measures the radial gradient
-  via `compute_gradient` and runs `compute_deviations` per order, so `a_n` /
-  `b_n` carry the same Bender normalization as regular mode and are directly
-  comparable with it. On identical rings with `use_lazy_gradient=False` the two
-  paths agree bit-for-bit; under the default lazy gradient the regular path may
-  normalize by a gradient reused from an earlier iteration, so they agree closely
-  instead (measured difference on one test ring: 0.7 %).
+  `simultaneous_harmonics`) is on, the function measures the harmonic gradient
+  via `compute_harmonic_gradient` (1.4.0; `compute_gradient` before) and runs
+  `compute_deviations` per order, so `a_n` / `b_n` carry the same Bender
+  normalization as regular mode and are directly comparable with it. Since
+  1.4.0 both paths measure that gradient on the ring's own ellipse, so the lazy
+  gradient no longer makes them differ (it did, by 0.7 % on one test ring).
 - **The gradient config is built from the effective arguments.** `integrator`
   and `use_eccentric_anomaly` come from the call, not from `config`, because
   the current ring was sampled and reduced by those arguments. Taking them from

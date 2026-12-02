@@ -296,8 +296,8 @@ def extract_forced_photometry(
     if include_harmonics:
         # The Bender denominator is the centred gradient measured for that
         # purpose (see compute_harmonic_gradient), the same one the free fit
-        # uses, on rings read the way this ring was read (forced photometry
-        # does not sigma-clip). It returns None when it cannot be measured, and
+        # uses, on rings read and clipped the way this ring was (gradient_config
+        # carries sclip and nclip). It returns None when it cannot be measured, and
         # the harmonics are then NaN: there is no fallback number that could
         # pass for a measurement.
         harmonic_gradient = compute_harmonic_gradient(
@@ -1096,8 +1096,11 @@ def compute_harmonic_gradient(
     Sersic profile with n >= 1) that one-sided slope is shallower than the
     slope at ``sma``, which made the harmonics too large: 13 % at the effective
     radius of a de Vaucouleurs profile with ``astep=0.1``, more further out.
-    The centred difference removes the leading error term; what is left is
-    below 1 % while ``astep * |dlnI/dlna|`` stays under 0.3. As a consequence
+    The centred difference removes the leading error term. What is left, on
+    Sersic mocks with ``astep=0.1``, is below 1 % while the logarithmic slope
+    ``-dlnI/dlna`` is under 3 and 2.4 % at most up to 5; beyond that, and for
+    larger steps, the slope comes out too steep and the harmonics too small
+    (5 % at a slope of 6). As a consequence
     isoster's a_n, b_n are smaller than photutils' by the ratio of the two
     slopes; see docs/03-algorithm.md, "Gradient of the harmonic normalization".
 
@@ -1282,6 +1285,22 @@ def _compute_posthoc_harmonics(
             best_geometry[f"b{n}"] = bn
             best_geometry[f"a{n}_err"] = an_err
             best_geometry[f"b{n}_err"] = bn_err
+
+
+def _store_geometry_errors(best_geometry, best_error_inputs):
+    """Compute the geometry errors of the best iteration and store them in best_geometry.
+
+    ``fit_isophote`` saves the inputs of :func:`compute_parameter_errors` each time an
+    iteration becomes the best one and calls this once on every way out that returns that
+    iteration, instead of computing errors that a later iteration would overwrite.
+    ``best_error_inputs`` is None when errors are switched off; the zeros stay.
+    """
+    if best_error_inputs is None:
+        return
+    error_arguments, error_options = best_error_inputs
+    errors = compute_parameter_errors(*error_arguments, **error_options)
+    for key, value in zip(("x0_err", "y0_err", "eps_err", "pa_err"), errors):
+        best_geometry[key] = value
 
 
 def fit_isophote(
@@ -1484,6 +1503,12 @@ def fit_isophote(
             if best_geometry is not None:
                 if best_isofit_harmonics_stored:
                     _zero_harmonics(best_geometry, harmonic_orders)
+                # This return leaves before the end of the function, so the geometry
+                # errors of the best iteration and the (unmeasured) harmonic gradient
+                # are filled in here.
+                _store_geometry_errors(best_geometry, best_error_inputs)
+                if debug:
+                    best_geometry["grad_harmonic"] = np.nan
                 best_geometry["stop_code"], best_geometry["niter"] = 1, niter  # STOP_CODE 1: Too many flagged pixels
                 return best_geometry
             else:
@@ -1976,12 +2001,7 @@ def fit_isophote(
         if full_photometry:
             _attach_full_photometry(best_geometry, image, mask_bool)
 
-    if best_error_inputs is not None:
-        error_arguments, error_options = best_error_inputs
-        for key, value in zip(
-            ("x0_err", "y0_err", "eps_err", "pa_err"), compute_parameter_errors(*error_arguments, **error_options)
-        ):
-            best_geometry[key] = value
+    _store_geometry_errors(best_geometry, best_error_inputs)
 
     # Harmonics are kept only on converged rings (stop 0, 2) whose gradient passes the
     # fitter's own test. Permissive geometry, the one tolerated exceedance and inward

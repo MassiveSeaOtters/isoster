@@ -52,6 +52,7 @@ EFFECTIVE_RADIUS = 40.0
 MINIMUM_SEMI_MINOR_AXIS = 12.0
 MAXIMUM_RELATIVE_STEP = 0.1
 POSITION_ANGLE = 0.5
+ZEROED_RINGS = []  # judged rings whose harmonic was stored as zero (not measured)
 MODES = [(3, "sin"), (3, "cos"), (4, "sin"), (4, "cos")]
 
 
@@ -83,7 +84,11 @@ def fit_ratios(sersic_index, ellipticity, mode, config_overrides, noise_sigma=0.
         relative_step = config.astep / sma if config.linear_growth else config.astep
         resolved = sma * (1.0 - ellipticity) >= MINIMUM_SEMI_MINOR_AXIS
         # The step limit applies to linear growth only; a geometric astep above 0.1 is a reported case.
-        if iso["stop_code"] != 0 or iso[stored_key] == 0.0 or not resolved:
+        if iso["stop_code"] != 0 or not resolved:
+            continue
+        if iso[stored_key] == 0.0:
+            # A converged, resolved ring without harmonics would hide a failure if skipped silently.
+            ZEROED_RINGS.append((sersic_index, ellipticity, mode, sma))
             continue
         if config.linear_growth and relative_step > MAXIMUM_RELATIVE_STEP:
             continue
@@ -139,6 +144,7 @@ def noiseless_grid():
                         f"{high:8.4f} ({high_old:6.4f}) {n_high:5d}" + ("   <-- outside acceptance" if failed else "")
                     )
     print(f"\nmocks outside the acceptance: {failures}")
+    print(f"converged, resolved rings stored without harmonics (noiseless grid): {len(ZEROED_RINGS)}")
     return failures
 
 

@@ -732,7 +732,10 @@ default `astep=0.1`, more further out (measured in single-band). Single-band
 fits stopped using this gradient for the harmonics in 1.4.0 (they divide by
 a centred difference on the reported ellipse); the multi-band fitter has not
 been changed yet, so its `a_n`, `b_n` are larger than single-band values of
-the same band by the ratio of the two gradients.
+the same band by the ratio of the two gradients. A multi-band call with a
+single band is handed to the single-band fitter and therefore already uses
+the centred gradient: on a de Vaucouleurs mock one band gives `b4` within
+1 % of the planted value and two identical bands give it 11 to 16 % high.
 
 See "Joint gradient weighting" below for why the bare `w_b` is wrong and
 where `W_b` is itself an approximation.

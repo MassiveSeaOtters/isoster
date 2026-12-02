@@ -110,15 +110,16 @@ def raw_from_autoprof(a_n: float, b_n: float, b0: float) -> tuple[float, float]:
 def raw_from_bender(a_n: float, b_n: float, sma: float, gradient: float) -> tuple[float, float]:
     """Recover raw ``(S_n, C_n)`` from Bender-normalized coefficients.
 
-    Inverts ``a_n = S_n / (sma * |gradient|)``. Exact for isoster and photutils
-    alike, since both store that same normalization.
+    Inverts ``a_n = S_n / (sma * |gradient|)``. Exact when ``gradient`` is the one
+    the tool divided by: photutils' ``grad``; isoster's ``grad_harmonic`` since
+    1.4.0 and its ``grad`` before.
     """
     factor = sma * abs(gradient)
     return a_n * factor, b_n * factor
 
 
 def bender_from_raw(s_n: float, c_n: float, sma: float, gradient: float) -> tuple[float, float]:
-    """Normalize raw amplitudes the way isoster and photutils do."""
+    """Normalize raw amplitudes by ``sma * |gradient|``; the tools differ in which gradient they use."""
     factor = sma * abs(gradient)
     if factor == 0:
         return float("nan"), float("nan")

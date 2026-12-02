@@ -2,7 +2,7 @@
 
     jobs    OUT.pkl             save 40 cutouts (image, mask, variance, start geometry); run from the
                                 sga_isoster root with SGA_ISOSTER_ROOT set and PYTHONPATH=scripts
-    save    JOBS.pkl REF.pkl    fit 11 configurations and store every value of every ring
+    save    JOBS.pkl REF.pkl    fit 12 configurations and store every value of every ring
     compare JOBS.pkl REF.pkl [KEYS]   refit and list the keys that differ at the bit level
                                 (KEYS: comma-separated keys to leave out, e.g. the harmonics)
     time    JOBS.pkl LABEL OUT.npy    wall time per galaxy of the bare default fit (minimum of 7
@@ -36,6 +36,8 @@ ARMS = {
     "bilinear": ({"sampling_interpolation": "bilinear"}, False, 10),
     "lock_reg": ({"lsb_auto_lock": True, "outer_reg_strength": 3.0, "sigma_bg": 0.002}, True, 10),
     "nomask": ({"permissive_geometry": True}, False, 10),
+    # Tight clipping limit: rings that stop with code 1 after a first good iteration.
+    "early_stop": ({"fflag": 0.02, "nclip": 3, "sclip": 2.0, "debug": True}, True, 10),
 }
 
 

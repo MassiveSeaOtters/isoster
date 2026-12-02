@@ -135,6 +135,9 @@ def _std(values, ddof=0):
 def _prepare_mask_float(mask):
     """Convert a boolean/integer mask to float64 once for map_coordinates.
 
+    The single-band ring read no longer needs this (1.4.0: it looks the mask
+    up directly); the multi-band sampler still does.
+
     ``scipy.ndimage.map_coordinates`` requires a floating-point array.
     Converting a large boolean mask on every call is the dominant cost
     when a mask is supplied. Pre-converting here avoids repeated
