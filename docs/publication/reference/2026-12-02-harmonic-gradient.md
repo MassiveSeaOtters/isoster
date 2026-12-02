@@ -99,8 +99,9 @@ the two gradients, which depends on the profile; there is no fixed conversion fa
 Script: `sga_check.py`, 200 galaxies of `bm1r2_batch01` (every tenth), campaign settings,
 fitted with 1.3.0 and with 1.4.0.
 
-- 13,012 rings in both. Geometry, intensity, their errors, stop codes and iteration counts
-  are identical on every ring.
+- 13,012 rings in both. Geometry, intensity, their errors (centre errors included), the
+  fit's gradient and its relative error, stop codes and iteration counts are identical on
+  every ring.
 - 10,805 rings stored harmonics in 1.3.0 and 10,801 in 1.4.0. The four lost rings are in
   four galaxies at a median of 2.9 R_ref, with a median relative gradient error of 0.44.
 - Factor by which the 1.3.0 harmonics were larger, on the 7,650 rings with a relative
@@ -149,15 +150,19 @@ code versions timed in turn, twice.
 
 | | variance map off | variance map on |
 |---|---|---|
-| 1.3.0, median per galaxy | 83.8 ms | 88.7 ms |
-| speed-ups only | 59.3 ms | 62.5 ms |
-| 1.4.0 (speed-ups and the new gradient) | 63.0 ms | 67.9 ms |
-| 1.4.0 / 1.3.0, median of the per-galaxy ratios | 0.76 | 0.78 |
+| 1.3.0, median per galaxy | 85.5 ms | 90.5 ms |
+| 1.4.0 (speed-ups and the new gradient) | 64.4 ms | 68.1 ms |
+| 1.4.0 / 1.3.0, median of the per-galaxy ratios (largest) | 0.76 (0.87) | 0.77 (0.85) |
 | cost of the new gradient alone, median (largest) | +7.9 % (+12.5 %) | +9.1 % (+13.6 %) |
 
-The speed-ups change no result: in 11 configurations (default, variance map, debug with
+The last row comes from an earlier session of the same harness that also timed the
+commit with the speed-ups but without the new gradient (medians 59.3 and 62.5 ms against
+83.8 and 88.7 ms for 1.3.0 in that session).
+
+The speed-ups change no result: in 12 configurations (default, variance map, debug with
 aperture photometry, eccentric anomaly, both ISOFIT modes, median integrator, no clipping
-with the lazy gradient off, bilinear sampling, LSB lock with regularization, no mask)
+with the lazy gradient off, bilinear sampling, LSB lock with regularization, no mask, and
+a tight clipping limit that stops 187 rings with code 1 after a first good iteration)
 every stored value of every ring equals the 1.3.0 value bit for bit, and with the new
 gradient every value except the harmonics does. They are: a direct nearest-pixel mask
 lookup in place of an interpolated float copy of the mask rebuilt for every ring; the
@@ -172,6 +177,34 @@ eccentric-anomaly configuration 7 of 528 rings changed stop code.
 The timings archived for the technical chapter (`benchmarks/draft_timings`,
 `benchmarks/performance`) were not re-run; they describe earlier releases and are now
 conservative.
+
+## Independent review
+
+A reviewer who had the code and the diff but none of the results fitted 181 further cases
+(9,540 rings) under both versions. Two defects of the branch were found and fixed before
+this record was closed: a ring stopping with code 1 after a first good iteration returned
+without its geometry errors and without the `grad_harmonic` column, and a NaN in a float
+mask was read as a good pixel. Both have regression tests, and the first has its own
+configuration in `sga_bare_fit.py`. Benchmark code that converts `a_n` back to raw
+amplitudes now uses `grad_harmonic`.
+
+## Limits of the new gradient
+
+- Where the profile is steep the harmonics are now slightly too small: 2.4 % at most up to
+  a logarithmic slope of 5, about 5 % at 6, 15 % at 12 (`astep = 0.1`).
+- With linear steps that are large against the radius the two rings are far apart (a
+  4 px step at sma = 2 px reads rings at 0.67 and 6 px).
+- Forced photometry tests only that the harmonic gradient is negative, not that it is
+  significant. On a ring of pure noise it stores `NaN` or a large meaningless value. A
+  free fit withholds such rings through the `maxgerr` rule.
+- A comparison ring is rejected only when it is empty, not when few of its samples survive.
+- The errors of `a_n`, `b_n` do not include the uncertainty of the gradient.
+- A free fit stores 0.0 for a harmonic it could not measure, forced photometry `NaN`
+  (unchanged; the `a_n_err` columns tell a zero from a measurement).
+- A multi-band call with a single band is handed to the single-band fitter and uses the
+  centred gradient; with two or more bands the one-sided gradient is used. On a de
+  Vaucouleurs mock one band gives b4 within 1 % of the planted value and two identical
+  bands give it 11 to 16 % high.
 
 ## Not done
 
