@@ -15,7 +15,9 @@ dependencies = [
     "astropy",
     "matplotlib",
     "pyyaml",
-    "pydantic>=2.0"
+    "pydantic>=2.0",
+    # the compiled ring iteration (isoster/numba_kernels.py); the fit runs without it at half the speed
+    "numba>=0.60",
 ]
 
 [project.optional-dependencies]
@@ -26,7 +28,6 @@ dev = [
     "pytest>=8.0",
     "photutils>=1.10; python_version >= '3.9'",
     "scikit-image>=0.22; python_version >= '3.9'",
-    "numba>=0.60; python_version >= '3.9'",
     "ruff>=0.6; python_version >= '3.9'",
     "pre-commit>=3.8; python_version >= '3.9'",
     "asdf>=3.0",

@@ -52,8 +52,10 @@ ring and 7.0 µs compiled; on a 358-sample ring 36.5 + 6.5 + 32.3 + 7.1 µs agai
 With the SGA campaign settings (debug columns, variance map, 8 processes; indicative only)
 the median fit went from 93 to 56 ms per galaxy.
 
-**Without numba there is no gain.** numba is in the `dev` extra, not in the core
-dependencies; an environment without it runs the 1.4.0 code path.
+**Without numba there is no gain.** Through 1.4.0 numba came only with the `dev` extra, so a
+plain installation (the SGA campaign environment among them) never used any compiled kernel.
+1.4.1 makes it a core dependency (user decision, 2026-12-02); an environment where it cannot
+be imported runs the 1.4.0 code path.
 
 ## How far results move
 

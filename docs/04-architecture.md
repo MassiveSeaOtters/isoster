@@ -303,8 +303,8 @@ five-term fit and the scatter of its residuals) run in one compiled call,
 samples (every ring below 10 px) that chain cost about ten times its own arithmetic. The rest
 of the iteration (gradient, geometry step, convergence test, bookkeeping) is unchanged Python.
 
-- **When it is used.** numba is installed (it is in the `dev` extra, not in the core
-  dependencies) and not disabled with `NUMBA_DISABLE_JIT=1`; the ring is sampled in polar
+- **When it is used.** numba can be imported (a core dependency since 1.4.1; before, it
+  came only with the `dev` extra) and is not disabled with `NUMBA_DISABLE_JIT=1`; the ring is sampled in polar
   angle (`use_eccentric_anomaly=False`); the in-loop ISOFIT solve is off; the image (or its
   spline coefficients) and the variance map are native floating-point arrays; the mask is
   `None` or a boolean array of the image's shape. Cubic and bilinear reads, fits with and
