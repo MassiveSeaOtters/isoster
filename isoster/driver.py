@@ -319,7 +319,14 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
         result[f"b{order}_err"] = 0.0
     if debug:
         result.update(
-            {"ndata": 1 if valid else 0, "nflag": 0, "grad": np.nan, "grad_error": np.nan, "grad_r_error": np.nan}
+            {
+                "ndata": 1 if valid else 0,
+                "nflag": 0,
+                "grad": np.nan,
+                "grad_error": np.nan,
+                "grad_r_error": np.nan,
+                "grad_harmonic": np.nan,
+            }
         )
     return result
 

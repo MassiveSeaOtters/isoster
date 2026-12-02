@@ -58,7 +58,13 @@ def raw_polar_carrier(table, tool):
                 )
                 sine, cosine = rotate_raw_to_major_axis(sine, cosine, order, row["pa"])
             else:
-                sine, cosine = raw_from_bender(row[f"a{order}"], row[f"b{order}"], row["sma"], row["grad"])
+                # Profiles written by isoster >= 1.4.0 carry grad_harmonic, the gradient their
+                # harmonics were divided by; earlier profiles were divided by grad. Where
+                # grad_harmonic is NaN the harmonics are zero and any finite gradient serves.
+                denominator_gradient = row.get("grad_harmonic", np.nan)
+                if not np.isfinite(denominator_gradient):
+                    denominator_gradient = row["grad"]
+                sine, cosine = raw_from_bender(row[f"a{order}"], row[f"b{order}"], row["sma"], denominator_gradient)
             if not np.isfinite([sine, cosine]).all():
                 raise ValueError("Missing raw harmonic amplitude; cannot treat it as zero")
             carrier[f"a{order}"], carrier[f"b{order}"] = sine / row["sma"], cosine / row["sma"]

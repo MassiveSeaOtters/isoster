@@ -9,7 +9,9 @@ import numpy as np
 from ._shared import (  # noqa: F401
     _prepare_mask_float,
     _ring_statistic_and_variance,
+    _std,
     _tikhonov_alpha,
+    _var,
     _weighted_mean_variance,
 )
 from .config import IsosterConfig
@@ -127,9 +129,6 @@ def extract_forced_photometry(
     Returns:
         dict: Isophote structure with intensity from the target image.
     """
-    # Pre-convert mask to float64 once (avoids repeated allocation in map_coordinates)
-    mask = _prepare_mask_float(mask)
-
     # Determine whether to include harmonic keys and which orders
     if config is not None:
         include_harmonics = config.compute_deviations or config.simultaneous_harmonics
@@ -256,27 +255,31 @@ def extract_forced_photometry(
 
     # Higher-order harmonics. The geometry is fixed here, but the harmonic
     # solve is the same one the free path runs after convergence, and it needs
-    # the same Bender denominator (sma * |dI/da|) -- so the radial gradient has
+    # the same Bender denominator (sma * |dI/da|) -- so a radial gradient has
     # to be measured even though nothing is being fitted.
     debug = bool(getattr(config, "debug", False)) if config is not None else False
     gradient = None
     gradient_error = None
-    gradient_status = None
-    if include_harmonics or debug:
-        # Build the gradient's configuration from the *effective arguments*,
-        # not from the config object. The current ring was sampled and reduced
-        # according to `integrator` and `use_eccentric_anomaly` as passed; a
-        # comparison ring following different settings would make the Bender
-        # numerator and denominator describe two different ring statistics.
-        # Only the radial-step settings, which have no argument, come from
-        # config.
-        gradient_config = {
-            "astep": getattr(config, "astep", _DEFAULT_GRADIENT_CONFIG.astep),
-            "linear_growth": getattr(config, "linear_growth", _DEFAULT_GRADIENT_CONFIG.linear_growth),
-            "integrator": integrator,
-            "use_eccentric_anomaly": use_eccentric_anomaly,
-        }
-        gradient, gradient_error, gradient_status = compute_gradient(
+    # Build the gradient's configuration from the *effective arguments*,
+    # not from the config object. The current ring was sampled and reduced
+    # according to `integrator` and `use_eccentric_anomaly` as passed; a
+    # comparison ring following different settings would make the Bender
+    # numerator and denominator describe two different ring statistics.
+    # Only the radial-step settings, which have no argument, come from
+    # config.
+    gradient_config = {
+        "astep": getattr(config, "astep", _DEFAULT_GRADIENT_CONFIG.astep),
+        "linear_growth": getattr(config, "linear_growth", _DEFAULT_GRADIENT_CONFIG.linear_growth),
+        "integrator": integrator,
+        "use_eccentric_anomaly": use_eccentric_anomaly,
+        # Read by compute_harmonic_gradient only: its rings are clipped as this ring was.
+        "sclip": sclip,
+        "nclip": nclip,
+    }
+    if debug:
+        # The one-sided gradient a free fit would use here, for the diagnostic
+        # columns only; it normalizes nothing.
+        gradient, gradient_error = compute_gradient(
             sampling_image,
             mask,
             {"x0": x0, "y0": y0, "sma": sma, "eps": eps, "pa": pa},
@@ -287,22 +290,31 @@ def extract_forced_photometry(
             variance_map=variance_map,
             variance_map_prepared=variance_map_prepared,
             interpolation_order=interpolation_order,
-            return_status=True,
         )
 
+    harmonic_gradient = None
     if include_harmonics:
-        # Only a genuinely measured gradient may serve as the Bender
-        # denominator. The fallbacks return ordinary-looking numbers -- -1.0,
-        # or a scaled previous gradient -- and normalizing by one yields a
-        # plausible, well-scaled, meaningless coefficient that nothing
-        # downstream can detect. Test the status, never the value: -1.0 is
-        # itself a legal gradient.
-        if gradient_status != GRADIENT_MEASURED or not np.isfinite(gradient) or gradient == 0.0:
+        # The Bender denominator is the centred gradient measured for that
+        # purpose (see compute_harmonic_gradient), the same one the free fit
+        # uses, on rings read and clipped the way this ring was (gradient_config
+        # carries sclip and nclip). It returns None when it cannot be measured, and
+        # the harmonics are then NaN: there is no fallback number that could
+        # pass for a measurement.
+        harmonic_gradient = compute_harmonic_gradient(
+            sampling_image,
+            mask,
+            {"x0": x0, "y0": y0, "sma": sma, "eps": eps, "pa": pa},
+            gradient_config,
+            variance_map=variance_map,
+            variance_map_prepared=variance_map_prepared,
+            interpolation_order=interpolation_order,
+        )
+        if harmonic_gradient is None:
             result.update(_unmeasured_harmonic_fields(harmonic_orders))
         else:
             for order in harmonic_orders:
                 a_n, b_n, a_err, b_err, deviation_status = compute_deviations(
-                    phi, intens, sma, gradient, order, variances=variances, return_status=True
+                    phi, intens, sma, harmonic_gradient, order, variances=variances, return_status=True
                 )
                 if deviation_status != DEVIATIONS_MEASURED:
                     # Singular and underdetermined solves also return zeros,
@@ -326,6 +338,7 @@ def extract_forced_photometry(
                     if (gradient_error is not None and gradient is not None and gradient < 0)
                     else np.nan
                 ),
+                "grad_harmonic": harmonic_gradient if harmonic_gradient is not None else np.nan,
             }
         )
     return result
@@ -419,14 +432,14 @@ def sigma_clip(phi, intens, sclip=3.0, nclip=0, sclip_low=None, sclip_high=None,
     for _ in range(nclip):
         if len(intens_c) < 3:
             break
-        mean = np.mean(intens_c)
-        std = np.std(intens_c)
+        mean = np.add.reduce(intens_c) / intens_c.size  # np.mean without its wrapper
+        std = _std(intens_c)
 
         lower = mean - s_low * std
         upper = mean + s_high * std
 
         mask = (intens_c >= lower) & (intens_c <= upper)
-        n_clipped = len(intens_c) - np.sum(mask)
+        n_clipped = len(intens_c) - np.count_nonzero(mask)
 
         if n_clipped == 0:
             break
@@ -631,7 +644,7 @@ def compute_deviations(phi, intens, sma, gradient, order, variances=None, return
             model = coeffs[0] + coeffs[1] * s_n + coeffs[2] * c_n
             if len(intens) <= len(coeffs):
                 return (0.0, 0.0, 0.0, 0.0, DEVIATIONS_UNDERDETERMINED) if return_status else (0.0, 0.0, 0.0, 0.0)
-            var_residual = np.var(intens - model, ddof=len(coeffs))
+            var_residual = _var(intens - model, ddof=len(coeffs))
             covariance = ata_inv * var_residual
             errors = np.sqrt(np.diagonal(covariance))
 
@@ -1051,6 +1064,102 @@ def compute_gradient(
     return (gradient, gradient_error, status) if return_status else (gradient, gradient_error)
 
 
+def compute_harmonic_gradient(
+    image,
+    mask,
+    geometry,
+    config,
+    variance_map=None,
+    variance_map_prepared=False,
+    interpolation_order=1,
+):
+    """Radial intensity gradient at ``sma`` used to normalize a_n and b_n.
+
+    The stored harmonics are raw amplitudes divided by ``sma * |dI/da|``. This
+    is the ``dI/da`` of that division, and of nothing else: the fit keeps its
+    own gradient (:func:`compute_gradient`) for the geometry steps, the
+    ``maxgerr`` test and the geometry errors.
+
+    It is a centred difference between the rings just inside and just outside
+    ``sma`` on the same ellipse, placed symmetrically in log radius::
+
+        (I(sma * (1 + r)) - I(sma / (1 + r))) / (sma * (1 + r) - sma / (1 + r))
+
+    with ``r = astep`` for geometric steps and ``r = astep / sma`` for linear
+    ones, so the outer ring is the next radius of the fit's own grid in both
+    cases. The log-symmetric pair is exact for a profile falling as 1/a, and on
+    Sersic mocks it is 1 to 2 % closer to the true slope than the pair
+    ``sma -/+ step``.
+
+    :func:`compute_gradient` uses the photutils rule, the difference between
+    ``sma`` and the next ring outward. On a profile that flattens outward (any
+    Sersic profile with n >= 1) that one-sided slope is shallower than the
+    slope at ``sma``, which made the harmonics too large: 13 % at the effective
+    radius of a de Vaucouleurs profile with ``astep=0.1``, more further out.
+    The centred difference removes the leading error term. What is left, on
+    Sersic mocks with ``astep=0.1``, is below 1 % while the logarithmic slope
+    ``-dlnI/dlna`` is under 3 and 2.4 % at most up to 5; beyond that, and for
+    larger steps, the slope comes out too steep and the harmonics too small
+    (5 % at a slope of 6). As a consequence
+    isoster's a_n, b_n are smaller than photutils' by the ratio of the two
+    slopes; see docs/03-algorithm.md, "Gradient of the harmonic normalization".
+
+    Both rings are read, clipped and averaged the way the fitted ring is.
+
+    Args:
+        image: The array the rings are read from (``sampling_image`` of the fit).
+        mask: 2D mask (True = bad pixel) or None.
+        geometry: dict with keys {x0, y0, sma, eps, pa}; the reported ellipse.
+        config: dict with keys {astep, linear_growth, integrator,
+            use_eccentric_anomaly} and, optionally, the sigma-clipping keys
+            {sclip, nclip, sclip_low, sclip_high} (no clipping when absent).
+        variance_map: Per-pixel variance, used only to drop the samples the
+            fit also drops (non-finite or non-positive variance).
+        variance_map_prepared, interpolation_order: as in
+            :func:`isoster.sampling.extract_isophote_data`.
+
+    Returns:
+        float or None: the gradient, or None when it is not a usable
+        denominator: a ring is empty or outside the image, or the result is
+        not a finite negative number. A caller
+        must then report the harmonics as not measured rather than fall back
+        on another slope.
+    """
+    sma = geometry["sma"]
+    relative_step = config["astep"] / sma if config["linear_growth"] else config["astep"]
+    inner_sma, outer_sma = sma / (1.0 + relative_step), sma * (1.0 + relative_step)
+
+    ring_values = []
+    for ring_sma in (inner_sma, outer_sma):
+        data = extract_isophote_data(
+            image,
+            mask,
+            geometry["x0"],
+            geometry["y0"],
+            ring_sma,
+            geometry["eps"],
+            geometry["pa"],
+            use_eccentric_anomaly=config["use_eccentric_anomaly"],
+            variance_map=variance_map,
+            variance_map_prepared=variance_map_prepared,
+            interpolation_order=interpolation_order,
+        )
+        intens = sigma_clip(
+            data.angles,
+            data.intens,
+            config.get("sclip", 3.0),
+            config.get("nclip", 0),
+            config.get("sclip_low"),
+            config.get("sclip_high"),
+        )[1]
+        if intens.size == 0:
+            return None
+        ring_values.append(_ring_statistic_and_variance(intens, None, config["integrator"])[0])
+
+    gradient = (ring_values[1] - ring_values[0]) / (outer_sma - inner_sma)
+    return float(gradient) if np.isfinite(gradient) and gradient < 0 else None
+
+
 def compute_aperture_photometry(image, mask, x0, y0, sma, eps, pa):
     """
     Compute total flux and pixel counts within elliptical and circular apertures.
@@ -1140,52 +1249,28 @@ def _zero_harmonics(geometry, harmonic_orders):
 
 
 def _compute_posthoc_harmonics(
-    best_geometry,
-    angles,
-    intens,
-    gradient,
-    best_angles,
-    best_intens,
-    best_gradient,
-    sma,
-    harmonic_orders,
-    isofit_mode,
-    simultaneous_harmonics,
-    variances=None,
-    best_variances=None,
+    best_geometry, angles, intens, gradient, sma, harmonic_orders, simultaneous_harmonics, variances=None
 ):
-    """Compute post-hoc harmonic deviations and store them in best_geometry.
+    """Measure the harmonic deviations of the reported ring and store them in best_geometry.
 
-    Called after convergence (stop_code=0 via harmonic or geometry criteria)
-    or after max-iteration fallback (stop_code=2). The harmonics are measured on
-    the saved samples and gradient of the best iteration, the one whose geometry
-    and intensity the ring reports; the current-iteration arrays are a fallback
-    for a call with no saved data.
+    Called once per ring, after the loop, for stop codes 0 and 2. The samples are
+    those of the best iteration, the one whose geometry and intensity the ring
+    reports, and ``gradient`` is the one :func:`compute_harmonic_gradient`
+    measured on that same ellipse.
 
     Args:
         best_geometry: Dict to update with harmonic coefficients (mutated in place).
-        angles: Current-iteration angle array (psi in EA mode, phi otherwise).
-        intens: Current-iteration intensity array.
-        gradient: Current-iteration gradient value.
-        best_angles: Saved best-iteration angles (may be None).
-        best_intens: Saved best-iteration intensities (may be None).
-        best_gradient: Saved best-iteration gradient (may be None).
+        angles: Best-iteration angles (psi in EA mode, phi otherwise).
+        intens: Best-iteration intensities.
+        gradient: Gradient of the harmonic normalization.
         sma: Semi-major axis length.
         harmonic_orders: List of harmonic orders to compute (e.g. [3, 4]).
-        isofit_mode: 'in_loop' or 'original'.
-        simultaneous_harmonics: Whether to use simultaneous fitting.
-        variances: Current-iteration per-pixel variances (optional, for WLS).
-        best_variances: Saved best-iteration variances (optional, for WLS).
+        simultaneous_harmonics: Whether to fit all orders in one solve.
+        variances: Best-iteration per-pixel variances (optional, for WLS).
     """
-    use_best_data = best_angles is not None
-    posthoc_angles = best_angles if use_best_data else angles
-    posthoc_intens = best_intens if use_best_data else intens
-    posthoc_gradient = best_gradient if use_best_data else gradient
-    posthoc_variances = best_variances if use_best_data else variances
-
     if simultaneous_harmonics:
         sim_harmonics = fit_higher_harmonics_simultaneous(
-            posthoc_angles, posthoc_intens, sma, posthoc_gradient, harmonic_orders, variances=posthoc_variances
+            angles, intens, sma, gradient, harmonic_orders, variances=variances
         )
         for n in harmonic_orders:
             an, bn, an_err, bn_err = sim_harmonics.get(n, (0.0, 0.0, 0.0, 0.0))
@@ -1195,13 +1280,27 @@ def _compute_posthoc_harmonics(
             best_geometry[f"b{n}_err"] = bn_err
     else:
         for n in harmonic_orders:
-            an, bn, an_err, bn_err = compute_deviations(
-                posthoc_angles, posthoc_intens, sma, posthoc_gradient, n, variances=posthoc_variances
-            )
+            an, bn, an_err, bn_err = compute_deviations(angles, intens, sma, gradient, n, variances=variances)
             best_geometry[f"a{n}"] = an
             best_geometry[f"b{n}"] = bn
             best_geometry[f"a{n}_err"] = an_err
             best_geometry[f"b{n}_err"] = bn_err
+
+
+def _store_geometry_errors(best_geometry, best_error_inputs):
+    """Compute the geometry errors of the best iteration and store them in best_geometry.
+
+    ``fit_isophote`` saves the inputs of :func:`compute_parameter_errors` each time an
+    iteration becomes the best one and calls this once on every way out that returns that
+    iteration, instead of computing errors that a later iteration would overwrite.
+    ``best_error_inputs`` is None when errors are switched off; the zeros stay.
+    """
+    if best_error_inputs is None:
+        return
+    error_arguments, error_options = best_error_inputs
+    errors = compute_parameter_errors(*error_arguments, **error_options)
+    for key, value in zip(("x0_err", "y0_err", "eps_err", "pa_err"), errors):
+        best_geometry[key] = value
 
 
 def fit_isophote(
@@ -1237,10 +1336,9 @@ def fit_isophote(
     Returns:
         dict: The best fitted geometry and metadata for this isophote.
     """
-    # Pre-convert mask to float64 once for map_coordinates sampling.
-    # Keep the original bool mask for aperture photometry (_attach_full_photometry).
+    # The ring reads look the mask up directly, so it needs no float copy; the same
+    # array serves aperture photometry (_attach_full_photometry).
     mask_bool = mask
-    mask = _prepare_mask_float(mask)
     # Ring intensities are read from ``sampling_image`` (the raw image, or its cubic
     # spline coefficients from prepare_sampling_image); aperture photometry keeps
     # reading raw pixels from ``image``.
@@ -1307,10 +1405,13 @@ def fit_isophote(
     else:
         isofit_min_points = 6
     best_isofit_harmonics_stored = False
+    # Inputs of the geometry-error computation for the best iteration so far. The
+    # errors are computed once, after the loop, instead of on every improving iteration.
+    best_error_inputs = None
     # Saved data from best-geometry iteration for post-hoc harmonic fitting
     best_angles = None
     best_intens = None
-    best_gradient = None
+    best_integrator = integrator
     best_gradient_relative_error = None
     best_variances = None
 
@@ -1402,6 +1503,12 @@ def fit_isophote(
             if best_geometry is not None:
                 if best_isofit_harmonics_stored:
                     _zero_harmonics(best_geometry, harmonic_orders)
+                # This return leaves before the end of the function, so the geometry
+                # errors of the best iteration and the (unmeasured) harmonic gradient
+                # are filled in here.
+                _store_geometry_errors(best_geometry, best_error_inputs)
+                if debug:
+                    best_geometry["grad_harmonic"] = np.nan
                 best_geometry["stop_code"], best_geometry["niter"] = 1, niter  # STOP_CODE 1: Too many flagged pixels
                 return best_geometry
             else:
@@ -1429,6 +1536,7 @@ def fit_isophote(
                             "grad": np.nan,
                             "grad_error": np.nan,
                             "grad_r_error": np.nan,
+                            "grad_harmonic": np.nan,
                         }
                     )
                 return res
@@ -1531,7 +1639,7 @@ def fit_isophote(
             model = evaluate_harmonic_model(angles, coeffs, harmonic_orders)
         else:
             model = harmonic_function(angles, coeffs)
-        rms = np.std(intens - model)
+        rms = _std(intens - model)
         # 1-sigma error of a geometry harmonic amplitude on this ring (flux units):
         # root mean of the four geometry-harmonic variances. Both regularizations are
         # measured against it, which makes them independent of the image's flux units.
@@ -1602,7 +1710,7 @@ def fit_isophote(
             if wls_mode:
                 ols_var_residual = None
             elif len(intens) > n_fitted_params:
-                ols_var_residual = float(np.var(intens - model, ddof=n_fitted_params))
+                ols_var_residual = float(_var(intens - model, ddof=n_fitted_params))
             else:
                 # Exactly determined: the model passes through every point, so
                 # the data carry no information about the noise level. Report
@@ -1618,29 +1726,23 @@ def fit_isophote(
 
             # For ISOFIT in_loop, pass 5x5 sub-matrix and first 5 coefficients
             # so compute_parameter_errors uses correct dimensions
+            # Filled in after the loop from best_error_inputs (zeros when errors are off).
+            x0_err, y0_err, eps_err, pa_err = 0.0, 0.0, 0.0, 0.0
             if compute_errors:
                 cov_5x5 = cov_matrix[:5, :5] if (use_isofit_in_loop and cov_matrix is not None) else cov_matrix
-                coeffs_5 = coeffs[:5]
-                x0_err, y0_err, eps_err, pa_err = compute_parameter_errors(
-                    angles,
-                    intens,
-                    x0,
-                    y0,
-                    sma,
-                    eps,
-                    pa,
-                    gradient,
-                    gradient_error=gradient_error if cfg.use_corrected_errors else None,
-                    cov_matrix=cov_5x5,
-                    coeffs=coeffs_5,
-                    # No var_residual_floor here: the sigma_bg floor is already
-                    # baked into ols_var_residual above, so that the geometry and
-                    # higher-order errors cannot drift onto different scales.
-                    use_exact_covariance=wls_mode,
-                    residual_variance=ols_var_residual,
+                best_error_inputs = (
+                    (angles, intens, x0, y0, sma, eps, pa, gradient),
+                    dict(
+                        gradient_error=gradient_error if cfg.use_corrected_errors else None,
+                        cov_matrix=cov_5x5,
+                        coeffs=coeffs[:5],
+                        # No var_residual_floor here: the sigma_bg floor is already
+                        # baked into ols_var_residual above, so that the geometry and
+                        # higher-order errors cannot drift onto different scales.
+                        use_exact_covariance=wls_mode,
+                        residual_variance=ols_var_residual,
+                    ),
                 )
-            else:
-                x0_err, y0_err, eps_err, pa_err = 0.0, 0.0, 0.0, 0.0
             if eff_integrator == "median":
                 reported_intens = np.median(intens)
             else:
@@ -1671,38 +1773,27 @@ def fit_isophote(
             # Save best-iteration data for post-hoc ISOFIT original mode
             best_angles = angles.copy()
             best_intens = intens.copy()
-            best_gradient = gradient
+            best_integrator = eff_integrator
             best_gradient_relative_error = gradient_relative_error
             best_variances = variances.copy() if variances is not None else None
-            # ISOFIT in_loop: extract and store higher-order harmonics from the joint fit
-            if use_isofit_in_loop and gradient != 0:
-                factor = sma * abs(gradient)
-                if factor > 0:
-                    # WLS: cov_matrix is exact (A^T W A)^-1, no residual scaling
-                    # OLS: scale by the same residual variance the geometry
-                    # errors above use, so one fit yields one error scale.
+            # ISOFIT in_loop: keep the raw higher-order amplitudes of the joint fit
+            # (image flux units). They are divided by sma * |harmonic gradient|
+            # once, after the loop.
+            if use_isofit_in_loop:
+                # WLS: cov_matrix is exact (A^T W A)^-1, no residual scaling
+                # OLS: scale by the same residual variance the geometry
+                # errors use, so one fit yields one error scale.
+                if cov_matrix is not None:
+                    var_residual = 1.0 if wls_mode else ols_var_residual
+                for k, n_order in enumerate(harmonic_orders):
+                    best_geometry[f"a{n_order}"] = coeffs[5 + 2 * k]
+                    best_geometry[f"b{n_order}"] = coeffs[5 + 2 * k + 1]
                     if cov_matrix is not None:
-                        if wls_mode:
-                            var_residual = 1.0  # no scaling for WLS
-                        else:
-                            var_residual = ols_var_residual
-                    for k, n_order in enumerate(harmonic_orders):
-                        sin_coeff = coeffs[5 + 2 * k]
-                        cos_coeff = coeffs[5 + 2 * k + 1]
-                        best_geometry[f"a{n_order}"] = sin_coeff / factor
-                        best_geometry[f"b{n_order}"] = cos_coeff / factor
-                        if cov_matrix is not None:
-                            sin_err = (
-                                np.sqrt(cov_matrix[5 + 2 * k, 5 + 2 * k] * var_residual) if var_residual > 0 else 0.0
+                        for name, index in ((f"a{n_order}_err", 5 + 2 * k), (f"b{n_order}_err", 5 + 2 * k + 1)):
+                            best_geometry[name] = (
+                                np.sqrt(cov_matrix[index, index] * var_residual) if var_residual > 0 else 0.0
                             )
-                            cos_err = (
-                                np.sqrt(cov_matrix[5 + 2 * k + 1, 5 + 2 * k + 1] * var_residual)
-                                if var_residual > 0
-                                else 0.0
-                            )
-                            best_geometry[f"a{n_order}_err"] = sin_err / factor
-                            best_geometry[f"b{n_order}_err"] = cos_err / factor
-                    best_isofit_harmonics_stored = True
+                best_isofit_harmonics_stored = True
             if debug:
                 best_geometry.update(
                     {
@@ -1724,22 +1815,6 @@ def fit_isophote(
         if abs(max_amp) < conver * convergence_scale * effective_rms and i >= minit:
             stop_code = 0  # STOP_CODE 0: Converged successfully
             converged = True
-            if compute_deviations_flag and not best_isofit_harmonics_stored:
-                _compute_posthoc_harmonics(
-                    best_geometry,
-                    angles,
-                    intens,
-                    gradient,
-                    best_angles,
-                    best_intens,
-                    best_gradient,
-                    sma,
-                    harmonic_orders,
-                    isofit_mode,
-                    simultaneous_harmonics,
-                    variances=variances,
-                    best_variances=best_variances,
-                )
 
             # 6. FULL PHOTOMETRY (If requested)
             if full_photometry:
@@ -1889,22 +1964,6 @@ def fit_isophote(
             if stable_count >= cfg.geometry_stable_iters:
                 stop_code = 0
                 converged = True
-                if compute_deviations_flag and not best_isofit_harmonics_stored:
-                    _compute_posthoc_harmonics(
-                        best_geometry,
-                        angles,
-                        intens,
-                        gradient,
-                        best_angles,
-                        best_intens,
-                        best_gradient,
-                        sma,
-                        harmonic_orders,
-                        isofit_mode,
-                        simultaneous_harmonics,
-                        variances=variances,
-                        best_variances=best_variances,
-                    )
                 if full_photometry:
                     _attach_full_photometry(best_geometry, image, mask_bool)
                 break
@@ -1939,32 +1998,58 @@ def fit_isophote(
 
     if niter >= maxit and stop_code == 0 and not converged:
         stop_code = 2  # STOP_CODE 2: Reached max iterations without convergence
-        # Best-effort harmonic deviations from best-geometry iteration
-        if compute_deviations_flag and best_geometry is not None and not best_isofit_harmonics_stored:
-            _compute_posthoc_harmonics(
-                best_geometry,
-                angles,
-                intens,
-                gradient,
-                best_angles,
-                best_intens,
-                best_gradient,
-                sma,
-                harmonic_orders,
-                isofit_mode,
-                simultaneous_harmonics,
-                variances=variances,
-                best_variances=best_variances,
-            )
         if full_photometry:
             _attach_full_photometry(best_geometry, image, mask_bool)
 
+    _store_geometry_errors(best_geometry, best_error_inputs)
+
     # Harmonics are kept only on converged rings (stop 0, 2) whose gradient passes the
     # fitter's own test. Permissive geometry, the one tolerated exceedance and inward
-    # rings let a ring converge without it, and its a_n, b_n are then divided by a
-    # gradient the fit did not measure.
-    gradient_measured = best_gradient_relative_error is not None and best_gradient_relative_error <= maxgerr
-    if (compute_deviations_flag or simultaneous_harmonics) and (stop_code not in (0, 2) or not gradient_measured):
-        _zero_harmonics(best_geometry, harmonic_orders)
+    # rings let a ring converge without it, and its a_n, b_n would then be divided by
+    # a gradient the fit could not measure. They are normalized by a gradient measured
+    # for that purpose on the reported ellipse (compute_harmonic_gradient); when that
+    # one cannot be measured either, the harmonics are zero as well.
+    harmonic_gradient = None
+    if compute_deviations_flag or simultaneous_harmonics:
+        gradient_measured = best_gradient_relative_error is not None and best_gradient_relative_error <= maxgerr
+        if stop_code in (0, 2) and gradient_measured and best_angles is not None:
+            harmonic_gradient = compute_harmonic_gradient(
+                sampling_image,
+                mask,
+                best_geometry,
+                {
+                    "astep": astep,
+                    "linear_growth": linear_growth,
+                    "integrator": best_integrator,
+                    "use_eccentric_anomaly": use_eccentric_anomaly,
+                    "sclip": sclip,
+                    "nclip": nclip,
+                    "sclip_low": sclip_low,
+                    "sclip_high": sclip_high,
+                },
+                variance_map=variance_map,
+                variance_map_prepared=variance_map_prepared,
+                interpolation_order=interpolation_order,
+            )
+        if harmonic_gradient is None:
+            _zero_harmonics(best_geometry, harmonic_orders)
+        elif best_isofit_harmonics_stored:
+            factor = sma * abs(harmonic_gradient)
+            for n in harmonic_orders:
+                for key in (f"a{n}", f"b{n}", f"a{n}_err", f"b{n}_err"):
+                    best_geometry[key] /= factor
+        elif compute_deviations_flag:
+            _compute_posthoc_harmonics(
+                best_geometry,
+                best_angles,
+                best_intens,
+                harmonic_gradient,
+                sma,
+                harmonic_orders,
+                simultaneous_harmonics,
+                variances=best_variances,
+            )
+    if debug:
+        best_geometry["grad_harmonic"] = harmonic_gradient if harmonic_gradient is not None else np.nan
     best_geometry["stop_code"], best_geometry["niter"] = stop_code, niter
     return best_geometry

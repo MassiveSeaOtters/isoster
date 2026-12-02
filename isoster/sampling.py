@@ -185,6 +185,26 @@ def fill_non_finite_pixels(image):
     return image[tuple(nearest)]
 
 
+def _nearest_pixel_is_masked(mask, x, y):
+    """Return True for every sample whose nearest pixel is masked.
+
+    The nearest pixel is ``floor(coordinate + 0.5)``, the rule of
+    ``scipy.ndimage.map_coordinates(order=0)``, which this lookup replaces: it
+    gives the same answer inside the image, needs no float copy of the mask, and
+    costs about half the time. Outside the image the returned value is
+    arbitrary (indices are clipped); the caller must reject those samples
+    itself, which :func:`extract_isophote_data` does through the NaN the image
+    read returns there.
+
+    A boolean mask is used as it is. Any other dtype is good where the value is
+    below 0.5 and masked otherwise, NaN included, as the float-mask read did.
+    """
+    # Truncation equals floor for every coordinate above -0.5, i.e. inside the image.
+    flat_index = (y + 0.5).astype(np.intp) * mask.shape[1] + (x + 0.5).astype(np.intp)
+    values = mask.reshape(-1).take(flat_index, mode="clip")
+    return values if values.dtype == np.bool_ else ~(values < 0.5)
+
+
 def extract_isophote_data(
     image,
     mask,
@@ -259,21 +279,17 @@ def extract_isophote_data(
     x, y, psi, phi = compute_ellipse_coords(n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly)
 
     # VECTORIZED SAMPLING
-    coords = np.vstack([y, x])
+    coords = np.empty((2, n_samples))
+    coords[0] = y
+    coords[1] = x
     intens = map_coordinates(image, coords, order=interpolation_order, mode="constant", cval=np.nan, prefilter=False)
 
     # MASKING
-    # The mask must be a float array for map_coordinates. Callers should
-    # pre-convert with _prepare_mask_float() to avoid repeated allocation;
-    # the guard here handles any remaining bool/int arrays.
+    # A sample outside the image was read as NaN just above, so the finite test
+    # removes it whatever the mask lookup returns there.
+    valid = np.isfinite(intens)
     if mask is not None:
-        mask_f = mask if mask.dtype.kind == "f" else mask.astype(np.float64)
-        mask_vals = map_coordinates(mask_f, coords, order=0, mode="constant", cval=1.0)
-        valid = mask_vals < 0.5
-    else:
-        valid = np.ones_like(intens, dtype=bool)
-
-    valid &= np.isfinite(intens)
+        valid &= ~_nearest_pixel_is_masked(mask, x, y)
 
     # Sample variance map if provided.
     # A variance that is not finite or not strictly positive carries no usable
@@ -294,7 +310,7 @@ def extract_isophote_data(
             angles=psi[valid],  # ψ for harmonic fitting (Ciambur 2015)
             phi=phi[valid],  # Corresponding φ values, kept aligned with ψ samples
             intens=intens[valid],
-            radii=np.full(np.sum(valid), sma),
+            radii=np.full(np.count_nonzero(valid), sma),
             variances=sampled_variances,
         )
     else:
@@ -302,6 +318,6 @@ def extract_isophote_data(
             angles=phi[valid],  # φ for harmonic fitting (traditional)
             phi=phi[valid],  # φ for geometry (same as angles)
             intens=intens[valid],
-            radii=np.full(np.sum(valid), sma),
+            radii=np.full(np.count_nonzero(valid), sma),
             variances=sampled_variances,
         )

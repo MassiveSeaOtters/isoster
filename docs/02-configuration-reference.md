@@ -27,7 +27,7 @@ Quantities in result dicts and per-isophote rows use the following units through
 | `eps` (and `eps_err`) | dimensionless | `0 <= eps < 1`. |
 | `intens`, `intens_err`, `rms` | image flux units | Same units as the input image pixels. |
 | `a{n}`, `b{n}` (and errors) | dimensionless | Bender-style fractional-radius perturbations: raw harmonic amplitudes divided by `sma * \|gradient\|` (see the User Guide output reference for the sign convention). |
-| `grad`, `grad_error` | flux per pixel | Radial intensity gradient `dI/da`; `grad_r_error` is dimensionless. |
+| `grad`, `grad_error`, `grad_harmonic` | flux per pixel | `grad`: the fit's radial intensity gradient `dI/da` (one-sided); `grad_harmonic`: the centred gradient that normalizes `a{n}`, `b{n}` (1.4.0); `grad_r_error` is dimensionless. |
 | `tflux_e`, `tflux_c`, `cog`, `cog_annulus` | image flux units | Integrated fluxes. |
 | `npix_e`, `npix_c`, `ndata`, `nflag` | counts | Pixel/point counts. |
 
@@ -354,7 +354,7 @@ Toggle optional output quantities.
 | `compute_deviations` | `True` | `bool` | Calculate higher-order harmonic deviations (a3, b3, a4, b4, etc.) post-hoc. |
 | `full_photometry` | `False` | `bool` | Calculate aperture flux integration metrics (tflux_e, tflux_c, npix_e, npix_c). |
 | `compute_cog` | `False` | `bool` | Calculate curve-of-growth photometry (cog, cog_annulus, area_annulus, flag_cross, flag_negative_area). |
-| `debug` | `False` | `bool` | Include debug fields (ndata, nflag, grad, grad_error, grad_r_error) and enable verbose output. |
+| `debug` | `False` | `bool` | Include debug fields (ndata, nflag, grad, grad_error, grad_r_error, grad_harmonic) and enable verbose output. |
 
 **Interaction notes:**
 
@@ -744,11 +744,12 @@ The following limitations are documented based on the current implementation sta
 
 6. **Gradient estimator is tightly coupled.** The current gradient computation uses a
    fixed two-radius finite-difference scheme. Alternative estimators are not configurable.
-   The difference is one-sided (outward, between `sma` and the next radius step, as in
-   photutils). On a convex profile it underestimates `|dI/da|`, so normalized harmonic
-   amplitudes are biased high by `x / (1 - exp(-x))` with `x = astep * sma / h` for an
-   exponential of scale length `h`: 5 % at one scale length and 22 % at four for the
-   default `astep=0.1` (measured).
+   The fit's gradient is one-sided (outward, between `sma` and the next radius step, as in
+   photutils), which is too shallow on a profile that flattens outward. Since 1.4.0 the
+   stored harmonics no longer divide by it: they use a centred difference measured on the
+   reported ellipse (see the algorithm notes, "Gradient of the harmonic normalization").
+   The geometry steps, the `maxgerr` test and the geometry errors still use the one-sided
+   gradient.
 
 7. **Fixed sampling density formula.** Sampling density follows
    `max(64, int(2 * pi * sma))` and does not adapt to ellipticity, S/N, or local

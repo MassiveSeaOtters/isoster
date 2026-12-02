@@ -180,7 +180,7 @@ distinct because conflating them is how coefficients get normalized twice:
 | Symbol | Meaning | Where it lives |
 |---|---|---|
 | $A_n^\mathrm{raw}$, $B_n^\mathrm{raw}$ | Raw fit amplitudes, in intensity units | Internal to the harmonic solve; never stored or plotted in single-band |
-| $a_n$, $b_n$ | Stored coefficients: raw amplitudes divided by $a\,\lvert dI/da\rvert$ (`sma * abs(gradient)`, `isoster/fitting.py`). Signed, dimensionless, a fractional *radial* displacement of the isophote. Coincides with the Bender form $-A_n^\mathrm{raw}/(a\,dI/da)$ whenever the gradient is negative — the normal outward-declining case — and differs from it in sign on the rare positive-gradient row | The results-dict keys `a3`, `b3`, `a4`, … |
+| $a_n$, $b_n$ | Stored coefficients: raw amplitudes divided by $a\,\lvert dI/da\rvert$ (`sma * abs(gradient)`, `isoster/fitting.py`; since 1.4.0 the gradient is the centred `grad_harmonic`, not the fit's one-sided `grad`). Signed, dimensionless, a fractional *radial* displacement of the isophote. Coincides with the Bender form $-A_n^\mathrm{raw}/(a\,dI/da)$ whenever the gradient is negative — the normal outward-declining case — and differs from it in sign on the rare positive-gradient row | The results-dict keys `a3`, `b3`, `a4`, … |
 | $\sqrt{a_n^2 + b_n^2}$ | Combined amplitude. Non-negative and dimensionless | Computed at plot time in `harmonic_mode="amplitude"` |
 
 Lowercase means normalized: the label on a figure matches the column name in

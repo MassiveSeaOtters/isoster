@@ -219,13 +219,12 @@ Two consequences of sharing the harmonic measurement are easy to get
 wrong in opposite directions:
 
 - **Harmonics are measured, not skipped.** When `compute_deviations` (or
-  `simultaneous_harmonics`) is on, the function measures the radial gradient
-  via `compute_gradient` and runs `compute_deviations` per order, so `a_n` /
-  `b_n` carry the same Bender normalization as regular mode and are directly
-  comparable with it. On identical rings with `use_lazy_gradient=False` the two
-  paths agree bit-for-bit; under the default lazy gradient the regular path may
-  normalize by a gradient reused from an earlier iteration, so they agree closely
-  instead (measured difference on one test ring: 0.7 %).
+  `simultaneous_harmonics`) is on, the function measures the harmonic gradient
+  via `compute_harmonic_gradient` (1.4.0; `compute_gradient` before) and runs
+  `compute_deviations` per order, so `a_n` / `b_n` carry the same Bender
+  normalization as regular mode and are directly comparable with it. Since
+  1.4.0 both paths measure that gradient on the ring's own ellipse, so the lazy
+  gradient no longer makes them differ (it did, by 0.7 % on one test ring).
 - **The gradient config is built from the effective arguments.** `integrator`
   and `use_eccentric_anomaly` come from the call, not from `config`, because
   the current ring was sampled and reduced by those arguments. Taking them from
@@ -256,13 +255,14 @@ status. Default `False` keeps every existing caller unchanged.
 - `DEVIATIONS_MEASURED` / `DEVIATIONS_UNDERDETERMINED` / `DEVIATIONS_SINGULAR` /
   `DEVIATIONS_NO_FACTOR`
 
-Forced photometry writes a harmonic only when the gradient status is
-`GRADIENT_MEASURED` **and** that order's deviation status is
-`DEVIATIONS_MEASURED`; anything else yields `NaN` for that order. The status is
+Forced photometry writes a harmonic only when `compute_harmonic_gradient` returns a
+gradient (1.4.0; before, when the status of the fit's gradient was `GRADIENT_MEASURED`)
+**and** that order's deviation status is `DEVIATIONS_MEASURED`; anything else yields `NaN`
+for that order. The status is
 per order, so one degenerate order does not invalidate the others.
 
-`grad` / `grad_error` / `grad_r_error` are exposed under `debug=True`, matching
-the regular path.
+`grad` / `grad_error` / `grad_r_error` / `grad_harmonic` are exposed under `debug=True`,
+matching the regular path.
 
 Regression coverage: `tests/unit/test_forced_photometry_harmonics.py`.
 
@@ -453,11 +453,19 @@ thing this downstream logic consumes — but it means fitted gradients on border
 isophotes with heteroscedastic variance maps can shift as a result of this change, not only
 their reported uncertainty.
 
-**One-sided gradient.** The gradient is a one-sided (outward) difference between `sma` and
-the next radius step, as in photutils. On a convex profile it underestimates |dI/da|, so
-normalized harmonic amplitudes are biased high by x/(1 − exp(−x)) with x = `astep`·`sma`/h
-for an exponential of scale length h: 5 % at one scale length and 22 % at four for the
-default `astep=0.1` (measured).
+**Two gradients (1.4.0).** `compute_gradient` is the fit's gradient: a one-sided (outward)
+difference between `sma` and the next radius step, as in photutils, used for the geometry
+steps, the `maxgerr` test, the LSB lock and the geometry errors. It is too shallow on a
+profile that flattens outward, so it no longer normalizes the harmonics.
+`compute_harmonic_gradient` does: a centred difference between the rings at
+`sma / (1 + r)` and `sma * (1 + r)` on the reported ellipse, read, clipped and averaged like
+the fitted ring. `fit_isophote` calls it once, after the loop, for rings with stop code 0 or
+2 that pass the `maxgerr` rule, and divides the harmonics of all three free-fit paths by it
+there (post-hoc, simultaneous post-hoc, and the raw in-loop ISOFIT amplitudes kept from the
+best iteration). `extract_forced_photometry` uses the same function. It returns `None` when
+it cannot be measured; the harmonics are then 0.0 (free fit) or `NaN` (forced), never
+normalized by another gradient. Canonical description and numbers: `docs/03-algorithm.md`,
+"Gradient of the harmonic normalization".
 
 ## Stop Codes (Implemented Semantics)
 
@@ -498,7 +506,7 @@ Each isophote row includes geometry/intensity fields and optional blocks dependi
 - Harmonic deviations (`compute_deviations` or `simultaneous_harmonics`): `a{n}`, `b{n}`, `a{n}_err`, `b{n}_err` for requested `harmonic_orders`.
 - Full aperture photometry (`full_photometry` or `debug`): `tflux_e`, `tflux_c`, `npix_e`, `npix_c`.
 - CoG (`compute_cog` in regular mode): `cog`, `cog_annulus`, `area_annulus`, `flag_cross`, `flag_negative_area`. Since 1.2.4 `area_annulus` is the area a ring adds beyond the largest ellipse inside it (never negative, and a ring after a shrunken one is not counted twice), and a NaN central pixel no longer turns the whole curve NaN.
-- Debug diagnostics (`debug`): `ndata`, `nflag`, `grad`, `grad_error`, `grad_r_error`.
+- Debug diagnostics (`debug`): `ndata`, `nflag`, `grad`, `grad_error`, `grad_r_error`, `grad_harmonic` (1.4.0: the centred gradient that normalizes the harmonics; NaN where they are not measured).
 - Automatic LSB geometry lock (`lsb_auto_lock`): per-isophote `lsb_locked` (bool) and a single `lsb_auto_lock_anchor=True` marker on the first locked isophote (`False` everywhere else, including inward isophotes and the central pixel, so the schema is uniform). Top-level result dict also gains `lsb_auto_lock`, `lsb_auto_lock_sma`, `lsb_auto_lock_anchor_sma` (the true geometry anchor, which the marker does not identify), and `lsb_auto_lock_count`.
 - Outer regularization (`use_outer_center_regularization`): the top-level result dict gains `use_outer_center_regularization` (echo) and nothing else. No per-isophote fields are added. The reference keys `outer_reg_x0_ref`, `outer_reg_y0_ref`, `outer_reg_eps_ref`, `outer_reg_pa_ref` of 1.2.x were removed in 1.3.0.
 

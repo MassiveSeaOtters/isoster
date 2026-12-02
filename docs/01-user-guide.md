@@ -466,7 +466,7 @@ With the default `harmonic_orders=[3, 4]`, this produces: `a3`, `b3`, `a3_err`, 
 
 **When a value is 0.0.** In regular fitting, harmonics are reported only for rings with stop code 0 or 2 whose relative gradient error is within `maxgerr` (1.2.0); every other ring, and the central pixel, stores 0.0 for `a{n}`, `b{n}` and their errors. A measured harmonic never has a zero error, so the error columns tell the two apart. With `simultaneous_harmonics=True` and `isofit_mode='original'` the columns are filled only when `compute_deviations=True`. The values are measured on the samples and gradient of the best iteration, the one whose geometry and intensity the ring reports (1.2.4). Forced photometry uses `NaN`, not 0.0, for an unmeasured harmonic and does not apply the `maxgerr` rule.
 
-**Normalization convention.** Stored `a{n}`/`b{n}` are the raw harmonic amplitudes divided by `sma × |gradient|` (absolute value of the radial intensity gradient), making them dimensionless fractional-radius perturbations. This coincides with the Bender et al. form `-A_n/(a · dI/da)` whenever the gradient is negative (the normal case of an outward-declining profile); on rare positive-gradient rows (e.g. in the LSB regime) the stored values keep the absolute-value normalization and so differ from the Bender form in sign. The gradient is a one-sided (outward) difference between `sma` and the next radius step, as in photutils; on a convex profile it underestimates `|dI/da|`, so the normalized amplitudes are biased high by `x / (1 - exp(-x))` with `x = astep * sma / h` for an exponential of scale length `h` (5 % at one scale length and 22 % at four for the default `astep=0.1`, measured).
+**Normalization convention.** Stored `a{n}`/`b{n}` are the raw harmonic amplitudes divided by `sma × |gradient|` (absolute value of the radial intensity gradient), making them dimensionless fractional-radius perturbations. This coincides with the Bender et al. form `-A_n/(a · dI/da)` whenever the gradient is negative (the normal case of an outward-declining profile); on rare positive-gradient rows (e.g. in the LSB regime) the stored values keep the absolute-value normalization and so differ from the Bender form in sign. Since 1.4.0 the gradient of this division is measured for the purpose: a centred difference between the rings at `sma / (1 + astep)` and `sma * (1 + astep)` on the reported ellipse (debug column `grad_harmonic`), not the fit's own one-sided gradient (`grad`). Up to 1.3.0, and in photutils and IRAF `ellipse`, the one-sided gradient is used, which is too shallow on a profile that flattens outward: the harmonics came out 13 % too large at the effective radius of a de Vaucouleurs profile and more further out. isoster's values are therefore smaller than photutils' on the same image, by `grad / grad_harmonic` per ring (no fixed factor). A ring whose harmonic gradient cannot be measured stores 0.0 (free fit) or `NaN` (forced photometry). Multi-band fits still use the one-sided gradient. See "Gradient of the harmonic normalization" in the algorithm notes.
 
 ### Per-Isophote Fields: Curve of Growth
 
@@ -497,9 +497,10 @@ Present only when `debug=True`. Enabling debug mode also populates the `tflux_*`
 |-------|------|-------------|
 | `ndata` | int | Number of valid (unmasked, unclipped) sample points |
 | `nflag` | int | Number of sigma-clipped sample points (masked points are removed before counting) |
-| `grad` | float | Radial intensity gradient dI/da |
+| `grad` | float | Radial intensity gradient dI/da used by the fit (one-sided, outward) |
 | `grad_error` | float | Gradient uncertainty |
 | `grad_r_error` | float | Relative gradient error (grad_error / |grad|) |
+| `grad_harmonic` | float | Centred gradient that normalizes `a{n}`, `b{n}` (1.4.0); NaN where the harmonics are not measured |
 
 ### Config Flags and Output Control
 

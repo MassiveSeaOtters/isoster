@@ -1,6 +1,13 @@
 """One place that knows what each tool means by ``a_n`` and ``b_n``.
 
-isoster and photutils share a convention exactly. AutoProf differs in four
+isoster and photutils shared a convention exactly up to isoster 1.3.0, the release
+this campaign was archived with. Since 1.4.0 isoster divides by a centred gradient
+(``compute_harmonic_gradient``, debug column ``grad_harmonic``) and photutils by the
+one-sided one, so their Bender coefficients differ by the ratio of the two; the raw
+amplitudes compared here are unaffected, and the archives were not re-run. See
+``docs/publication/reference/2026-12-02-harmonic-gradient.md``.
+
+AutoProf differs in four
 ways, and this module is where those four differences live so that no caller
 has to rediscover them:
 
@@ -103,15 +110,16 @@ def raw_from_autoprof(a_n: float, b_n: float, b0: float) -> tuple[float, float]:
 def raw_from_bender(a_n: float, b_n: float, sma: float, gradient: float) -> tuple[float, float]:
     """Recover raw ``(S_n, C_n)`` from Bender-normalized coefficients.
 
-    Inverts ``a_n = S_n / (sma * |gradient|)``. Exact for isoster and photutils
-    alike, since both store that same normalization.
+    Inverts ``a_n = S_n / (sma * |gradient|)``. Exact when ``gradient`` is the one
+    the tool divided by: photutils' ``grad``; isoster's ``grad_harmonic`` since
+    1.4.0 and its ``grad`` before.
     """
     factor = sma * abs(gradient)
     return a_n * factor, b_n * factor
 
 
 def bender_from_raw(s_n: float, c_n: float, sma: float, gradient: float) -> tuple[float, float]:
-    """Normalize raw amplitudes the way isoster and photutils do."""
+    """Normalize raw amplitudes by ``sma * |gradient|``; the tools differ in which gradient they use."""
     factor = sma * abs(gradient)
     if factor == 0:
         return float("nan"), float("nan")
