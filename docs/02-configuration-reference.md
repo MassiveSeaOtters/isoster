@@ -86,7 +86,7 @@ Iteration limits and convergence criteria.
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
 | `maxit` | `50` | `int` (> 0) | Maximum iterations per isophote. |
-| `minit` | `6` | `int` (> 0) | Minimum iterations before convergence check. |
+| `minit` | `6` | `int` (> 0) | Iterations before the convergence test is first applied; `minit + 1` iterations run before a ring can converge (see the notes below). |
 | `conver` | `0.05` | `float` (> 0) | Convergence threshold: `max_harmonic_amplitude / rms`. |
 | `convergence_scaling` | `'sector_area'` | `str` | Scale convergence threshold with SMA. Options: `'none'`, `'sector_area'`, `'sqrt_sma'`. |
 | `sigma_bg` | `None` | `Optional[float]` (> 0) | Explicit background noise level (sigma). |
@@ -115,7 +115,11 @@ Iteration limits and convergence criteria.
   fast *approximation*, not an exact reformulation: converged geometries differ from
   the `use_lazy_gradient=False` reference, negligibly at high S/N but by up to
   $2.5\sigma$ on the worst isophote at $S/N = 10$.
-- `minit` iterations always run before the convergence criterion is checked.
+- `minit` is not the smallest number of iterations: The test is `i >= minit` with `i` counted from zero, so `minit + 1` iterations run before a ring can converge (7 with the default); photutils tests `i >= minit - 1` and runs `minit`. Lowering it saves little
+  time, because the default update changes one geometry parameter per iteration and needs
+  about seven iterations anyway: on 40 SGA-2020 cutouts `minit=1` gave 6.7 iterations per ring
+  against 8.2 (run time x0.89) and changed the stop code of 88 of 2,402 rings; see
+  `docs/publication/reference/2026-12-02-speed-review.md`.
 - Validated: `minit <= maxit`.
 
 ---

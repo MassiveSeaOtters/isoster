@@ -30,6 +30,7 @@ LISTING_LIMIT = 0.01  # in units of the reported error
 
 
 def compare(jobs, reference):
+    totals = dict(rings=0, stop=0, niter=0, listed=0)
     for name in ARMS:
         n_rings = n_stop = n_niter = n_ring_count = 0
         shifts = {quantity: [] for quantity in QUANTITIES}
@@ -72,6 +73,14 @@ def compare(jobs, reference):
         )
         for line in listed:
             print("      " + line)
+        totals["rings"] += n_rings
+        totals["stop"] += n_stop
+        totals["niter"] += n_niter
+        totals["listed"] += len(listed)
+    print(
+        f"all configurations: rings {totals['rings']}  stop code changed {totals['stop']}  "
+        f"iteration count changed {totals['niter']}  rings listed {totals['listed']}"
+    )
 
 
 if __name__ == "__main__":

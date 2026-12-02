@@ -198,7 +198,9 @@ commit.
 - Entire ellipse paths are sampled in vectorized array operations rather than
   through a Python loop over individual samples.
 - Numba accelerates coordinate and design-matrix kernels when available, with
-  NumPy fallbacks.
+  NumPy fallbacks. Since 1.4.1 it also runs each iteration's ring read, clipping
+  and five-term fit as one compiled routine that solves the normal equations
+  (OLS and WLS alike); without Numba the OLS path still uses `lstsq`.
 - Lazy gradient evaluation caches the radial gradient and recomputes it when
   the iteration stalls or the cached estimate is inadequate.
 - The per-iteration harmonic system is small relative to the number of samples;

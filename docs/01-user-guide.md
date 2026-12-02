@@ -11,6 +11,16 @@ uv sync --extra dev --extra docs
 uv run isoster --help
 ```
 
+### Speed and numba
+
+The fit runs without numba, and about twice as fast with it: since 1.4.1 each iteration of a
+ring fit is one compiled routine when numba is installed. numba is not a core dependency; it
+comes with the `dev` extra (`uv sync --extra dev`) or can be added on its own. The fast path
+needs a boolean mask (or none) and an image in the machine's own byte order, so convert first:
+`mask.astype(bool)`, and `image.astype(np.float64)` for an array read straight from a FITS
+file. Results with and without numba agree to rounding (about 1e-13 of the reported errors on
+settled rings), not bit for bit; set `NUMBA_DISABLE_JIT=1` to reproduce the no-numba numbers.
+
 ## Basic Fit Workflow
 
 ```python

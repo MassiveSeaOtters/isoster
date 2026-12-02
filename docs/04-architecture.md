@@ -90,7 +90,7 @@ outside the public docs tree.
 - `isoster/utils.py`: serialization to/from FITS and Astropy tables.
 - `isoster/plotting.py`: QA visualization (`plot_qa_summary`, `plot_qa_summary_extended`, `plot_comparison_qa_figure`). Multi-method comparison figures support three auto-detected layout modes (solo, 1v1, 3-way), cross-method PA anchoring, errorbars, stop-code markers, mask overlays, contour-gated isophote overlays, model iso-brightness contours, and optional asinh SB-profile scaling with an intensity-zero reference line. Isophote contours dispatch by tool and harmonic convention: isoster phi-mode uses image-azimuth contours, isoster EA/psi-mode and photutils use eccentric-anomaly contours, and AutoProf deliberately falls back to pure ellipses until its coefficient scale is ported. `build_method_profile()` standardizes isophote lists or array dicts into a common profile format. `METHOD_STYLES` provides default visual styles for isoster/photutils/autoprof.
 - `isoster/cli.py`: command-line interface entry point.
-- `isoster/numba_kernels.py`: optional Numba-accelerated kernels with NumPy fallback.
+- `isoster/numba_kernels.py`: optional Numba-accelerated kernels with NumPy fallback, and `ring_iteration`, the compiled routine that does one whole iteration of the ring fit (1.4.1; see "Compiled ring iteration").
 - `isoster/output_paths.py`: output directory and file path construction helpers.
 - `isoster/optimize.py`: compatibility facade re-exporting driver/fitting APIs.
 - `isoster/multiband/`: parallel module tree for
@@ -294,6 +294,40 @@ For each SMA in regular mode:
 4. Estimate radial gradient (`fitting.compute_gradient`). When `variance_map` is provided, gradient error uses exact per-sample variance (`Var(mean) = Σσ²_i / N²`) instead of scatter-based estimates. See "Gradient error and ring statistics" below for the full formulas, the deliberate mean/median asymmetry with the reported intensity, and a measured consequence for the reported gradient value itself.
 5. Update geometry based on dominant harmonic coefficient.
 6. Check convergence criterion: `abs(max_amp) < conver * convergence_scale * effective_rms` with iteration index check `i >= minit`. `convergence_scale` follows `convergence_scaling` (default `'sector_area'`: `max(1, sma * delta_sma * 2π / n_samples)`, with `delta_sma` the radial step); `effective_rms = max(rms, sigma_bg / sqrt(N))` when `sigma_bg` is set, else `rms`. With `geometry_convergence=True` (switched on automatically with the outer regularization) a ring also converges when its geometry changes stay below `geometry_tolerance` for `geometry_stable_iters` consecutive iterations.
+
+### Compiled ring iteration
+
+Since 1.4.1 steps 1 to 3 of the default path (the ring read, masking, sigma clipping, the
+five-term fit and the scatter of its residuals) run in one compiled call,
+`numba_kernels.ring_iteration`, instead of a chain of NumPy and SciPy calls. On a ring of 64
+samples (every ring below 10 px) that chain cost about ten times its own arithmetic. The rest
+of the iteration (gradient, geometry step, convergence test, bookkeeping) is unchanged Python.
+
+- **When it is used.** numba is installed (it is in the `dev` extra, not in the core
+  dependencies) and not disabled with `NUMBA_DISABLE_JIT=1`; the ring is sampled in polar
+  angle (`use_eccentric_anomaly=False`); the in-loop ISOFIT solve is off; the image (or its
+  spline coefficients) and the variance map are native floating-point arrays; the mask is
+  `None` or a boolean array of the image's shape. Cubic and bilinear reads, fits with and
+  without a variance map, and `isofit_mode='original'` are covered.
+- **When it is not.** Eccentric-anomaly sampling, `simultaneous_harmonics=True` with
+  `isofit_mode='in_loop'`, an integer or float mask, a big-endian image (an array taken
+  straight from a FITS file without conversion), a variance map passed to `fit_isophote`
+  without `variance_map_prepared=True`, and no numba. These keep the separate functions
+  (`extract_isophote_data`, `sigma_clip`, `fit_first_and_second_harmonics`), which are also
+  the reference the compiled routine is tested against. Gradient rings, the harmonic-gradient
+  rings, the post-hoc harmonic fits and forced photometry always use the separate functions.
+- **Short arcs.** The compiled fit solves the normal equations. That squares the condition
+  number, which is harmless on a full ring and not on a ring the mask has reduced to a short
+  arc. The routine therefore checks, for each of the five terms, the product
+  `covariance[a, a] * normal_matrix[a, a]` (1 on a full ring, about 100 with half a ring left,
+  8e3 with 30 % left) and hands the iteration back to the separate functions above
+  `MAX_VARIANCE_INFLATION = 1e4`; a singular matrix is handed back as well.
+- **Agreement.** Samples agree with `scipy.ndimage.map_coordinates` to about 1e-15 relative
+  and the fitted coefficients with `numpy.linalg.lstsq` to 1e-14 of the scatter; a whole fit
+  agrees to a median of 1e-13 of the reported errors, not bit for bit. Forced photometry on a
+  free fit's own rings reproduces its harmonics to rounding for the same reason. Without
+  numba the results are those of 1.4.0, bit for bit.
+- **Evidence and limits**: `docs/publication/reference/2026-12-02-speed-review.md`.
 
 ### Invalid-variance policy
 
