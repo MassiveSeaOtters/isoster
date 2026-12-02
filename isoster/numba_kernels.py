@@ -625,9 +625,11 @@ def _ring_iteration_numba(
         # The normal equations square the condition number of the fit. On a full
         # ring every product below is 1 to 2; a ring reduced to a short arc by the
         # mask makes the five terms nearly degenerate and the product large. Such
-        # a ring is left to the caller's SVD-based solve.
+        # a ring is left to the caller's SVD-based solve. A matrix that is singular to
+        # rounding can come back with a negative diagonal, hence the lower bound.
         for a in range(5):
-            if not covariance[a, a] * normal_matrix[a, a] < MAX_VARIANCE_INFLATION:
+            inflation = covariance[a, a] * normal_matrix[a, a]
+            if not (inflation > 0.0 and inflation < MAX_VARIANCE_INFLATION):
                 return (
                     angles[:0].copy(),
                     intens[:0].copy(),

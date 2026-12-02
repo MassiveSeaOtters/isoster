@@ -1287,9 +1287,19 @@ def _compute_posthoc_harmonics(
             best_geometry[f"b{n}_err"] = bn_err
 
 
-def _compiled_iteration_supports(array):
-    """True when ``array`` can be handed to the compiled ring iteration (native float pixels)."""
-    return isinstance(array, np.ndarray) and array.ndim == 2 and array.dtype.kind == "f" and array.dtype.isnative
+def _compiled_iteration_supports(array, shape=None):
+    """True when ``array`` can be handed to the compiled ring iteration.
+
+    Native float64 only: a float32 image read bilinearly comes back from SciPy
+    rounded to float32, which the compiled read would not reproduce.
+    """
+    return (
+        isinstance(array, np.ndarray)
+        and array.ndim == 2
+        and array.dtype == np.float64
+        and array.dtype.isnative
+        and (shape is None or array.shape == shape)
+    )
 
 
 def _store_geometry_errors(best_geometry, best_error_inputs):
@@ -1433,19 +1443,23 @@ def fit_isophote(
     # (numba_kernels.ring_iteration) when the ring is sampled in polar angle and the
     # inputs are plain arrays; anything else keeps the separate functions below, which
     # are also the reference the compiled call is tested against.
-    # ponytail: an integer or float mask, a big-endian image (straight from a FITS
-    # file) and a variance map not validated by fit_image take the slower path;
+    # ponytail: an integer or float mask, an image that is not native float64 when read
+    # bilinearly, and a variance map not validated by fit_image take the slower path;
     # convert them once in fit_image if that ever matters.
     compiled_iteration = (
         ring_iteration is not None
         and not use_eccentric_anomaly
         and not (simultaneous_harmonics and isofit_mode == "in_loop")
+        and interpolation_order in (1, 3)
         and _compiled_iteration_supports(sampling_image)
         and (
             mask is None
             or (isinstance(mask, np.ndarray) and mask.dtype == np.bool_ and mask.shape == sampling_image.shape)
         )
-        and (variance_map is None or (variance_map_prepared and _compiled_iteration_supports(variance_map)))
+        and (
+            variance_map is None
+            or (variance_map_prepared and _compiled_iteration_supports(variance_map, sampling_image.shape))
+        )
     )
     if compiled_iteration:
         kernel_mask = mask if mask is not None else np.zeros((1, 1), dtype=np.bool_)
@@ -1479,7 +1493,8 @@ def fit_isophote(
         niter = i + 1
 
         kernel_fit = None
-        if compiled_iteration:
+        # An ellipticity outside [0, 1) is left to extract_isophote_data, which rejects it.
+        if compiled_iteration and 0.0 <= eps < 1.0:
             try:
                 kernel_fit = ring_iteration(
                     sampling_image,
@@ -1699,7 +1714,7 @@ def fit_isophote(
             model = evaluate_harmonic_model(angles, coeffs, harmonic_orders)
         elif kernel_fit is None:
             model = harmonic_function(angles, coeffs)
-        rms = kernel_fit[6] if kernel_fit is not None else _std(intens - model)
+        rms = np.float64(kernel_fit[6]) if kernel_fit is not None else _std(intens - model)
         # 1-sigma error of a geometry harmonic amplitude on this ring (flux units):
         # root mean of the four geometry-harmonic variances. Both regularizations are
         # measured against it, which makes them independent of the image's flux units.

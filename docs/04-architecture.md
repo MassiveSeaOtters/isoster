@@ -305,13 +305,14 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
 
 - **When it is used.** numba can be imported (a core dependency since 1.4.1; before, it
   came only with the `dev` extra) and is not disabled with `NUMBA_DISABLE_JIT=1`; the ring is sampled in polar
-  angle (`use_eccentric_anomaly=False`); the in-loop ISOFIT solve is off; the image (or its
-  spline coefficients) and the variance map are native floating-point arrays; the mask is
+  angle (`use_eccentric_anomaly=False`); the in-loop ISOFIT solve is off; the array the ring is read from (the image for a bilinear
+  read, its spline coefficients for a cubic one) and the variance map are native float64; the mask is
   `None` or a boolean array of the image's shape. Cubic and bilinear reads, fits with and
   without a variance map, and `isofit_mode='original'` are covered.
 - **When it is not.** Eccentric-anomaly sampling, `simultaneous_harmonics=True` with
-  `isofit_mode='in_loop'`, an integer or float mask, a big-endian image (an array taken
-  straight from a FITS file without conversion), a variance map passed to `fit_isophote`
+  `isofit_mode='in_loop'`, an integer or float mask, a bilinear read of an image that is not
+  native float64 (float32, or a big-endian array taken straight from a FITS file; the cubic
+  read is not affected, its coefficients are always float64), a variance map passed to `fit_isophote`
   without `variance_map_prepared=True`, and no numba. These keep the separate functions
   (`extract_isophote_data`, `sigma_clip`, `fit_first_and_second_harmonics`), which are also
   the reference the compiled routine is tested against. Gradient rings, the harmonic-gradient
@@ -321,8 +322,9 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
   arc. The routine therefore checks, for each of the five terms, the product
   `covariance[a, a] * normal_matrix[a, a]` (1 on a full ring, about 100 with half a ring left,
   8e3 with 30 % left) and hands the iteration back to the separate functions above
-  `MAX_VARIANCE_INFLATION = 1e4`; a singular matrix is handed back as well.
-- **Agreement.** Samples agree with `scipy.ndimage.map_coordinates` to about 1e-15 relative
+  `MAX_VARIANCE_INFLATION = 1e4`. A matrix that is singular, or singular to rounding (a
+  non-positive product), is handed back as well.
+- **Agreement.** On float64 input, samples agree with `scipy.ndimage.map_coordinates` to about 1e-15 relative
   and the fitted coefficients with `numpy.linalg.lstsq` to 1e-14 of the scatter; a whole fit
   agrees to a median of 1e-13 of the reported errors, not bit for bit. Forced photometry on a
   free fit's own rings reproduces its harmonics to rounding for the same reason. Without

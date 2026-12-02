@@ -47,11 +47,29 @@ def test_interpolation_matches_scipy():
 @pytest.mark.parametrize("sma", [3.0, 20.0, 70.0])  # the 70 px ring leaves the image
 def test_iteration_matches_separate_functions(order, use_variance, use_mask, sma):
     image = _galaxy()
-    image[70:74, 60:66] += 5.0  # a blob for the clipping to remove
     mask = np.zeros(image.shape, dtype=bool)
-    mask[40:50, 70:80] = True
     variance = np.full(image.shape, 0.02**2) * (1.0 + np.linspace(0, 1, image.shape[1]))[None, :]
-    variance[55:58, 30:40] = np.nan
+
+    def on_ring(angle):
+        """Pixel under the ring (x0 60.1, y0 59.9, eps 0.25, pa 0.6) at the given polar angle."""
+        radius = sma * 0.75 / np.hypot(0.75 * np.cos(angle), np.sin(angle))
+        x = 60.1 + radius * np.cos(angle) * np.cos(0.6) - radius * np.sin(angle) * np.sin(0.6)
+        y = 59.9 + radius * np.cos(angle) * np.sin(0.6) + radius * np.sin(angle) * np.cos(0.6)
+        return int(round(y)), int(round(x))
+
+    # One feature per rejection rule, each placed on the ring: a bright blob for the
+    # clipping, a masked block, and a block without a usable variance.
+    for angle, kind in ((0.8, "blob"), (2.9, "mask"), (4.6, "variance")):
+        row, column = on_ring(angle)
+        if not (2 <= row < image.shape[0] - 2 and 2 <= column < image.shape[1] - 2):
+            continue
+        block = (slice(row - 1, row + 2), slice(column - 1, column + 2))
+        if kind == "blob":
+            image[block] += 30.0
+        elif kind == "mask":
+            mask[block] = True
+        else:
+            variance[block] = np.nan
     sampled = spline_filter(image, order=3) if order == 3 else image
     geometry = dict(x0=60.1, y0=59.9, sma=sma, eps=0.25, pa=0.6)
 
@@ -75,6 +93,19 @@ def test_iteration_matches_separate_functions(order, use_variance, use_mask, sma
     )
     assert got[7]
     assert got[3] == data.angles.size
+    if sma == 20.0:
+        # Every rule the fixtures were built for removes samples on this ring.
+        n_ring = int(2 * np.pi * sma)
+        unmasked = extract_isophote_data(sampled, None, **geometry, interpolation_order=order).angles.size
+        assert unmasked == n_ring
+        assert got[1].size < got[3], "nothing was clipped"
+        if use_mask and not use_variance:
+            assert got[3] < n_ring, "the mask removed nothing"
+        if use_variance and not use_mask:
+            assert got[3] < n_ring, "the variance map removed nothing"
+        if use_variance and use_mask:
+            only_mask = extract_isophote_data(sampled, mask, **geometry, interpolation_order=order).angles.size
+            assert got[3] < only_mask < n_ring
     np.testing.assert_array_equal(got[0], angles)
     np.testing.assert_allclose(got[1], intens, rtol=1e-11, atol=1e-12)
     if use_variance:
@@ -127,7 +158,7 @@ def test_fit_agrees_with_separate_functions(monkeypatch, overrides, use_variance
     assert n_checked > 100
 
 
-@pytest.mark.parametrize("case", ["integer_mask", "big_endian_image", "eccentric_anomaly"])
+@pytest.mark.parametrize("case", ["integer_mask", "big_endian_image", "float32_image", "eccentric_anomaly"])
 def test_unsupported_inputs_use_separate_functions(monkeypatch, case):
     image = _galaxy()
     mask = np.zeros(image.shape, dtype=np.uint8)
@@ -135,6 +166,8 @@ def test_unsupported_inputs_use_separate_functions(monkeypatch, case):
     overrides = {"sampling_interpolation": "bilinear"}
     if case == "big_endian_image":
         image, mask = image.astype(">f8"), mask.astype(bool)
+    elif case == "float32_image":
+        image, mask = image.astype(np.float32), mask.astype(bool)
     elif case == "eccentric_anomaly":
         mask, overrides = mask.astype(bool), {"use_eccentric_anomaly": True}
     calls = []
@@ -166,3 +199,44 @@ def test_fit_isophote_hands_a_short_arc_to_the_separate_functions(monkeypatch):
     separate = fitting.fit_isophote(image, mask, 20.0, start, config)
     assert compiled["niter"] >= 1
     assert all(np.array_equal(compiled[key], separate[key], equal_nan=True) for key in separate)
+
+
+def test_fit_singular_to_rounding_is_handed_back():
+    """A ring that only clips an image corner: the inverse of its normal matrix can come back
+    with a negative diagonal, which must not pass for a usable fit (review, 2026-12-02)."""
+    rng = np.random.default_rng(5)
+    y, x = np.mgrid[:801, :801].astype(float)
+    image = 100.0 * np.exp(-np.hypot(x - 300.0, y - 300.0) / 150.0) + rng.normal(scale=0.01, size=(801, 801))
+    dummy_mask = np.zeros((1, 1), dtype=bool)
+    n_short_arcs = 0
+    for sma in np.arange(690.0, 708.0, 0.05):
+        got = ring_iteration(image, 1, dummy_mask, False, image, False, 300.0, 300.0, sma, 0.0, 0.0, 3.0, 3.0, 0)
+        if got[3] >= 6:
+            n_short_arcs += 1
+            assert not got[7] or np.all(np.diagonal(got[5]) > 0), sma
+    assert n_short_arcs > 20
+
+
+@pytest.mark.parametrize("case", ["order_0", "variance_shape"])
+def test_direct_calls_outside_the_supported_inputs_use_separate_functions(monkeypatch, case):
+    image = _galaxy()
+    keywords = {}
+    if case == "order_0":
+        keywords["interpolation_order"] = 0
+    else:
+        keywords.update(variance_map=np.full((40, 40), 4e-4), variance_map_prepared=True, interpolation_order=1)
+    calls = []
+    original = fitting.ring_iteration
+    monkeypatch.setattr(fitting, "ring_iteration", lambda *args: calls.append(1) or original(*args))
+    start = {"x0": 60.0, "y0": 60.0, "eps": 0.2, "pa": 0.4}
+    fitting.fit_isophote(image, None, 12.0, start, IsosterConfig(sma0=12.0), **keywords)
+    assert not calls
+
+
+def test_ellipticity_of_one_is_rejected_as_before():
+    with pytest.raises(ValueError, match="eps"):
+        fitting.fit_isophote(_galaxy(), None, 12.0, {"x0": 60.0, "y0": 60.0, "eps": 1.0, "pa": 0.4}, IsosterConfig())
+
+
+def test_rms_keeps_its_type():
+    assert all(isinstance(ring["rms"], np.float64) for ring in _fit(_galaxy()) if ring["sma"] > 0)

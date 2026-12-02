@@ -28,7 +28,7 @@ arithmetic.
 `numba_kernels.ring_iteration` does the ring read, masking, sigma clipping, five-term fit
 and residual scatter of one iteration in a single compiled call. `fit_isophote` uses it when
 numba is available, the ring is sampled in polar angle, the in-loop ISOFIT solve is off, the
-image and variance map are native float arrays and the mask is boolean or absent. Everything
+array the ring is read from and the variance map are native float64 and the mask is boolean or absent. Everything
 else keeps the separate functions; so do rings that the mask reduces to a short arc (the
 normal equations lose accuracy there), detected through the variance inflation of the five
 terms (`variance_inflation.py`: 1 on a full ring, 108 with half a ring, 7.9e3 with 30 %;
@@ -100,14 +100,38 @@ control).
 
 ## Tests
 
-`tests/unit/test_compiled_ring_iteration.py` (37 tests): the compiled read against
+`tests/unit/test_compiled_ring_iteration.py` (43 tests): the compiled read against
 `map_coordinates` including image edges and NaN pixels; the whole iteration against the
 separate functions for both reads, with and without mask and variance map, on rings inside
 and partly outside the image; the short-arc hand-back; whole fits with and without the
 routine; inputs that must keep the separate functions. Each guarded line was broken once to
-see its test fail. Full suite: 1364 passed; with `NUMBA_DISABLE_JIT=1` 1327 passed, 37
+see its test fail. Full suite: 1370 passed; with `NUMBA_DISABLE_JIT=1` 1327 passed, 43
 skipped. `test_forced_photometry_harmonics.py` asserted that forced photometry reproduces a
 free fit's `b4` bit for bit; it now asserts agreement to 1e-9 relative (measured: 3e-13).
+
+## Independent review
+
+A reviewer who had the code and the diff but none of the results above compared the two
+code paths on 14,000 random single iterations and 54 whole-fit configurations, and the
+branch with the routine switched off against 1.4.0 (bit-identical in 9 configurations). No
+defect on the path `fit_image` takes with float64 data. Four edge-case defects were found
+and fixed, each with a test that fails without the fix:
+
+- The short-arc test accepted a matrix that is singular to rounding, whose inverse can come
+  back with a negative diagonal (a ring of some 700 px clipping one corner of the image).
+  The variance inflation must now also be positive.
+- A float32 image read bilinearly agreed to 4e-8 relative, not to rounding, because SciPy
+  rounds its samples to float32 and the compiled read does not. The routine is now used
+  only when the array it reads is float64 (the cubic coefficients always are).
+- Direct calls of `fit_isophote` with an interpolation order other than 1 or 3, with a
+  variance map of another shape, or with an ellipticity of exactly 1 behaved differently
+  from the separate functions. They now go to those functions.
+- `rms` was stored as a Python float instead of a NumPy float64.
+
+One test did less than its fixtures suggested (no ring crossed the masked block, the
+variance hole or the bright blob); the features are now placed on the ring and the test
+asserts that each rule removes samples. Three sentences of the documents were corrected.
+After the fixes the 12-configuration comparison and the timing are unchanged.
 
 ## Fewer iterations: measured, not adopted
 
@@ -153,7 +177,8 @@ results. The defaults stay; both settings remain available as options.
 ## Limits and what was not done
 
 - No gain without numba, and none for eccentric-anomaly sampling, in-loop ISOFIT, integer or
-  float masks, or big-endian images. A mask can be converted with `mask.astype(bool)`.
+  float masks, or bilinear reads of an image that is not native float64. A mask can be
+  converted with `mask.astype(bool)`.
 - After the change the rest of the fit is what remains: about 33 ms per galaxy, of which the
   spline prefilter is 3.7 ms, and the gradient rings, the harmonic-gradient rings and the
   post-hoc harmonic fits still go through the separate functions (3.34 ring reads per ring).

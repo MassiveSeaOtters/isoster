@@ -16,9 +16,10 @@ uv run isoster --help
 Since 1.4.1 each iteration of a ring fit is one compiled routine, which makes the default fit
 about twice as fast. It needs numba, a core dependency since that release; where numba cannot
 be imported, or with `NUMBA_DISABLE_JIT=1`, the fit still runs, at the 1.4.0 speed. The fast path
-needs a boolean mask (or none) and an image in the machine's own byte order, so convert first:
-`mask.astype(bool)`, and `image.astype(np.float64)` for an array read straight from a FITS
-file. Results with and without numba agree to rounding (about 1e-13 of the reported errors on
+needs a boolean mask (or none), so convert an integer mask first with `mask.astype(bool)`. With
+`sampling_interpolation="bilinear"` it also needs a float64 image in the machine's own byte
+order (`image.astype(np.float64)` for float32 data or an array read straight from a FITS file);
+the default cubic read takes any image. Results with and without numba agree to rounding (about 1e-13 of the reported errors on
 settled rings), not bit for bit; set `NUMBA_DISABLE_JIT=1` to reproduce the no-numba numbers.
 
 ## Basic Fit Workflow
