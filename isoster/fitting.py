@@ -10,8 +10,8 @@ from ._shared import (  # noqa: F401
     _prepare_mask_float,
     _ring_statistic_and_variance,
     _std,
-    _var,
     _tikhonov_alpha,
+    _var,
     _weighted_mean_variance,
 )
 from .config import IsosterConfig
