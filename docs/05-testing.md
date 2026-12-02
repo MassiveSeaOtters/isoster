@@ -16,8 +16,9 @@ Five categories under `tests/`:
 | `multiband/` | 451 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
 | `real_data/` | 4 | Real images; **deselected by default** (needs bundled data, and LaTeX fonts for the figure tests) |
 
-As of 2026-12-02 (1.4.0) pytest discovers 1332 tests and deselects 5, leaving 1327
-selected (the full run on that date: 1327 passed, none skipped). The last recorded full run, on 2026-08-23 with 1207 selected, reported
+As of 2026-12-02 (1.4.1) pytest discovers 1375 tests and deselects 5, leaving 1370
+selected (the full run on that date: 1370 passed, none skipped; with `NUMBA_DISABLE_JIT=1`
+1327 passed and the 43 tests of the compiled ring iteration were skipped). The last recorded full run, on 2026-08-23 with 1207 selected, reported
 1206 passed and 1 skipped. These figures drift —
 regenerate rather than trusting them:
 

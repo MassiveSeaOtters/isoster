@@ -64,6 +64,10 @@ Supporting documents, in order of events:
   tool's best model, and where the harmonics help.
 - [Round-2 rescore under 1.2.2](reference/2026-11-29-round2-rescore-1-2-2.md): the same
   fits scored again with model pixel radii solved to 1e-4 px; the current headline numbers.
+- [Speed review of the single-band fit](reference/2026-12-02-speed-review.md): isoster
+  1.4.1. Where the default fit spent its time, the compiled ring iteration that halves it,
+  how far results move (rounding, and the fit's own sensitivity on unsettled rings), and
+  the study of the all-parameter update on the round-2 mocks (no default change).
 - [Harmonic normalization by a centred gradient](reference/2026-12-02-harmonic-gradient.md):
   isoster 1.4.0. The one-sided gradient made stored harmonics 10 to 25 % too large
   (mocks with a known answer, 200 SGA-2020 galaxies, photutils on the same mocks); the

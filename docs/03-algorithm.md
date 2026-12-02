@@ -76,7 +76,7 @@ The returned structure is `IsophoteData(angles, phi, intens, radii, variances)` 
    - A gradient of exactly zero gives stop code `-1` at once, inward or outward.
 7. Compute dominant harmonic amplitude and geometry correction target.
 8. Track the best geometry by minimal `effective_amp = abs(max_amp) + sigma_amp * central_penalty`. The second term is the central regularization (zero unless `use_central_regularization=True`); `sigma_amp` is the 1-sigma error of a geometry harmonic amplitude on the ring, which puts the penalty in flux units (1.3.0). The outer regularization adds nothing here.
-9. Converge when `abs(max_amp) < conver * convergence_scale * effective_rms` and `i >= minit`.
+9. Converge when `abs(max_amp) < conver * convergence_scale * effective_rms` and `i >= minit`. The test is `i >= minit` with `i` counted from zero, so `minit + 1` iterations run before a ring can converge (7 with the default); photutils tests `i >= minit - 1` and runs `minit`.
    - **Noise Floor**: If `sigma_bg` is provided, `effective_rms = max(rms, sigma_bg / sqrt(N))`. This prevents overfitting noise-induced asymmetries in LSB regions.
    - **Geometry stability** (`geometry_convergence=True`, off by default, switched on automatically with the outer regularization): the ring also converges (stop code `0`) when the largest change of `x0/sma`, `y0/sma`, `eps` and `pa/pi` stays below `geometry_tolerance` for `geometry_stable_iters` consecutive iterations after `minit`.
 10. If iterations reach `maxit` without convergence, return best-so-far geometry with stop code `2`.
@@ -180,6 +180,7 @@ Canonical user-facing reference: `docs/01-user-guide.md`.
 
 ## Current Caveats
 
+- Since 1.4.1 the read, masking, clipping and five-term fit of each iteration run in one compiled routine (`numba_kernels.ring_iteration`) when numba is installed and the ring is sampled in polar angle. It solves the normal equations where the separate functions use an SVD-based solve, so the two agree to rounding (median shift 1e-13 of the reported errors), not bit for bit. A fit therefore depends at that level on whether numba is installed, as it already did in 1.4.0 through the smaller kernels. On rings that have not settled (outer rings whose geometry still jumps between iterations, or that oscillate between two states) the iteration amplifies any such difference: an image changed in its 13th digit moves those rings as much as the change of routine does. See `docs/04-architecture.md`, "Compiled ring iteration".
 - Central regularization uses `previous_geometry` propagated by regular `fit_image` outward/inward growth when enabled.
 - In `compute_gradient`, both linear and multiplicative growth use `/ delta_r` normalization (where `delta_r = step` for linear or `sma * step` for multiplicative).
 - `build_isoster_model` filters on `sma > 0` and drops rows with non-finite intensity/geometry values, but does not filter by stop-code quality. It does ignore, with a warning, the harmonics of any ring whose summed amplitude Σₙ √(aₙ² + bₙ²) is ≥ 1 (1.1.2): such a ring can set Δr/r ≥ 1, a corrected radius ≤ 0 that draws the central intensity in the outskirts. Linear interpolation between rings below the bound stays below it, so every pixel keeps a positive radius.

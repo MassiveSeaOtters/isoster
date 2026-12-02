@@ -7,7 +7,8 @@ All functions have fallback implementations using pure numpy when numba is not a
 The kernels here are designed to:
 1. Be drop-in replacements for their numpy counterparts
 2. Provide 2-5x speedup on hot paths
-3. Maintain bit-for-bit identical numerical results
+3. Maintain bit-for-bit identical numerical results (``ring_iteration`` is the
+   exception: it agrees with the functions it replaces to rounding)
 
 Usage:
     # Automatic selection (numba if available, else numpy)
@@ -415,6 +416,266 @@ def build_harmonic_matrix(phi: NDArray[np.floating]) -> NDArray[np.floating]:
 # =============================================================================
 
 
+# =============================================================================
+# One fitting iteration on a ring
+# =============================================================================
+
+
+@njit(cache=True)
+def _interpolate_pixel(array, y, x, order, weights_y, weights_x):
+    """Value of ``array`` at (y, x), as ``scipy.ndimage.map_coordinates`` computes it.
+
+    ``order`` 1 is a bilinear read of the pixels. ``order`` 3 evaluates a cubic
+    B-spline whose coefficients are in ``array`` (``prefilter=False``). The taps
+    that fall outside the array are mirrored about the edge pixel, which is
+    what SciPy does for ``mode="constant"``. The caller rejects positions
+    outside the array. ``weights_y`` and ``weights_x`` are scratch arrays of
+    length 4.
+    """
+    height, width = array.shape
+    floor_y = int(np.floor(y))
+    floor_x = int(np.floor(x))
+    t = y - floor_y
+    u = x - floor_x
+    if order == 1:
+        weights_y[0] = 1.0 - t
+        weights_y[1] = t
+        weights_x[0] = 1.0 - u
+        weights_x[1] = u
+        n_taps = 2
+        first_y = floor_y
+        first_x = floor_x
+    else:
+        z = 1.0 - t
+        weights_y[1] = (t * t * (t - 2.0) * 3.0 + 4.0) / 6.0
+        weights_y[2] = (z * z * (z - 2.0) * 3.0 + 4.0) / 6.0
+        weights_y[0] = z * z * z / 6.0
+        weights_y[3] = 1.0 - weights_y[0] - weights_y[1] - weights_y[2]
+        z = 1.0 - u
+        weights_x[1] = (u * u * (u - 2.0) * 3.0 + 4.0) / 6.0
+        weights_x[2] = (z * z * (z - 2.0) * 3.0 + 4.0) / 6.0
+        weights_x[0] = z * z * z / 6.0
+        weights_x[3] = 1.0 - weights_x[0] - weights_x[1] - weights_x[2]
+        n_taps = 4
+        first_y = floor_y - 1
+        first_x = floor_x - 1
+    value = 0.0
+    for a in range(n_taps):
+        row = first_y + a
+        if row < 0:
+            row = -row
+        elif row > height - 1:
+            row = 2 * (height - 1) - row
+        if row < 0:  # an axis of length one has nothing to mirror onto
+            row = 0
+        for b in range(n_taps):
+            column = first_x + b
+            if column < 0:
+                column = -column
+            elif column > width - 1:
+                column = 2 * (width - 1) - column
+            if column < 0:
+                column = 0
+            value += array[row, column] * weights_y[a] * weights_x[b]
+    return value
+
+
+#: Largest allowed ``covariance[a, a] * normal_matrix[a, a]`` in the compiled ring fit:
+#: the factor by which the other four terms inflate the variance of term ``a``.
+#: It is 1 on a full ring, about 100 when half of the ring is left and 8e3 when 30 % is
+#: (benchmarks/speed_review/variance_inflation.py); below the limit the normal equations
+#: agree with the SVD solve to better than 1e-10 of a coefficient's error.
+MAX_VARIANCE_INFLATION = 1.0e4
+
+
+@njit(cache=True)
+def _ring_iteration_numba(
+    image, order, mask, use_mask, variance_map, use_variance, x0, y0, sma, eps, pa, clip_low, clip_high, nclip
+):
+    """One iteration of the ring fit in a single compiled call.
+
+    Does what ``extract_isophote_data`` + ``sigma_clip`` +
+    ``fit_first_and_second_harmonics`` + the residual scatter do for a ring
+    sampled uniformly in polar angle: read the ring, drop masked, off-image
+    and non-finite samples (and samples without a finite positive variance),
+    clip, fit ``I0 + A1 sin + B1 cos + A2 sin 2phi + B2 cos 2phi`` and return
+    the scatter about that fit. On small rings the separate NumPy and SciPy
+    calls cost ten times more than the arithmetic, which is what this saves.
+
+    The fit solves the normal equations (weighted by 1/variance when a
+    variance map is given), so its results agree with the separate functions
+    to rounding (about 1e-13 of the reported errors), not bit for bit.
+
+    Args:
+        image: Pixels (``order`` 1) or cubic spline coefficients (``order`` 3).
+        mask, use_mask: Boolean mask (True = bad) and whether to apply it.
+        variance_map, use_variance: Per-pixel variance, already validated so
+            that unusable entries are NaN, and whether to use it.
+        x0, y0, sma, eps, pa: The ellipse.
+        clip_low, clip_high, nclip: Sigma-clipping limits and passes.
+
+    Returns:
+        (angles, intens, variances, n_valid, coeffs, covariance, rms, usable)
+        ``angles``, ``intens`` and ``variances`` are the samples that survive
+        clipping (``variances`` is empty without a variance map); ``n_valid``
+        counts the samples before clipping. With fewer than 6 samples left
+        nothing is fitted: ``coeffs`` and ``covariance`` are zero and ``rms``
+        is NaN. ``covariance`` is ``(A^T A)^-1`` without a variance map and
+        the exact ``(A^T W A)^-1`` with one. ``usable`` is False when the fit
+        is too close to degenerate for the normal equations (see
+        ``MAX_VARIANCE_INFLATION``); the caller must then redo the iteration
+        with the separate functions. A singular matrix raises
+        ``numpy.linalg.LinAlgError``.
+    """
+    height, width = image.shape
+    n_samples = max(64, int(2 * np.pi * sma))
+    angles = np.empty(n_samples)
+    intens = np.empty(n_samples)
+    sines = np.empty(n_samples)
+    cosines = np.empty(n_samples)
+    variances = np.empty(n_samples if use_variance else 0)
+    weights_y = np.empty(4)
+    weights_x = np.empty(4)
+    two_pi = 2.0 * np.pi
+    one_minus_eps = 1.0 - eps
+    cos_pa = np.cos(pa)
+    sin_pa = np.sin(pa)
+
+    count = 0
+    for i in range(n_samples):
+        angle = two_pi * i / n_samples
+        cos_phi = np.cos(angle)
+        sin_phi = np.sin(angle)
+        radius = sma * one_minus_eps / np.sqrt((one_minus_eps * cos_phi) ** 2 + sin_phi**2)
+        x_rot = radius * cos_phi
+        y_rot = radius * sin_phi
+        x = x0 + x_rot * cos_pa - y_rot * sin_pa
+        y = y0 + x_rot * sin_pa + y_rot * cos_pa
+        # Written so that a NaN position is rejected too.
+        if not (x >= 0.0 and x <= width - 1 and y >= 0.0 and y <= height - 1):
+            continue
+        if use_mask and mask[int(y + 0.5), int(x + 0.5)]:
+            continue
+        value = _interpolate_pixel(image, y, x, order, weights_y, weights_x)
+        if not np.isfinite(value):
+            continue
+        if use_variance:
+            variance = _interpolate_pixel(variance_map, y, x, 1, weights_y, weights_x)
+            if not (np.isfinite(variance) and variance > 0.0):
+                continue
+            variances[count] = variance
+        angles[count] = angle
+        intens[count] = value
+        sines[count] = sin_phi
+        cosines[count] = cos_phi
+        count += 1
+    n_valid = count
+
+    # Sigma clipping: the rule of isoster.fitting.sigma_clip.
+    for _ in range(nclip):
+        if count < 3:
+            break
+        mean = 0.0
+        for i in range(count):
+            mean += intens[i]
+        mean /= count
+        scatter = 0.0
+        for i in range(count):
+            scatter += (intens[i] - mean) ** 2
+        scatter = np.sqrt(scatter / count)
+        lower = mean - clip_low * scatter
+        upper = mean + clip_high * scatter
+        kept = 0
+        for i in range(count):
+            if intens[i] >= lower and intens[i] <= upper:
+                angles[kept] = angles[i]
+                intens[kept] = intens[i]
+                sines[kept] = sines[i]
+                cosines[kept] = cosines[i]
+                if use_variance:
+                    variances[kept] = variances[i]
+                kept += 1
+        if kept == count:
+            break
+        count = kept
+
+    coeffs = np.zeros(5)
+    covariance = np.zeros((5, 5))
+    rms = np.nan
+    if count >= 6:
+        normal_matrix = np.zeros((5, 5))
+        right_side = np.zeros(5)
+        row = np.empty(5)
+        row[0] = 1.0
+        for i in range(count):
+            row[1] = sines[i]
+            row[2] = cosines[i]
+            row[3] = 2.0 * sines[i] * cosines[i]
+            row[4] = cosines[i] * cosines[i] - sines[i] * sines[i]
+            weight = 1.0 / variances[i] if use_variance else 1.0
+            for a in range(5):
+                weighted = row[a] * weight
+                right_side[a] += weighted * intens[i]
+                for b in range(a, 5):
+                    normal_matrix[a, b] += weighted * row[b]
+        for a in range(5):
+            for b in range(a):
+                normal_matrix[a, b] = normal_matrix[b, a]
+        covariance = np.linalg.inv(normal_matrix)
+        # The normal equations square the condition number of the fit. On a full
+        # ring every product below is 1 to 2; a ring reduced to a short arc by the
+        # mask makes the five terms nearly degenerate and the product large. Such
+        # a ring is left to the caller's SVD-based solve. A matrix that is singular to
+        # rounding can come back with a negative diagonal, hence the lower bound.
+        for a in range(5):
+            inflation = covariance[a, a] * normal_matrix[a, a]
+            if not (inflation > 0.0 and inflation < MAX_VARIANCE_INFLATION):
+                return (
+                    angles[:0].copy(),
+                    intens[:0].copy(),
+                    variances[:0].copy(),
+                    n_valid,
+                    coeffs,
+                    covariance,
+                    rms,
+                    False,
+                )
+        coeffs = covariance @ right_side
+
+        # Scatter of the residuals about their own mean, as np.std gives it.
+        residuals = np.empty(count)
+        mean = 0.0
+        for i in range(count):
+            residuals[i] = intens[i] - (
+                coeffs[0]
+                + coeffs[1] * sines[i]
+                + coeffs[2] * cosines[i]
+                + coeffs[3] * 2.0 * sines[i] * cosines[i]
+                + coeffs[4] * (cosines[i] * cosines[i] - sines[i] * sines[i])
+            )
+            mean += residuals[i]
+        mean /= count
+        scatter = 0.0
+        for i in range(count):
+            scatter += (residuals[i] - mean) ** 2
+        rms = np.sqrt(scatter / count)
+
+    return (
+        angles[:count].copy(),
+        intens[:count].copy(),
+        variances[:count].copy() if use_variance else variances,
+        n_valid,
+        coeffs,
+        covariance,
+        rms,
+        True,
+    )
+
+
+#: None when numba is not available: the caller then uses the separate functions.
+ring_iteration = _ring_iteration_numba if NUMBA_AVAILABLE else None
+
+
 def check_numba_available():
     """Check if numba is available and working."""
     return NUMBA_AVAILABLE
@@ -439,6 +700,11 @@ def warmup_numba():
     _ = _ea_to_pa_numba(phi, 0.3)
     _ = _compute_ellipse_coords_numba(64, 10.0, 0.3, 0.5, 100.0, 100.0, True)
     _ = _build_harmonic_matrix_numba(phi)
+    image = np.ones((32, 32))
+    for order in (1, 3):
+        _ = _ring_iteration_numba(
+            image, order, np.zeros((32, 32), dtype=np.bool_), True, image, False, 16.0, 16.0, 5.0, 0.2, 0.3, 3.0, 3.0, 1
+        )
 
 
 # =============================================================================

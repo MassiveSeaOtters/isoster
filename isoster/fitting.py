@@ -17,7 +17,7 @@ from ._shared import (  # noqa: F401
 from .config import IsosterConfig
 
 # Import numba-accelerated kernels (with numpy fallback)
-from .numba_kernels import build_harmonic_matrix, harmonic_model
+from .numba_kernels import build_harmonic_matrix, harmonic_model, ring_iteration
 from .sampling import extract_isophote_data
 
 
@@ -1287,6 +1287,21 @@ def _compute_posthoc_harmonics(
             best_geometry[f"b{n}_err"] = bn_err
 
 
+def _compiled_iteration_supports(array, shape=None):
+    """True when ``array`` can be handed to the compiled ring iteration.
+
+    Native float64 only: a float32 image read bilinearly comes back from SciPy
+    rounded to float32, which the compiled read would not reproduce.
+    """
+    return (
+        isinstance(array, np.ndarray)
+        and array.ndim == 2
+        and array.dtype == np.float64
+        and array.dtype.isnative
+        and (shape is None or array.shape == shape)
+    )
+
+
 def _store_geometry_errors(best_geometry, best_error_inputs):
     """Compute the geometry errors of the best iteration and store them in best_geometry.
 
@@ -1424,6 +1439,34 @@ def fit_isophote(
     cached_gradient_error = None
     no_improvement_count = 0
 
+    # The read, clipping and five-term fit of an iteration run in one compiled call
+    # (numba_kernels.ring_iteration) when the ring is sampled in polar angle and the
+    # inputs are plain arrays; anything else keeps the separate functions below, which
+    # are also the reference the compiled call is tested against.
+    # ponytail: an integer or float mask, an image that is not native float64 when read
+    # bilinearly, and a variance map not validated by fit_image take the slower path;
+    # convert them once in fit_image if that ever matters.
+    compiled_iteration = (
+        ring_iteration is not None
+        and not use_eccentric_anomaly
+        and not (simultaneous_harmonics and isofit_mode == "in_loop")
+        and interpolation_order in (1, 3)
+        and _compiled_iteration_supports(sampling_image)
+        and (
+            mask is None
+            or (isinstance(mask, np.ndarray) and mask.dtype == np.bool_ and mask.shape == sampling_image.shape)
+        )
+        and (
+            variance_map is None
+            or (variance_map_prepared and _compiled_iteration_supports(variance_map, sampling_image.shape))
+        )
+    )
+    if compiled_iteration:
+        kernel_mask = mask if mask is not None else np.zeros((1, 1), dtype=np.bool_)
+        kernel_variance = variance_map if variance_map is not None else sampling_image
+        kernel_clip_low = float(sclip_low if sclip_low is not None else sclip)
+        kernel_clip_high = float(sclip_high if sclip_high is not None else sclip)
+
     # Outer regularization (step damping) setup, read once per isophote. It acts
     # on outward rings only and is skipped by the joint ISOFIT solver
     # (simultaneous_harmonics=True; announced at config time). When it is off the
@@ -1449,54 +1492,84 @@ def fit_isophote(
     for i in range(maxit):
         niter = i + 1
 
-        # Extract isophote data - returns named tuple
-        # For EA mode: angles=ψ (for harmonics), phi=the corresponding polar
-        # angles retained for aligned diagnostics and error bookkeeping.
-        # For regular: angles=φ (for harmonics), phi=φ (same)
-        data = extract_isophote_data(
-            sampling_image,
-            mask,
-            x0,
-            y0,
-            sma,
-            eps,
-            pa,
-            use_eccentric_anomaly=use_eccentric_anomaly,
-            variance_map=variance_map,
-            variance_map_prepared=variance_map_prepared,
-            interpolation_order=interpolation_order,
-        )
-
-        angles = data.angles  # ψ for EA mode, φ for regular mode
-        phi = data.phi  # Corresponding φ values; geometry uses the fitted ψ coefficients directly
-        intens = data.intens
-        variances = data.variances  # None when no variance_map
-
-        total_points = len(angles)
-
-        # Sigma clipping operates on (angle, intensity) pairs.
-        # In EA mode, phi differs from angles (psi) and must be clipped with the same mask.
-        # Variances (when present) must also be clipped with the same mask.
-        extra = []
-        if use_eccentric_anomaly:
-            extra.append(phi)
-        if variances is not None:
-            extra.append(variances)
-
-        if extra:
-            result = sigma_clip(angles, intens, sclip, nclip, sclip_low, sclip_high, extra_arrays=extra)
-            angles, intens, n_clipped = result[0], result[1], result[2]
-            idx = 3
-            if use_eccentric_anomaly:
-                phi = result[idx]
-                idx += 1
-            else:
-                phi = angles
-            if variances is not None:
-                variances = result[idx]
+        kernel_fit = None
+        # An ellipticity outside [0, 1) is left to extract_isophote_data, which rejects it.
+        if compiled_iteration and 0.0 <= eps < 1.0:
+            try:
+                kernel_fit = ring_iteration(
+                    sampling_image,
+                    interpolation_order,
+                    kernel_mask,
+                    mask is not None,
+                    kernel_variance,
+                    variance_map is not None,
+                    float(x0),
+                    float(y0),
+                    float(sma),
+                    float(eps),
+                    float(pa),
+                    kernel_clip_low,
+                    kernel_clip_high,
+                    nclip,
+                )
+                if not kernel_fit[7]:
+                    kernel_fit = None  # nearly degenerate fit: the separate functions handle it
+            except np.linalg.LinAlgError:
+                kernel_fit = None  # singular fit, likewise
+        if kernel_fit is not None:
+            angles, intens, variances, total_points = kernel_fit[:4]
+            phi = angles
+            if variance_map is None:
+                variances = None
         else:
-            angles, intens, n_clipped = sigma_clip(angles, intens, sclip, nclip, sclip_low, sclip_high)
-            phi = angles  # In regular mode, angles and phi are identical
+            # Extract isophote data - returns named tuple
+            # For EA mode: angles=ψ (for harmonics), phi=the corresponding polar
+            # angles retained for aligned diagnostics and error bookkeeping.
+            # For regular: angles=φ (for harmonics), phi=φ (same)
+            data = extract_isophote_data(
+                sampling_image,
+                mask,
+                x0,
+                y0,
+                sma,
+                eps,
+                pa,
+                use_eccentric_anomaly=use_eccentric_anomaly,
+                variance_map=variance_map,
+                variance_map_prepared=variance_map_prepared,
+                interpolation_order=interpolation_order,
+            )
+
+            angles = data.angles  # ψ for EA mode, φ for regular mode
+            phi = data.phi  # Corresponding φ values; geometry uses the fitted ψ coefficients directly
+            intens = data.intens
+            variances = data.variances  # None when no variance_map
+
+            total_points = len(angles)
+
+            # Sigma clipping operates on (angle, intensity) pairs.
+            # In EA mode, phi differs from angles (psi) and must be clipped with the same mask.
+            # Variances (when present) must also be clipped with the same mask.
+            extra = []
+            if use_eccentric_anomaly:
+                extra.append(phi)
+            if variances is not None:
+                extra.append(variances)
+
+            if extra:
+                result = sigma_clip(angles, intens, sclip, nclip, sclip_low, sclip_high, extra_arrays=extra)
+                angles, intens, n_clipped = result[0], result[1], result[2]
+                idx = 3
+                if use_eccentric_anomaly:
+                    phi = result[idx]
+                    idx += 1
+                else:
+                    phi = angles
+                if variances is not None:
+                    variances = result[idx]
+            else:
+                angles, intens, n_clipped = sigma_clip(angles, intens, sclip, nclip, sclip_low, sclip_high)
+                phi = angles  # In regular mode, angles and phi are identical
         actual_points = len(angles)
 
         if actual_points < (total_points * (1.0 - fflag)):
@@ -1572,6 +1645,8 @@ def fit_isophote(
         use_isofit_in_loop = use_isofit_this_iter and isofit_mode == "in_loop"
         if use_isofit_in_loop:
             coeffs, cov_matrix = fit_all_harmonics(angles, intens, harmonic_orders, variances=variances)
+        elif kernel_fit is not None:
+            coeffs, cov_matrix = kernel_fit[4], kernel_fit[5]
         else:
             coeffs, cov_matrix = fit_first_and_second_harmonics(angles, intens, variances=variances)
         y0_fit = coeffs[0]
@@ -1637,9 +1712,9 @@ def fit_isophote(
         # ISOFIT original / default: 5-param model only
         if use_isofit_in_loop:
             model = evaluate_harmonic_model(angles, coeffs, harmonic_orders)
-        else:
+        elif kernel_fit is None:
             model = harmonic_function(angles, coeffs)
-        rms = _std(intens - model)
+        rms = np.float64(kernel_fit[6]) if kernel_fit is not None else _std(intens - model)
         # 1-sigma error of a geometry harmonic amplitude on this ring (flux units):
         # root mean of the four geometry-harmonic variances. Both regularizations are
         # measured against it, which makes them independent of the image's flux units.
@@ -1710,7 +1785,11 @@ def fit_isophote(
             if wls_mode:
                 ols_var_residual = None
             elif len(intens) > n_fitted_params:
-                ols_var_residual = float(_var(intens - model, ddof=n_fitted_params))
+                if kernel_fit is not None:
+                    # rms is the ddof=0 scatter of the same residuals.
+                    ols_var_residual = float(rms * rms * len(intens) / (len(intens) - n_fitted_params))
+                else:
+                    ols_var_residual = float(_var(intens - model, ddof=n_fitted_params))
             else:
                 # Exactly determined: the model passes through every point, so
                 # the data carry no information about the noise level. Report

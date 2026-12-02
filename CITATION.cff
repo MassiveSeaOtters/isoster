@@ -3,7 +3,7 @@ title: "ISOSTER: ISOphote on STERoid"
 message: "If you use this software, please cite it using the metadata below."
 type: software
 license: BSD-3-Clause
-version: 1.4.0
+version: 1.4.1
 date-released: 2026-12-02
 repository-code: "https://github.com/MassiveSeaOtters/isoster"
 abstract: >-

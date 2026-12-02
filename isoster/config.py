@@ -65,7 +65,13 @@ class IsosterConfig(BaseModel):
 
     # Fitting control
     maxit: int = Field(50, gt=0, description="Maximum iterations per isophote.")
-    minit: int = Field(6, gt=0, description="Minimum iterations per isophote.")
+    minit: int = Field(
+        6,
+        gt=0,
+        description="Iterations before the convergence test is first applied. The test is "
+        "'i >= minit' with i counted from zero, so minit + 1 iterations run before a ring "
+        "can converge (7 with the default); photutils runs minit.",
+    )
     conver: float = Field(0.05, gt=0.0, description="Convergence threshold (max harmonic amplitude / rms).")
     convergence_scaling: str = Field(
         default="sector_area",
