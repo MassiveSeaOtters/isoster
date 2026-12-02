@@ -128,7 +128,9 @@ def measure_isoster_fixed(
 
     rows = []
     for wanted, iso in zip(request, isophotes):
-        gradient = iso.get("grad", float("nan"))
+        # The gradient isoster divided by: since 1.4.0 the centred one measured for the
+        # harmonic normalization (debug column grad_harmonic), not the fit's one-sided "grad".
+        gradient = iso.get("grad_harmonic", float("nan"))
         if not np.isfinite(gradient) or gradient == 0.0:
             rows.append(_empty_row("isoster", wanted, orders, "gradient_unavailable"))
             continue

@@ -309,8 +309,8 @@ def test_in_loop_geometry_and_harmonic_errors_share_residual_variance(use_ea=Tru
     model = evaluate_harmonic_model(data.angles, coeffs, [3, 4])
     var_residual = np.var(data.intens - model, ddof=len(coeffs))
 
-    # b4_err is stored as sqrt(cov[8,8] * var_residual) / (sma * |grad|).
-    factor = SMA * abs(result["grad"])
+    # b4_err is stored as sqrt(cov[8,8] * var_residual) / (sma * |grad_harmonic|).
+    factor = SMA * abs(result["grad_harmonic"])
     expected_b4_err = np.sqrt(cov[8, 8] * var_residual) / factor
     assert result["b4_err"] == pytest.approx(expected_b4_err, rel=1e-9)
 
@@ -635,7 +635,7 @@ def test_sigma_bg_absent_leaves_both_families_on_the_same_scale():
     data = extract_isophote_data(image, None, CENTER, CENTER, SMA, 0.5, 0.6, use_eccentric_anomaly=True)
     coeffs, cov = fit_all_harmonics(data.angles, data.intens, [3, 4])
     var_residual = np.var(data.intens - evaluate_harmonic_model(data.angles, coeffs, [3, 4]), ddof=len(coeffs))
-    factor = SMA * abs(result["grad"])
+    factor = SMA * abs(result["grad_harmonic"])
 
     assert result["b4_err"] == pytest.approx(np.sqrt(cov[8, 8] * var_residual) / factor, rel=1e-9)
     assert result["eps_err"] == pytest.approx(
