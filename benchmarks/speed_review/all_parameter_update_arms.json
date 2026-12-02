@@ -1,0 +1,6 @@
+{
+  "largest_minit1": {"minit": 1},
+  "all_damp0.5": {"geometry_update_mode": "simultaneous", "geometry_damping": 0.5},
+  "all_damp0.5_minit1": {"geometry_update_mode": "simultaneous", "geometry_damping": 0.5, "minit": 1},
+  "all_damp0.7_minit1": {"geometry_update_mode": "simultaneous", "geometry_damping": 0.7, "minit": 1}
+}
