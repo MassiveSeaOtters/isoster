@@ -83,12 +83,14 @@ class TestForcedPhotometryMeasuresHarmonics:
             f"{np.nanmax(np.abs(measured)):.6f}"
         )
 
-    def test_reproduces_the_free_fit_exactly_when_the_gradient_is_not_lazy(self):
-        """Same image, same rings, same gradient: the harmonics must be identical.
+    def test_reproduces_the_free_fit_when_the_gradient_is_not_lazy(self):
+        """Same image, same rings, same gradient: the harmonics must agree to rounding.
 
         With ``use_lazy_gradient=False`` both paths measure the gradient
-        fresh at every isophote, so there is nothing left to differ and the
-        agreement is exact rather than approximate.
+        fresh at every isophote, so there is nothing left to differ. Since the
+        free fit reads its rings in the compiled iteration (numba_kernels.ring_iteration)
+        and forced photometry through extract_isophote_data, the two agree to rounding
+        (a few parts in 1e13 here), no longer bit for bit.
         """
         image, centre = _planted_harmonic_image()
         config = _config(centre, use_lazy_gradient=False)
@@ -101,7 +103,9 @@ class TestForcedPhotometryMeasuresHarmonics:
         for free_iso, forced_iso in zip(free, forced):
             if free_iso["sma"] <= 0 or not np.isfinite(free_iso["b4"]):
                 continue
-            assert forced_iso["b4"] == free_iso["b4"], f"forced b4 differs from free b4 at sma={free_iso['sma']:.2f}"
+            assert forced_iso["b4"] == pytest.approx(free_iso["b4"], rel=1e-9, abs=1e-12), (
+                f"forced b4 differs from free b4 at sma={free_iso['sma']:.2f}"
+            )
             compared += 1
         assert compared > 5, "too few isophotes compared to be meaningful"
 
