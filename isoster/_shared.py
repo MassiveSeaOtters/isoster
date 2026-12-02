@@ -94,20 +94,42 @@ def _ring_statistic_and_variance(intens, variances, integrator):
                 return location, np.inf
             variance = float(np.pi * n_samples / (2.0 * inverse_scale_sum**2))
         else:
-            variance = float((np.pi / 2.0) * np.std(intens) ** 2 / n_samples)
+            variance = float((np.pi / 2.0) * _std(intens) ** 2 / n_samples)
         return location, variance
 
-    location = float(np.mean(intens))
+    location = float(np.add.reduce(intens) / n_samples)  # np.mean without its wrapper
     if variances is not None:
         variance = float(np.sum(variances) / n_samples**2)
     else:
-        variance = float(np.std(intens) ** 2 / n_samples)
+        variance = float(_std(intens) ** 2 / n_samples)
     return location, variance
 
 
 # ---------------------------------------------------------------------------
 # Mask / Tikhonov helpers (originally in isoster.fitting)
 # ---------------------------------------------------------------------------
+
+
+def _var(values, ddof=0):
+    """Variance of a 1-D float array, bit-identical to ``np.var``.
+
+    ``np.var`` and ``np.std`` spend more time in their Python wrappers than in
+    arithmetic on a ring of a few hundred samples, and the fit calls them
+    several times per iteration. This performs the same operations in the same
+    order (pairwise sum for the mean, subtract, square, pairwise sum, divide),
+    so the result is the same to the last bit at under half the cost. An empty
+    array, or one with no degrees of freedom left, gives NaN.
+    """
+    n_values = values.size
+    if n_values - ddof <= 0:
+        return np.nan
+    deviations = values - np.add.reduce(values) / n_values
+    return np.add.reduce(deviations * deviations) / (n_values - ddof)
+
+
+def _std(values, ddof=0):
+    """Standard deviation of a 1-D float array, bit-identical to ``np.std``; see :func:`_var`."""
+    return np.sqrt(_var(values, ddof))
 
 
 def _prepare_mask_float(mask):

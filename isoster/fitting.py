@@ -9,6 +9,8 @@ import numpy as np
 from ._shared import (  # noqa: F401
     _prepare_mask_float,
     _ring_statistic_and_variance,
+    _std,
+    _var,
     _tikhonov_alpha,
     _weighted_mean_variance,
 )
@@ -127,9 +129,6 @@ def extract_forced_photometry(
     Returns:
         dict: Isophote structure with intensity from the target image.
     """
-    # Pre-convert mask to float64 once (avoids repeated allocation in map_coordinates)
-    mask = _prepare_mask_float(mask)
-
     # Determine whether to include harmonic keys and which orders
     if config is not None:
         include_harmonics = config.compute_deviations or config.simultaneous_harmonics
@@ -419,14 +418,14 @@ def sigma_clip(phi, intens, sclip=3.0, nclip=0, sclip_low=None, sclip_high=None,
     for _ in range(nclip):
         if len(intens_c) < 3:
             break
-        mean = np.mean(intens_c)
-        std = np.std(intens_c)
+        mean = np.add.reduce(intens_c) / intens_c.size  # np.mean without its wrapper
+        std = _std(intens_c)
 
         lower = mean - s_low * std
         upper = mean + s_high * std
 
         mask = (intens_c >= lower) & (intens_c <= upper)
-        n_clipped = len(intens_c) - np.sum(mask)
+        n_clipped = len(intens_c) - np.count_nonzero(mask)
 
         if n_clipped == 0:
             break
@@ -631,7 +630,7 @@ def compute_deviations(phi, intens, sma, gradient, order, variances=None, return
             model = coeffs[0] + coeffs[1] * s_n + coeffs[2] * c_n
             if len(intens) <= len(coeffs):
                 return (0.0, 0.0, 0.0, 0.0, DEVIATIONS_UNDERDETERMINED) if return_status else (0.0, 0.0, 0.0, 0.0)
-            var_residual = np.var(intens - model, ddof=len(coeffs))
+            var_residual = _var(intens - model, ddof=len(coeffs))
             covariance = ata_inv * var_residual
             errors = np.sqrt(np.diagonal(covariance))
 
@@ -1237,10 +1236,9 @@ def fit_isophote(
     Returns:
         dict: The best fitted geometry and metadata for this isophote.
     """
-    # Pre-convert mask to float64 once for map_coordinates sampling.
-    # Keep the original bool mask for aperture photometry (_attach_full_photometry).
+    # The ring reads look the mask up directly, so it needs no float copy; the same
+    # array serves aperture photometry (_attach_full_photometry).
     mask_bool = mask
-    mask = _prepare_mask_float(mask)
     # Ring intensities are read from ``sampling_image`` (the raw image, or its cubic
     # spline coefficients from prepare_sampling_image); aperture photometry keeps
     # reading raw pixels from ``image``.
@@ -1307,6 +1305,9 @@ def fit_isophote(
     else:
         isofit_min_points = 6
     best_isofit_harmonics_stored = False
+    # Inputs of the geometry-error computation for the best iteration so far. The
+    # errors are computed once, after the loop, instead of on every improving iteration.
+    best_error_inputs = None
     # Saved data from best-geometry iteration for post-hoc harmonic fitting
     best_angles = None
     best_intens = None
@@ -1531,7 +1532,7 @@ def fit_isophote(
             model = evaluate_harmonic_model(angles, coeffs, harmonic_orders)
         else:
             model = harmonic_function(angles, coeffs)
-        rms = np.std(intens - model)
+        rms = _std(intens - model)
         # 1-sigma error of a geometry harmonic amplitude on this ring (flux units):
         # root mean of the four geometry-harmonic variances. Both regularizations are
         # measured against it, which makes them independent of the image's flux units.
@@ -1602,7 +1603,7 @@ def fit_isophote(
             if wls_mode:
                 ols_var_residual = None
             elif len(intens) > n_fitted_params:
-                ols_var_residual = float(np.var(intens - model, ddof=n_fitted_params))
+                ols_var_residual = float(_var(intens - model, ddof=n_fitted_params))
             else:
                 # Exactly determined: the model passes through every point, so
                 # the data carry no information about the noise level. Report
@@ -1618,29 +1619,23 @@ def fit_isophote(
 
             # For ISOFIT in_loop, pass 5x5 sub-matrix and first 5 coefficients
             # so compute_parameter_errors uses correct dimensions
+            # Filled in after the loop from best_error_inputs (zeros when errors are off).
+            x0_err, y0_err, eps_err, pa_err = 0.0, 0.0, 0.0, 0.0
             if compute_errors:
                 cov_5x5 = cov_matrix[:5, :5] if (use_isofit_in_loop and cov_matrix is not None) else cov_matrix
-                coeffs_5 = coeffs[:5]
-                x0_err, y0_err, eps_err, pa_err = compute_parameter_errors(
-                    angles,
-                    intens,
-                    x0,
-                    y0,
-                    sma,
-                    eps,
-                    pa,
-                    gradient,
-                    gradient_error=gradient_error if cfg.use_corrected_errors else None,
-                    cov_matrix=cov_5x5,
-                    coeffs=coeffs_5,
-                    # No var_residual_floor here: the sigma_bg floor is already
-                    # baked into ols_var_residual above, so that the geometry and
-                    # higher-order errors cannot drift onto different scales.
-                    use_exact_covariance=wls_mode,
-                    residual_variance=ols_var_residual,
+                best_error_inputs = (
+                    (angles, intens, x0, y0, sma, eps, pa, gradient),
+                    dict(
+                        gradient_error=gradient_error if cfg.use_corrected_errors else None,
+                        cov_matrix=cov_5x5,
+                        coeffs=coeffs[:5],
+                        # No var_residual_floor here: the sigma_bg floor is already
+                        # baked into ols_var_residual above, so that the geometry and
+                        # higher-order errors cannot drift onto different scales.
+                        use_exact_covariance=wls_mode,
+                        residual_variance=ols_var_residual,
+                    ),
                 )
-            else:
-                x0_err, y0_err, eps_err, pa_err = 0.0, 0.0, 0.0, 0.0
             if eff_integrator == "median":
                 reported_intens = np.median(intens)
             else:
@@ -1958,6 +1953,13 @@ def fit_isophote(
             )
         if full_photometry:
             _attach_full_photometry(best_geometry, image, mask_bool)
+
+    if best_error_inputs is not None:
+        error_arguments, error_options = best_error_inputs
+        for key, value in zip(
+            ("x0_err", "y0_err", "eps_err", "pa_err"), compute_parameter_errors(*error_arguments, **error_options)
+        ):
+            best_geometry[key] = value
 
     # Harmonics are kept only on converged rings (stop 0, 2) whose gradient passes the
     # fitter's own test. Permissive geometry, the one tolerated exceedance and inward
