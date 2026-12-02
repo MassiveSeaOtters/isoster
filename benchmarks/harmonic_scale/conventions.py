@@ -1,6 +1,13 @@
 """One place that knows what each tool means by ``a_n`` and ``b_n``.
 
-isoster and photutils share a convention exactly. AutoProf differs in four
+isoster and photutils shared a convention exactly up to isoster 1.3.0, the release
+this campaign was archived with. Since 1.4.0 isoster divides by a centred gradient
+(``compute_harmonic_gradient``, debug column ``grad_harmonic``) and photutils by the
+one-sided one, so their Bender coefficients differ by the ratio of the two; the raw
+amplitudes compared here are unaffected, and the archives were not re-run. See
+``docs/publication/reference/2026-12-02-harmonic-gradient.md``.
+
+AutoProf differs in four
 ways, and this module is where those four differences live so that no caller
 has to rediscover them:
 

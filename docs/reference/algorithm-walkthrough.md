@@ -132,6 +132,12 @@ consecutive iterations the gradient is re-evaluated. The
 gradient costs one extra sampling pass (a one-sided difference
 reusing the current sample), so iterations that reuse the
 cached gradient cost one sampling pass instead of two.
+
+Since 1.4.0 the stored harmonics are not divided by this gradient.
+Once the ring has settled, two more rings are read on the reported
+ellipse, just inside and just outside `sma`, and their centred
+difference normalizes `a_n` and `b_n` (see the algorithm notes,
+"Gradient of the harmonic normalization").
 :::
 
 :::{admonition} Gradient-SNR damping

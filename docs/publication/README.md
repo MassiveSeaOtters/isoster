@@ -64,6 +64,12 @@ Supporting documents, in order of events:
   tool's best model, and where the harmonics help.
 - [Round-2 rescore under 1.2.2](reference/2026-11-29-round2-rescore-1-2-2.md): the same
   fits scored again with model pixel radii solved to 1e-4 px; the current headline numbers.
+- [Harmonic normalization by a centred gradient](reference/2026-12-02-harmonic-gradient.md):
+  isoster 1.4.0. The one-sided gradient made stored harmonics 10 to 25 % too large
+  (mocks with a known answer, 200 SGA-2020 galaxies, photutils on the same mocks); the
+  centred gradient that replaces it, what it costs, and the bare-fit speed-ups that came
+  with it. Harmonic amplitudes in every earlier record were measured with the one-sided
+  gradient.
 
 Round-1 reports are kept in [`reference/round1-no-psf/`](reference/round1-no-psf/README.md)
 with a note on what carries over (the timing benchmark, the AutoProf setup corrections,

@@ -25,7 +25,12 @@ ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical is
   add by accident and hard to see in a figure.
   - **Single-band**: `compute_deviations` divides by `sma * abs(gradient)` **before
     storing**, so `results['a4']` is already Bender-normalized. `plot_qa_summary*`
-    plots it as-is and must **not** call `_normalize_harmonic_for_plot`.
+    plots it as-is and must **not** call `_normalize_harmonic_for_plot`. Since 1.4.0
+    that gradient is the centred one from `compute_harmonic_gradient` (debug column
+    `grad_harmonic`), measured once on the reported ellipse; the fit's one-sided
+    `grad` no longer normalizes anything. To turn a stored `a_n` back into a raw
+    amplitude multiply by `sma * abs(grad_harmonic)`, never by `grad`. Multi-band
+    still divides by its one-sided gradients.
   - **Multi-band `independent`** (default): per-band fits stored already
     normalized, exactly like single-band. Not touched at plot time.
   - **Multi-band `shared`**: stored **raw** and *band-distinct* — one shared
