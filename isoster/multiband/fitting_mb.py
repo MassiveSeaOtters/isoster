@@ -39,6 +39,7 @@ from .numba_kernels_mb import (
     build_joint_design_matrix_higher,
     build_joint_design_matrix_jagged,
     build_joint_design_matrix_jagged_higher,
+    joint_ring_iteration,
 )
 from .sampling_mb import (
     MultiIsophoteData,
@@ -1631,6 +1632,11 @@ def _best_iteration_row(
     that iteration would have written.
     """
     n_bands = len(bands)
+    if model_per_band is None:
+        # The compiled iteration does not return the model; see fit_isophote_mb.
+        model_per_band = evaluate_joint_model(
+            angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=band_geometry_scale
+        )
     if config.compute_errors:
         x0_err, y0_err, eps_err, pa_err = _compute_parameter_errors_from_joint(
             coeffs=coeffs,
@@ -2091,6 +2097,36 @@ def fit_isophote_mb(
     # The amplitude noise is only computed for fits that use a regularization.
     uses_amplitude_noise = outer_damp_on or config.use_central_regularization
 
+    # The read, clipping, joint solve and residual scatter of an iteration run in
+    # one compiled call (numba_kernels_mb.joint_ring_iteration) for the joint
+    # solve with co-fitted intercepts under shared validity and one mask for all
+    # bands; every other setting keeps the separate functions below, which are
+    # also the reference the compiled call is tested against.
+    shared_mask = masks_resolved[0] if masks_resolved else None
+    compiled_iteration = (
+        joint_ring_iteration is not None
+        and not loose_validity
+        and not use_ref_only
+        and not simul_in_loop
+        and config.fit_per_band_intens_jointly
+        and all(mask_b is shared_mask for mask_b in masks_resolved)
+        and (shared_mask is None or shared_mask.dtype == np.float64)
+    )
+    if compiled_iteration:
+        kernel_cubic = interpolation_order == 3
+        kernel_images = (
+            sampling_stack if kernel_cubic else image_stack,
+            image_stack,
+            3 if kernel_cubic else 1,
+            shared_mask if shared_mask is not None else image_stack[0],
+            shared_mask is not None,
+            var_stack if var_stack is not None else image_stack,
+            var_stack is not None,
+        )
+        kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)
+        kernel_clip_high = float(config.sclip_high if config.sclip_high is not None else config.sclip)
+        kernel_unit_scale = np.ones(n_bands, dtype=np.float64)
+
     for i in range(config.maxit):
         niter = i + 1
         # Set when this iteration's solve returned geometry steps rather than
@@ -2115,23 +2151,77 @@ def fit_isophote_mb(
         # Scatter used by the convergence test. Defaults to the reported `rms`
         # and is replaced by the variance-weighted form under WLS below.
         convergence_rms = float("nan")
-        data = extract_isophote_data_multi_prepared(
-            image_stack,
-            masks_resolved,
-            var_stack,
-            x0,
-            y0,
-            sma,
-            eps,
-            pa,
-            use_eccentric_anomaly=config.use_eccentric_anomaly,
-            loose_validity=loose_validity,
-            sampling_stack=sampling_stack,
-            interpolation_order=interpolation_order,
-        )
-        total_points = data.valid_count
+        kernel_fit = None
+        # Set when the geometry-step solution was converted back to amplitudes.
+        geometry_rescaled = False
+        # An ellipticity outside [0, 1) is left to the sampler, which rejects it.
+        if compiled_iteration and 0.0 <= eps < 1.0:
+            try:
+                kernel_fit = joint_ring_iteration(
+                    *kernel_images,
+                    float(x0),
+                    float(y0),
+                    float(sma),
+                    float(eps),
+                    float(pa),
+                    bool(config.use_eccentric_anomaly),
+                    kernel_clip_low,
+                    kernel_clip_high,
+                    int(config.nclip),
+                    band_weights_arr,
+                    # The factors of _geometry_row_scaling: a band without a
+                    # finite gradient carries no geometric leverage.
+                    kernel_unit_scale
+                    if geometry_gradients is None
+                    else np.where(np.isfinite(geometry_gradients), geometry_gradients, 0.0),
+                )
+            except np.linalg.LinAlgError:
+                kernel_fit = None  # singular fit: the separate functions handle it
+        if kernel_fit is None:
+            data = extract_isophote_data_multi_prepared(
+                image_stack,
+                masks_resolved,
+                var_stack,
+                x0,
+                y0,
+                sma,
+                eps,
+                pa,
+                use_eccentric_anomaly=config.use_eccentric_anomaly,
+                loose_validity=loose_validity,
+                sampling_stack=sampling_stack,
+                interpolation_order=interpolation_order,
+            )
+            total_points = data.valid_count
 
-        if loose_validity:
+        if kernel_fit is not None:
+            # The unclipped ring is not kept: the pooled gradient reads it again
+            # (same samples) on the iterations that recompute it.
+            data = None
+            (
+                angles,
+                intens_per_band,
+                kernel_variances,
+                total_points,
+                coeffs,
+                cov_full,
+                kernel_rms,
+                kernel_weighted_rms,
+            ) = kernel_fit
+            phi = angles
+            variances_per_band = kernel_variances if var_stack is not None else None
+            wls_mode = var_stack is not None
+            actual_points = len(angles)
+            last_n_valid_per_band = np.full(n_bands, actual_points, dtype=np.int64)
+            last_dropped_band_indices = []
+            last_intens_per_band_loose = None
+            last_variances_per_band_loose = None
+            last_phi_per_band_loose = None
+            surviving_idx = np.arange(n_bands)
+            phi_solve = []
+            intens_solve = []
+            vars_solve = None
+        elif loose_validity:
             # Per-band independent sigma clip on jagged arrays.
             phi_pb, intens_pb, vars_pb, _n_clipped_loose = _per_band_sigma_clip_loose(
                 data.phi_per_band,  # type: ignore[arg-type]
@@ -2414,7 +2504,9 @@ def fit_isophote_mb(
         else:
             if geometry_gradients is not None:
                 solved_in_geometry_units = True
-            if simul_in_loop:
+            if kernel_fit is not None:
+                pass  # coeffs, cov_full and wls_mode come from the compiled call
+            elif simul_in_loop:
                 coeffs, cov_full, wls_mode = fit_simultaneous_joint(
                     angles,
                     intens_per_band,
@@ -2508,6 +2600,7 @@ def fit_isophote_mb(
             # geometry errors — keeps working unchanged in its own units. The
             # only thing that differs is the *value*, which now carries the
             # minimum-variance band weighting.
+            geometry_rescaled = True
             scale = np.ones(coeffs.size, dtype=np.float64)
             # Every shared column was scaled by grad_b in the solve, including
             # the simultaneous higher-order block, so all of them come back.
@@ -2642,6 +2735,16 @@ def fit_isophote_mb(
                     if np.isfinite(w_sum) and w_sum > 0.0:
                         convergence_rms = float(np.sqrt(np.sum(w_all * res_all**2) / w_sum))
             model_per_band = model_per_band_loose  # type: ignore[assignment]
+        elif kernel_fit is not None and (geometry_rescaled or not solved_in_geometry_units):
+            # The compiled call measured both scatters about the model it fitted.
+            # (Without the rescale the separate code below evaluates the model
+            # with unit band factors, which is what it then has to reproduce.)
+            # The model itself is only needed for the output row, which
+            # evaluates it for the one iteration it reports.
+            model_per_band = None
+            rms = float(kernel_rms)
+            if np.isfinite(kernel_weighted_rms):
+                convergence_rms = float(kernel_weighted_rms)
         else:
             model_per_band = evaluate_joint_model(
                 angles,

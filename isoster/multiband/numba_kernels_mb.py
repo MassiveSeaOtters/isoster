@@ -29,6 +29,8 @@ import os
 import numpy as np
 from numpy.typing import NDArray
 
+from ..numba_kernels import _compute_ellipse_coords_numba
+
 # Mirror the single-band kernel's numba availability detection.
 try:
     from numba import njit  # type: ignore[import-not-found]
@@ -508,6 +510,217 @@ def _read_ring_stack_numba(
 read_ring_stack = _read_ring_stack_numba if NUMBA_AVAILABLE else None
 
 
+@njit(cache=True)
+def _joint_ring_iteration_numba(
+    sampling_stack,
+    raw_stack,
+    order,
+    mask,
+    use_mask,
+    var_stack,
+    use_variance,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    use_eccentric_anomaly,
+    clip_low,
+    clip_high,
+    nclip,
+    band_weights,
+    shared_scale,
+):
+    """One iteration of the joint multi-band ring fit in a single compiled call.
+
+    Does what ``extract_isophote_data_multi_prepared`` + ``_per_band_sigma_clip``
+    + ``fit_first_and_second_harmonics_joint`` + ``evaluate_joint_model`` and the
+    two residual scatters do under shared validity with one mask for all bands:
+    read the ring in every band (:func:`_read_ring_stack_numba`, same samples),
+    clip each band on its own and keep the samples that survive in all of them,
+    solve::
+
+        I_b(phi) = I0_b + s_b * (A1 sin + B1 cos + A2 sin 2phi + B2 cos 2phi)
+
+    for the ``B`` intercepts and the four shared terms, and return the scatter
+    about that fit. ``s_b`` (``shared_scale``) is 1 for the amplitude form and the
+    band's radial gradient for the geometry-step form. On a ring of a few
+    hundred samples the separate NumPy calls cost six times more than the
+    arithmetic, which is what this saves.
+
+    The fit solves the same normal equations as the separate function, with
+    the sums taken in another order, so its results agree with it to rounding
+    (about 1e-12 of the reported errors), not bit for bit.
+
+    Args:
+        sampling_stack, raw_stack, order, mask, use_mask, var_stack, use_variance:
+            as in :func:`_read_ring_stack_numba`.
+        x0, y0, sma, eps, pa: the ellipse. ``eps`` must be in [0, 1).
+        use_eccentric_anomaly: sample and fit in eccentric anomaly.
+        clip_low, clip_high, nclip: sigma-clipping limits and passes.
+        band_weights: (B,) weight of each band in the fit.
+        shared_scale: (B,) factor ``s_b`` of the shared terms.
+
+    Returns:
+        (angles, intens, variances, n_valid, coeffs, covariance, rms, weighted_rms)
+        ``angles`` (n,), ``intens`` and ``variances`` (B, n) are the samples
+        that survive clipping (``variances`` is (B, 0) without a variance
+        map); ``n_valid`` counts the samples before clipping. ``coeffs`` is
+        ``[I0_0 .. I0_{B-1}, A1, B1, A2, B2]`` in the units of the solve and
+        ``covariance`` the inverse of the normal matrix (``(A^T W A)^-1``).
+        ``rms`` is the scatter of all residuals about their mean and
+        ``weighted_rms`` is ``sqrt(sum(w r^2) / sum(w))`` with the weights of
+        the fit (NaN without a variance map). With fewer than ``6 + B``
+        samples left nothing is fitted: ``coeffs`` and ``covariance`` are
+        zero and both scatters NaN. A singular matrix raises
+        ``numpy.linalg.LinAlgError``.
+    """
+    n_bands = raw_stack.shape[0]
+    n_samples = max(64, int(2.0 * np.pi * sma))
+    x_coords, y_coords, angle_full, phi_full = _compute_ellipse_coords_numba(
+        n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly
+    )
+    angles, _, intens, variances = _read_ring_stack_numba(
+        sampling_stack,
+        raw_stack,
+        order,
+        mask,
+        use_mask,
+        var_stack,
+        use_variance,
+        y_coords,
+        x_coords,
+        angle_full,
+        phi_full,
+    )
+    count = angles.shape[0]
+    n_valid = count
+
+    # Sigma clipping, the rule of fitting_mb._per_band_sigma_clip: each band is
+    # clipped on its own samples and a sample is kept if every band keeps it.
+    if nclip > 0 and count > 0:
+        keep = np.ones(count, dtype=np.bool_)
+        band_keep = np.empty(count, dtype=np.bool_)
+        for b in range(n_bands):
+            band_keep[:] = True
+            band_count = count
+            for _ in range(nclip):
+                if band_count < 3:
+                    break
+                mean = 0.0
+                for i in range(count):
+                    if band_keep[i]:
+                        mean += intens[b, i]
+                mean /= band_count
+                scatter = 0.0
+                for i in range(count):
+                    if band_keep[i]:
+                        scatter += (intens[b, i] - mean) ** 2
+                scatter = np.sqrt(scatter / band_count)
+                lower = mean - clip_low * scatter
+                upper = mean + clip_high * scatter
+                kept = 0
+                for i in range(count):
+                    if band_keep[i]:
+                        if intens[b, i] >= lower and intens[b, i] <= upper:
+                            kept += 1
+                        else:
+                            band_keep[i] = False
+                if kept == band_count:
+                    break
+                band_count = kept
+            for i in range(count):
+                keep[i] = keep[i] and band_keep[i]
+        kept = 0
+        for i in range(count):
+            if keep[i]:
+                angles[kept] = angles[i]
+                for b in range(n_bands):
+                    intens[b, kept] = intens[b, i]
+                    if use_variance:
+                        variances[b, kept] = variances[b, i]
+                kept += 1
+        count = kept
+
+    n_terms = n_bands + 4
+    coeffs = np.zeros(n_terms)
+    covariance = np.zeros((n_terms, n_terms))
+    rms = np.nan
+    weighted_rms = np.nan
+    if count >= 6 + n_bands:
+        sines = np.sin(angles[:count])
+        cosines = np.cos(angles[:count])
+        normal_matrix = np.zeros((n_terms, n_terms))
+        right_side = np.zeros(n_terms)
+        basis = np.empty(4)
+        for i in range(count):
+            basis[0] = sines[i]
+            basis[1] = cosines[i]
+            basis[2] = np.sin(2.0 * angles[i])
+            basis[3] = np.cos(2.0 * angles[i])
+            for b in range(n_bands):
+                weight = band_weights[b] / variances[b, i] if use_variance else band_weights[b]
+                value = intens[b, i]
+                normal_matrix[b, b] += weight
+                right_side[b] += weight * value
+                for k in range(4):
+                    scaled = basis[k] * shared_scale[b]
+                    weighted = scaled * weight
+                    normal_matrix[b, n_bands + k] += weighted
+                    right_side[n_bands + k] += weighted * value
+                    for m in range(k, 4):
+                        normal_matrix[n_bands + k, n_bands + m] += weighted * basis[m] * shared_scale[b]
+        for a in range(n_terms):
+            for c in range(a):
+                normal_matrix[a, c] = normal_matrix[c, a]
+        coeffs = np.linalg.solve(normal_matrix, right_side)
+        covariance = np.linalg.inv(normal_matrix)
+
+        residuals = np.empty((n_bands, count))
+        mean = 0.0
+        weight_sum = 0.0
+        weighted_squares = 0.0
+        for i in range(count):
+            shared = (
+                coeffs[n_bands] * sines[i]
+                + coeffs[n_bands + 1] * cosines[i]
+                + coeffs[n_bands + 2] * np.sin(2.0 * angles[i])
+                + coeffs[n_bands + 3] * np.cos(2.0 * angles[i])
+            )
+            for b in range(n_bands):
+                residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)
+                residuals[b, i] = residual
+                mean += residual
+                if use_variance:
+                    weight = band_weights[b] / variances[b, i]
+                    weight_sum += weight
+                    weighted_squares += weight * residual * residual
+        total = count * n_bands
+        mean /= total
+        scatter = 0.0
+        for b in range(n_bands):
+            for i in range(count):
+                scatter += (residuals[b, i] - mean) ** 2
+        rms = np.sqrt(scatter / total)
+        if use_variance and np.isfinite(weight_sum) and weight_sum > 0.0:
+            weighted_rms = np.sqrt(weighted_squares / weight_sum)
+
+    return (
+        angles[:count].copy(),
+        intens[:, :count].copy(),
+        variances[:, :count].copy(),
+        n_valid,
+        coeffs,
+        covariance,
+        rms,
+        weighted_rms,
+    )
+
+
+#: None when numba is not available: the fit then uses the separate functions.
+joint_ring_iteration = _joint_ring_iteration_numba if NUMBA_AVAILABLE else None
+
+
 def warmup_numba_mb() -> None:
     """
     Trigger numba JIT compilation for the multi-band kernels.
@@ -526,6 +739,26 @@ def warmup_numba_mb() -> None:
     _cubic_sample_stack_numba(stack, stack, ys, xs, out)
     for order in (1, 3):
         _read_ring_stack_numba(stack, stack, order, stack[0], True, stack, True, ys, xs, ys, xs)
+        _joint_ring_iteration_numba(
+            stack,
+            stack,
+            order,
+            stack[0],
+            True,
+            stack,
+            True,
+            4.0,
+            4.0,
+            2.0,
+            0.2,
+            0.3,
+            False,
+            3.0,
+            3.0,
+            1,
+            np.ones(2),
+            np.ones(2),
+        )
 
     phi = np.linspace(0.0, 2.0 * np.pi, 64)
     _ = _build_joint_design_matrix_numba(phi, 2)

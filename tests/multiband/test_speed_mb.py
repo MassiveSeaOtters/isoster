@@ -86,6 +86,10 @@ def test_compiled_read_returns_the_arrays_of_the_separate_calls(
         images, mask if use_mask else None, variances if use_variance else None
     )
     sampling_stack, order = prepare_sampling_stack(image_stack, interpolation)
+    if use_variance:
+        # Zero and negative variances that were not marked NaN beforehand: the read drops them itself.
+        var_stack[0, 100:104, 140:146] = -1.0
+        var_stack[1, 120:123, 125:131] = 0.0
     # Small, crossing the mask and the holes, and partly off the image.
     rings = [(110.0, 100.0, 1.5, 0.1, 0.2), (112.3, 98.7, 35.0, 0.3, 0.6), (140.0, 60.0, 90.0, 0.55, 2.1)]
 
@@ -175,3 +179,282 @@ def test_output_row_is_built_once_per_ring(bands, monkeypatch):
         isophotes = fit_image_multiband(images, masks=mask, variance_maps=variances, config=config)["isophotes"]
     assert sum(int(iso["niter"]) for iso in isophotes) > 3 * len(isophotes)  # several iterations per ring
     assert len(built) == len(set(built)) <= len(isophotes)
+
+
+# ---------------------------------------------------------------------------
+# The compiled iteration (numba_kernels_mb.joint_ring_iteration)
+# ---------------------------------------------------------------------------
+
+
+def _separate_iteration(stacks, ring, weights, scale, use_eccentric_anomaly, clip=(3.0, 1, None, None)):
+    """The four steps the compiled iteration replaces, with the separate functions."""
+    image_stack, masks_resolved, var_stack, sampling_stack, order = stacks
+    data = extract_isophote_data_multi_prepared(
+        image_stack,
+        masks_resolved,
+        var_stack,
+        *ring,
+        use_eccentric_anomaly=use_eccentric_anomaly,
+        sampling_stack=sampling_stack,
+        interpolation_order=order,
+    )
+    angles, _, intens, variances, _ = fitting_mb._per_band_sigma_clip(
+        data.angles, data.phi, data.intens, data.variances, *clip
+    )
+    if len(angles) < 6 + len(weights):
+        return angles, intens, variances, data.valid_count, None, None, np.nan, np.nan
+    coeffs, covariance, _ = fitting_mb.fit_first_and_second_harmonics_joint(
+        angles, intens, weights, variances, per_band_gradients=scale
+    )
+    band_scale = None if scale is None else np.where(np.isfinite(scale), scale, 0.0)
+    residuals = intens - fitting_mb.evaluate_joint_model(angles, coeffs, len(weights), band_scale=band_scale)
+    weighted = np.nan
+    if variances is not None:
+        fit_weights = weights[:, None] / variances
+        weighted = float(np.sqrt(np.sum(fit_weights * residuals**2) / np.sum(fit_weights)))
+    return angles, intens, variances, data.valid_count, coeffs, covariance, float(np.std(residuals)), weighted
+
+
+def _compiled_iteration(stacks, ring, weights, scale, use_eccentric_anomaly, clip=(3.0, 3.0, 1)):
+    from isoster.multiband.numba_kernels_mb import joint_ring_iteration
+
+    image_stack, masks_resolved, var_stack, sampling_stack, order = stacks
+    mask = masks_resolved[0]
+    return joint_ring_iteration(
+        sampling_stack if order == 3 else image_stack,
+        image_stack,
+        order,
+        mask if mask is not None else image_stack[0],
+        mask is not None,
+        var_stack if var_stack is not None else image_stack,
+        var_stack is not None,
+        *ring,
+        use_eccentric_anomaly,
+        *clip,
+        weights,
+        np.ones(len(weights)) if scale is None else np.where(np.isfinite(scale), scale, 0.0),
+    )
+
+
+@needs_numba
+@pytest.mark.parametrize("interpolation", ["bilinear", "cubic"])
+@pytest.mark.parametrize("use_variance", [True, False])
+@pytest.mark.parametrize("use_eccentric_anomaly", [False, True])
+@pytest.mark.parametrize(
+    "weights, scale",
+    [
+        ((1.0, 1.0), None),  # amplitudes, equal weights
+        ((1.0, 1.0), (-3.0, -5.5)),  # geometry steps: each band scaled by its gradient
+        ((0.3, 2.0), (-3.0, np.nan)),  # unequal weights; a band without a gradient
+    ],
+)
+def test_compiled_iteration_agrees_with_the_separate_functions(
+    bands, interpolation, use_variance, use_eccentric_anomaly, weights, scale
+):
+    images, mask, variances = bands
+    image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, variances if use_variance else None)
+    stacks = (image_stack, masks_resolved, var_stack, *prepare_sampling_stack(image_stack, interpolation))
+    weights = np.array(weights)
+    scale = None if scale is None else np.array(scale)
+    for ring in [(110.0, 100.0, 4.0, 0.1, 0.2), (112.3, 98.7, 35.0, 0.3, 0.6), (140.0, 60.0, 90.0, 0.55, 2.1)]:
+        old = _separate_iteration(stacks, ring, weights, scale, use_eccentric_anomaly)
+        new = _compiled_iteration(stacks, ring, weights, scale, use_eccentric_anomaly)
+        # Same samples, bit for bit, before and after clipping.
+        assert new[3] == old[3]
+        assert np.array_equal(new[0], old[0])
+        assert np.array_equal(new[1], old[1])
+        if use_variance:
+            assert np.array_equal(new[2], old[2])
+        else:
+            assert old[2] is None and new[2].shape == (2, 0)
+        # Same fit, to rounding.
+        errors = np.sqrt(np.diagonal(old[5]))
+        if not use_variance:
+            errors = errors * old[6]  # (A^T A)^-1 is not yet a covariance without a variance map
+        assert np.max(np.abs(new[4] - old[4]) / errors) < 1e-8
+        diagonal = np.sqrt(np.diagonal(old[5]))
+        assert np.all(np.abs(new[5] - old[5]) <= 1e-8 * np.outer(diagonal, diagonal))
+        assert new[6] == pytest.approx(old[6], rel=1e-10)
+        if use_variance:
+            assert new[7] == pytest.approx(old[7], rel=1e-10)
+        else:
+            assert np.isnan(new[7])
+
+
+@needs_numba
+def test_compiled_iteration_clips_each_band_and_keeps_the_common_samples(bands):
+    images, mask, variances = bands
+    spiked = [image.copy() for image in images]
+    # One outlier per band on the ring of radius 35, at different angles.
+    spiked[0][98, 147] += 500.0
+    spiked[1][134, 113] += 500.0
+    image_stack, masks_resolved, var_stack = prepare_inputs(spiked, mask, variances)
+    stacks = (image_stack, masks_resolved, var_stack, *prepare_sampling_stack(image_stack, "cubic"))
+    ring = (112.3, 98.7, 35.0, 0.0, 0.0)
+    for clip_new, clip_old in [((3.0, 3.0, 1), (3.0, 1, None, None)), ((2.0, 2.5, 3), (9.0, 3, 2.0, 2.5))]:
+        old = _separate_iteration(stacks, ring, np.ones(2), None, False, clip=clip_old)
+        new = _compiled_iteration(stacks, ring, np.ones(2), None, False, clip=clip_new)
+        assert np.array_equal(new[0], old[0])
+        assert len(new[0]) < new[3] - 1  # at least the two spikes went
+    unclipped = _compiled_iteration(stacks, ring, np.ones(2), None, False, clip=(3.0, 3.0, 0))
+    assert len(unclipped[0]) == unclipped[3]
+
+
+@needs_numba
+def test_compiled_iteration_does_not_fit_a_ring_with_too_few_samples(bands):
+    images, _, variances = bands
+    mask = np.ones(SHAPE, dtype=bool)
+    mask[96:101, 112:125] = False  # leaves 7 of the 64 samples of this ring: one short of 6 + 2 bands
+    image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, variances)
+    stacks = (image_stack, masks_resolved, var_stack, *prepare_sampling_stack(image_stack, "cubic"))
+    angles, intens, _, n_valid, coeffs, covariance, rms, weighted_rms = _compiled_iteration(
+        stacks, (110.0, 100.0, 9.0, 0.2, 0.3), np.ones(2), None, False, clip=(3.0, 3.0, 0)
+    )
+    assert len(angles) == n_valid == 7 and intens.shape == (2, 7)
+    assert not coeffs.any() and not covariance.any() and np.isnan(rms) and np.isnan(weighted_rms)
+
+
+def _fit(images, mask, variances, **overrides):
+    settings = dict(bands=["g", "r"], reference_band="r", debug=True, **GEOMETRY)
+    settings.update(overrides)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_image_multiband(images, masks=mask, variance_maps=variances, config=IsosterConfigMB(**settings))[
+            "isophotes"
+        ]
+
+
+def _count_compiled_iterations(monkeypatch):
+    calls = []
+    original = fitting_mb.joint_ring_iteration
+
+    def counting(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", counting)
+    return calls
+
+
+@needs_numba
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"sampling_interpolation": "bilinear"},
+        {"use_eccentric_anomaly": True},
+        {"geometry_parameterized_solve": False},
+        {"band_weights": {"g": 0.4, "r": 1.7}},
+        {"nclip": 3, "sclip_low": 2.5, "sclip_high": 2.0},
+        {"multiband_higher_harmonics": "shared"},
+        {"use_outer_center_regularization": True},
+        {"no_variance": True},
+    ],
+    ids=lambda overrides: ",".join(overrides) or "default",
+)
+def test_fit_with_the_compiled_iteration_agrees_with_the_separate_functions(bands, monkeypatch, overrides):
+    images, mask, variances = bands
+    overrides = dict(overrides)
+    if overrides.pop("no_variance", False):
+        variances = None
+    calls = _count_compiled_iterations(monkeypatch)
+    compiled = _fit(images, mask, variances, **overrides)
+    assert len(calls) == sum(int(iso["niter"]) for iso in compiled if iso["sma"] > 0)
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
+    separate = _fit(images, mask, variances, **overrides)
+    assert len(compiled) == len(separate) > 20
+    _assert_same_fit(compiled, separate)
+
+
+def _assert_same_fit(compiled, separate):
+    """Same stop codes and counts; values within 1e-6 of their error (1e-7 relative without one)."""
+    for a, b in zip(compiled, separate):
+        assert a.keys() == b.keys()
+        assert (a["stop_code"], a["niter"], a["ndata"], a["nflag"]) == (
+            b["stop_code"],
+            b["niter"],
+            b["ndata"],
+            b["nflag"],
+        ), a["sma"]
+        for key in a:
+            value, reference = np.asarray(a[key], dtype=float), np.asarray(b[key], dtype=float)
+            error = b.get(f"{key}_err", b.get(key.replace("intens_", "intens_err_") if "intens_" in key else "", 0.0))
+            tolerance = 1e-6 * error if error and np.isfinite(error) else 1e-7 * abs(reference)
+            assert np.isnan(value) == np.isnan(reference), (a["sma"], key)
+            if not np.isnan(reference):
+                assert abs(value - reference) <= tolerance + 1e-300, (a["sma"], key, value, reference)
+
+
+@needs_numba
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"loose_validity": True},
+        {"harmonic_combination": "ref"},
+        {"multiband_higher_harmonics": "simultaneous_in_loop"},
+        {"fit_per_band_intens_jointly": False},
+        {"per_band_masks": True},
+    ],
+    ids=lambda overrides: ",".join(overrides),
+)
+def test_other_settings_keep_the_separate_functions(bands, monkeypatch, overrides):
+    images, mask, variances = bands
+    overrides = dict(overrides)
+    masks = [mask, mask.copy()] if overrides.pop("per_band_masks", False) else mask
+    calls = _count_compiled_iterations(monkeypatch)
+    isophotes = _fit(images, masks, variances, **overrides)
+    assert len(isophotes) > 20 and not calls
+
+
+@needs_numba
+def test_singular_compiled_fit_falls_back_to_the_separate_functions(bands, monkeypatch):
+    images, mask, variances = bands
+
+    def singular(*args):
+        raise np.linalg.LinAlgError("Matrix is singular to machine precision.")
+
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", singular)
+    fallback = _fit(images, mask, variances)
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
+    separate = _fit(images, mask, variances)
+    assert len(fallback) == len(separate)
+    for a, b in zip(fallback, separate):
+        for key in a:
+            assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
+
+
+@needs_numba
+@pytest.mark.parametrize("damage", ["band without a gradient", "pooled gradient not finite"])
+def test_compiled_iteration_follows_the_separate_functions_on_a_failed_gradient(bands, monkeypatch, damage):
+    """Two corners of the geometry-step solve that a clean fit never reaches.
+
+    A band whose gradient is not finite gets no weight in the shared terms, and when
+    the pooled gradient is not finite the solution is not converted back to
+    amplitudes, in which case the scatter is the one the separate code computes.
+    The gradient function is made to fail on the second iteration of every ring.
+    """
+    images, mask, variances = bands
+    original = fitting_mb.compute_joint_gradient
+    calls_per_ring = {}
+
+    def failing(image_stack, masks_resolved, var_stack, geometry, *args, **kwargs):
+        gradient, error, per_band, per_band_errors = original(
+            image_stack, masks_resolved, var_stack, geometry, *args, **kwargs
+        )
+        call = calls_per_ring[geometry["sma"]] = calls_per_ring.get(geometry["sma"], 0) + 1
+        if damage == "band without a gradient" and call == 1 and per_band:
+            per_band = [float("nan"), *per_band[1:]]
+        if damage == "pooled gradient not finite" and call == 2:
+            gradient, error = float("nan"), None
+        return gradient, error, per_band, per_band_errors
+
+    monkeypatch.setattr(fitting_mb, "compute_joint_gradient", failing)
+    settings = dict(use_lazy_gradient=False, maxit=2, minit=1)
+    calls = _count_compiled_iterations(monkeypatch)
+    compiled = _fit(images, mask, variances, **settings)
+    assert calls
+    calls_per_ring.clear()
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
+    separate = _fit(images, mask, variances, **settings)
+    assert len(compiled) == len(separate) > 20
+    _assert_same_fit(compiled, separate)
