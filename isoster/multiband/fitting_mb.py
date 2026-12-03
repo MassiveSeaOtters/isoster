@@ -2946,7 +2946,8 @@ def fit_isophote_mb(
             )
         if debug:
             for b_idx, b in enumerate(bands):
-                gradient = harmonic_gradients[b_idx]
+                # A band dropped at this ring has no harmonics, hence no gradient either.
+                gradient = None if b_idx in kept["dropped"] else harmonic_gradients[b_idx]
                 best_geometry[f"grad_harmonic_{b}"] = gradient if gradient is not None else float("nan")
 
     if config.full_photometry:

@@ -691,6 +691,10 @@ def _fit_image_template_forced_mb(
                 float(iso["sma"]),  # type: ignore[arg-type]
                 per_band_grad,
                 harmonic_orders=config.harmonic_orders,
+                # A band without samples on this ring (loose validity) keeps its NaN marker.
+                dropped_band_indices={
+                    b_idx for b_idx, band_intens in enumerate(harmonic_intens) if len(band_intens) == 0
+                },
             )
 
     _validate_non_negative_error_fields(isophotes)

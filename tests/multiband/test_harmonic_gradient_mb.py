@@ -67,10 +67,10 @@ def _noisy_bands(image, sigma_g, sigma_r, seed=3):
     return [image + rng.normal(0.0, sigma_g, SHAPE), 0.5 * image + rng.normal(0.0, sigma_r, SHAPE)]
 
 
-def _fit(bands, **overrides):
+def _fit(images, **overrides):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return fit_image_multiband(bands, config=_config(**overrides))
+        return fit_image_multiband(images, config=_config(**overrides))
 
 
 def _has_harmonics(iso, band):
@@ -318,3 +318,116 @@ def test_every_debug_row_carries_the_gradient_column(planted_mock):
     for iso in result["isophotes"]:
         for band in ("g", "r"):
             assert f"grad_harmonic_{band}" in iso, iso["sma"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        dict(linear_growth=True, astep=2.0),
+        dict(integrator="median", fit_per_band_intens_jointly=False),
+        dict(use_eccentric_anomaly=True),
+    ],
+    ids=["linear", "median", "eccentric"],
+)
+def test_centred_gradient_follows_the_fit_settings(planted_mock, overrides):
+    """Step rule, integrator and sampling angle reach the gradient rings as in single-band."""
+    image = planted_mock[0]
+    bands = _noisy_bands(image, 5.0, 2.5)
+    config = _config(**overrides)
+    image_stack, masks_resolved, var_stack = prepare_inputs(bands, None, None)
+    geometry = dict(x0=200.3, y0=199.6, sma=35.0, eps=0.28, pa=0.55)
+    gradients = compute_harmonic_gradient_mb(image_stack, masks_resolved, var_stack, geometry, config)
+    default_gradients = compute_harmonic_gradient_mb(image_stack, masks_resolved, var_stack, geometry, _config())
+    single_band_settings = dict(
+        astep=config.astep,
+        linear_growth=config.linear_growth,
+        integrator=config.integrator,
+        use_eccentric_anomaly=config.use_eccentric_anomaly,
+        sclip=config.sclip,
+        nclip=config.nclip,
+    )
+    for band_image, gradient, default_gradient in zip(bands, gradients, default_gradients):
+        assert gradient == pytest.approx(
+            compute_harmonic_gradient(band_image, None, geometry, single_band_settings), rel=1e-10
+        )
+        # The setting must change the number, or the comparison above shows nothing.
+        assert gradient != default_gradient
+
+
+def _bands_with_one_band_missing_outside(image, radius_limit):
+    """Two noisy bands plus a third that has no data beyond ``radius_limit`` pixels."""
+    rng = np.random.default_rng(5)
+    y, x = np.indices(SHAPE)
+    third = 0.7 * image + rng.normal(0.0, 3.0, SHAPE)
+    third[np.hypot(x - SHAPE[1] / 2.0, y - SHAPE[0] / 2.0) > radius_limit] = np.nan
+    return _noisy_bands(image, 5.0, 2.5) + [third]
+
+
+def test_dropped_band_keeps_its_nan_marker(planted_mock):
+    """Loose validity: a band dropped at a ring has NaN harmonics and a NaN gradient, never zeros."""
+    bands = _bands_with_one_band_missing_outside(planted_mock[0], 60.0)
+    for mode in ("independent", "shared"):
+        # A band is dropped below 60 % coverage, so rings that still have samples of it are dropped too.
+        result = _fit(
+            bands,
+            bands=["g", "r", "i"],
+            loose_validity=True,
+            loose_validity_min_per_band_frac=0.6,
+            multiband_higher_harmonics=mode,
+        )
+        n_dropped = 0
+        for iso in result["isophotes"]:
+            if iso["sma"] == 0 or not np.isnan(iso["intens_i"]) or iso["stop_code"] not in (0, 2):
+                continue
+            assert all(np.isnan(iso[f"{key}_i"]) for key in HARMONIC_KEYS), (mode, iso["sma"])
+            assert np.isnan(iso["grad_harmonic_i"]), (mode, iso["sma"])
+            n_dropped += 1
+        assert n_dropped >= 2, mode
+
+
+def test_forced_photometry_keeps_the_nan_marker_of_an_empty_band(planted_mock):
+    """Forced photometry under loose validity: a band without samples reports NaN harmonics, the others values."""
+    bands = _bands_with_one_band_missing_outside(planted_mock[0], 60.0)
+    template = [dict(sma=sma, x0=200.5, y0=200.5, eps=ELLIPTICITY, pa=POSITION_ANGLE) for sma in (30.0, 90.0, 100.0)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        forced = fit_image_multiband(
+            bands, config=_config(bands=["g", "r", "i"], loose_validity=True), template_isophotes=template
+        )
+    inside, *outside = forced["isophotes"]
+    assert all(np.isfinite(inside[f"{key}_i"]) for key in HARMONIC_KEYS)
+    for iso in outside:
+        assert np.isnan(iso["intens_i"])
+        assert all(np.isnan(iso[f"{key}_i"]) for key in HARMONIC_KEYS)
+        assert all(iso[f"{key}_g"] != 0.0 for key in HARMONIC_KEYS)
+
+
+def test_gradient_column_survives_a_fits_round_trip(planted_mock, tmp_path):
+    """``grad_harmonic_<b>`` is written to and read back from the Schema-1 file unchanged."""
+    from isoster.multiband.utils_mb import isophote_results_mb_from_fits, isophote_results_mb_to_fits
+
+    result = _fit([planted_mock[0], 0.5 * planted_mock[0]])
+    path = tmp_path / "result.fits"
+    isophote_results_mb_to_fits(result, str(path))
+    restored = isophote_results_mb_from_fits(str(path))
+    n_checked = 0
+    for before, after in zip(result["isophotes"], restored["isophotes"]):
+        for band in ("g", "r"):
+            if np.isfinite(before[f"grad_harmonic_{band}"]):
+                assert after[f"grad_harmonic_{band}"] == before[f"grad_harmonic_{band}"]
+                n_checked += 1
+    assert n_checked >= 20
+
+
+def test_centred_gradient_rings_are_clipped(planted_mock):
+    """Sigma clipping reaches the gradient rings (a sample clipped in one band is dropped in all, as in the fit)."""
+    image = planted_mock[0].copy()
+    image[200:204, 232:236] += 5000.0  # a compact source on the outer gradient ring
+    image_stack, masks_resolved, var_stack = prepare_inputs([image, 0.5 * image], None, None)
+    geometry = dict(x0=200.5, y0=200.5, sma=30.0, eps=0.0, pa=0.0)
+    unclipped = compute_harmonic_gradient_mb(image_stack, masks_resolved, var_stack, geometry, _config(nclip=0))
+    clipped = compute_harmonic_gradient_mb(image_stack, masks_resolved, var_stack, geometry, _config(nclip=3))
+    clean_stack = prepare_inputs([planted_mock[0], 0.5 * planted_mock[0]], None, None)[0]
+    clean = compute_harmonic_gradient_mb(clean_stack, masks_resolved, var_stack, geometry, _config(nclip=0))
+    assert unclipped[0] is None or abs(unclipped[0] - clean[0]) > 0.2 * abs(clean[0])
+    assert clipped[0] == pytest.approx(clean[0], rel=0.05)

@@ -140,13 +140,40 @@ iteration was compiled in 1.4.1.
 
 ## Tests
 
-`tests/multiband/test_harmonic_gradient_mb.py`, 11 tests. Each of eight ways of breaking
+`tests/multiband/test_harmonic_gradient_mb.py`, 18 tests (11 before the review, 7 added for
+its findings). Each of thirteen ways of breaking the change makes at least one of them fail
+(`tests_fail_when_broken.txt`). The first eight: each of eight ways of breaking
 the change (one-sided gradient, a non-negative gradient accepted, samples of the last
 iteration, no pooled rule, no per-band rule, per-band rule in every mode, another gradient
-in forced photometry, the debug column missing from the common list) makes at least one of
-them fail (`tests_fail_when_broken.txt`). Three existing tests were updated: two normalized
+in forced photometry, the debug column missing from the common list). The five added after
+the review: a gradient written for a dropped band, an empty band not marked in forced
+photometry, linear steps ignored, the median ignored, gradient rings not clipped. Three existing tests were updated: two normalized
 `shared` harmonics by `grad_<b>` and now use `grad_harmonic_<b>`; one counted four call
-sites of the harmonic step and there is now one. Full suite: 1,381 passed.
+sites of the harmonic step and there is now one. Full suite: 1,388 passed.
+
+## Independent review
+
+A reviewer that had not seen the development ran about 190 fits over the non-default
+settings (all four harmonic modes, loose validity, reference mode, decoupled intercepts,
+median, linear steps, eccentric anomaly, both regularizations, the LSB lock, forced
+photometry, FITS and ASDF round trips), compared 84 configurations column by column with
+1.4.1, and tried 24 one-line breakages against the tests. It found no wrong harmonic. In
+3,684 fitted rings the samples, coefficients and covariance handed to the harmonic step were
+those of the best iteration, and every non-harmonic column was identical to 1.4.1 in all 84
+configurations. Handled:
+
+- `grad_harmonic_<b>` was finite on a band dropped at that ring (loose validity). Now NaN.
+- Forced photometry under loose validity wrote zeros over the NaN marker of a band without
+  samples (already so in 1.4.1). Now NaN.
+- Seven tests added for branches the first eleven did not reach.
+
+Two side effects of measuring on the best iteration, both under loose validity: a band
+dropped in the best iteration but present in the last one used to store harmonics next to a
+NaN intensity and now stores NaN; `n_valid_<b>` is still the count of the last iteration
+(unchanged, noted for a later change). The SGA results are identical before and after these
+fixes. Not covered by any test: the stop-code half of the rule (a ring that ends with
+another stop code after a best iteration with a good gradient), and the zeroing of a
+`simultaneous_*` band without a gradient.
 
 ## Limits and what was not done
 
