@@ -8,7 +8,9 @@ of the isoster it used and the numba flag; numba was available in every run. "1.
 untouched export of `c43be26`.
 
 This record supersedes the "Run time" section of
-[the multi-band harmonics record](2026-12-03-multiband-harmonics.md).
+[the multi-band harmonics record](2026-12-03-multiband-harmonics.md). Its own open items
+(gradients, harmonics, per-band masks, the loose read, the ring that is constant in one
+band) were taken up in 1.5.2: [part 2](2026-12-03-multiband-speed-part-2.md).
 
 ## Where 1.5.0 spent its time
 

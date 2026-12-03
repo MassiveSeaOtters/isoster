@@ -79,6 +79,12 @@ Supporting documents, in order of events:
   make it faster than separate single-band fits (joint / separate 1.89 to 0.76 for g + r),
   and how far results move, measured against a control (1.5.0 on images perturbed by
   1e-13). Supersedes the run-time section of the multi-band harmonics record.
+- [Speed of the multi-band fit, part 2](reference/2026-12-03-multiband-speed-part-2.md):
+  isoster 1.5.2. Sums taken in NumPy's order make the compiled clipping and gradient rings
+  exact; per-band masks use the compiled paths; compiled harmonics (rounding only) and a
+  compiled read under loose validity. Joint / separate 0.78 to 0.59 for g + r, 0.64 to 0.49
+  for g + r + z. Closes the open items of the first speed record except the loose-validity
+  iteration.
 - [Harmonic normalization by a centred gradient](reference/2026-12-02-harmonic-gradient.md):
   isoster 1.4.0. The one-sided gradient made stored harmonics 10 to 25 % too large
   (mocks with a known answer, 200 SGA-2020 galaxies, photutils on the same mocks); the

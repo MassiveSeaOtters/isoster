@@ -23,7 +23,12 @@ from scipy.ndimage import map_coordinates, spline_filter
 from .._shared import _prepare_mask_float
 from ..numba_kernels import compute_ellipse_coords
 from ..sampling import fill_non_finite_pixels
-from .numba_kernels_mb import bilinear_sample_stack, cubic_sample_stack, read_ring_stack
+from .numba_kernels_mb import (
+    bilinear_sample_stack,
+    cubic_sample_stack,
+    read_ring_stack,
+    read_ring_stack_loose,
+)
 
 
 # Multi-band counterpart of ``isoster.sampling.IsophoteData``.
@@ -118,6 +123,53 @@ def ring_sampling_stack(
     if interpolation_order != 1 and falls_back:
         return image_stack, 1
     return sampling_stack, interpolation_order
+
+
+def _is_plain_float_mask(mask: NDArray) -> bool:
+    """True for a writable C-contiguous float64 array: the one mask type the compiled routines take."""
+    return mask.dtype == np.float64 and mask.flags.c_contiguous and mask.flags.writeable
+
+
+def compiled_read_arguments(
+    image_stack: NDArray[np.float64],
+    masks_resolved: List[Optional[NDArray[np.float64]]],
+    var_stack: Optional[NDArray[np.float64]],
+    sampling_stack: Optional[NDArray[np.float64]],
+    interpolation_order: int,
+):
+    """Leading arguments of the compiled ring kernels for these inputs, or ``None``.
+
+    ``read_ring_stack``, ``joint_ring_iteration`` and ``ring_statistics`` take
+    the same seven leading arguments: the array to read (spline coefficients
+    for a cubic read, pixels otherwise), the pixels, the order, a tuple of
+    masks and how many of them to apply, the variances and whether to use
+    them. Under shared validity a sample is dropped when any band's mask flags
+    it, so the masks are passed as the distinct arrays of ``masks_resolved``
+    (one, when all bands share a mask). ``None`` is returned when numba is
+    missing or a mask is not a writable C-contiguous float64 array; the caller
+    then uses the separate calls. (The compiled routines index the tuple of
+    masks, which needs arrays of one numba type, and a read-only array is
+    another type than a writable one.)
+    """
+    if read_ring_stack is None:
+        return None
+    distinct: List[NDArray[np.float64]] = []
+    for mask_b in masks_resolved:
+        if mask_b is None or any(mask_b is seen for seen in distinct):
+            continue
+        if not _is_plain_float_mask(mask_b):
+            return None
+        distinct.append(mask_b)
+    cubic = interpolation_order == 3
+    return (
+        sampling_stack if cubic else image_stack,
+        image_stack,
+        3 if cubic else 1,
+        tuple(distinct) if distinct else (np.zeros((1, 1), dtype=np.float64),),
+        len(distinct),
+        var_stack if var_stack is not None else image_stack,
+        var_stack is not None,
+    )
 
 
 def _stack_images(images: Sequence[NDArray[np.floating]]) -> NDArray[np.float64]:
@@ -321,32 +373,17 @@ def _sample_along_ellipse(
     x_coords, y_coords, psi, phi = compute_ellipse_coords(n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly)
     angle_full = psi if use_eccentric_anomaly else phi
 
-    # Shared validity with one mask for all bands (or none): the reads and the
-    # bad-sample rule run in one compiled call that returns the arrays of the
-    # separate calls below, bit for bit. Per-band masks, a mask that is not
-    # float64, loose validity and a missing numba keep the separate calls, which
-    # are also what the compiled read is tested against.
-    shared_mask = masks_resolved[0] if masks_resolved else None
-    if (
-        read_ring_stack is not None
-        and not loose_validity
-        and all(mask_b is shared_mask for mask_b in masks_resolved)
-        and (shared_mask is None or shared_mask.dtype == np.float64)
-    ):
-        cubic = interpolation_order == 3
-        angles_kept, phi_kept, intens_kept, var_kept = read_ring_stack(
-            sampling_stack if cubic else image_stack,
-            image_stack,
-            3 if cubic else 1,
-            shared_mask if shared_mask is not None else image_stack[0],
-            shared_mask is not None,
-            var_stack if var_stack is not None else image_stack,
-            var_stack is not None,
-            y_coords,
-            x_coords,
-            angle_full,
-            phi,
-        )
+    # Shared validity: the reads and the bad-sample rule run in one compiled
+    # call that returns the arrays of the separate calls below, bit for bit.
+    # A mask that is not float64, loose validity and a missing numba keep the
+    # separate calls, which are also what the compiled read is tested against.
+    compiled = (
+        None
+        if loose_validity
+        else compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+    )
+    if compiled is not None:
+        angles_kept, phi_kept, intens_kept, var_kept = read_ring_stack(*compiled, y_coords, x_coords, angle_full, phi)
         n_kept = angles_kept.shape[0]
         return MultiIsophoteData(
             angles=angles_kept,
@@ -362,84 +399,115 @@ def _sample_along_ellipse(
             n_valid_per_band=np.full(n_bands, n_kept, dtype=np.int64),
         )
 
-    coords = np.vstack([y_coords, x_coords]).astype(np.float64, copy=False)
-
-    # Per-band image (and optional variance) sampling: one numba-JIT
-    # call per stack instead of B per-band scipy calls. Cuts the
-    # fixed-cost overhead (Python entry + dtype validation + output
-    # alloc) which dominates over the actual interpolation work for
-    # small N. Falls back to per-band scipy when numba is unavailable.
-    intens_full = np.empty((n_bands, n_samples), dtype=np.float64)
-    if interpolation_order == 3:
-        cubic_sample_stack(sampling_stack, image_stack, y_coords, x_coords, intens_full)
-    else:
-        bilinear_sample_stack(image_stack, y_coords, x_coords, intens_full)
-
-    var_full: Optional[NDArray[np.float64]] = None
-    if var_stack is not None:
-        var_full = np.empty((n_bands, n_samples), dtype=np.float64)
-        bilinear_sample_stack(var_stack, y_coords, x_coords, var_full)
-
-    # When the user passed a single mask via the broadcast convenience
-    # path, ``_resolve_masks`` populates every entry of
-    # ``masks_resolved`` with the *same* ndarray.  Calling
-    # ``map_coordinates`` once and reusing the sampled values across
-    # all bands trims B-1 expensive scipy calls per sampler
-    # invocation; on B=5 with ~75 isophotes that recovers ~25% of the
-    # multi-band sampler runtime.
-    mask_cache: dict[int, NDArray[np.float64]] = {}
-
-    def _sample_mask(m_b: NDArray[np.float64]) -> NDArray[np.float64]:
-        key = id(m_b)
-        cached = mask_cache.get(key)
-        if cached is None:
-            cached = map_coordinates(m_b, coords, order=0, mode="constant", cval=1.0)
-            mask_cache[key] = cached
-        return cached
-
-    if not loose_validity:
-        # Shared-validity fast path: a single ``(N,)`` valid mask
-        # accumulated band-by-band.  Avoids allocating a ``(B, N)``
-        # per-band-valid matrix; matches the Stage-1 baseline performance.
-        valid = np.ones(n_samples, dtype=bool)
-        for b in range(n_bands):
-            valid &= ~np.isnan(intens_full[b])
-            m_b = masks_resolved[b]
-            if m_b is not None:
-                valid &= _sample_mask(m_b) < 0.5
-        if var_full is not None:
-            for b in range(n_bands):
-                valid &= np.isfinite(var_full[b]) & (var_full[b] > 0.0)
-        n_valid_intersect = int(np.sum(valid))
-        intens_intersect = intens_full[:, valid]
-        var_intersect: Optional[NDArray[np.float64]] = var_full[:, valid] if var_full is not None else None
-        angles_intersect = angle_full[valid]
-        phi_intersect = phi[valid]
-        n_valid_per_band = np.full(n_bands, n_valid_intersect, dtype=np.int64)
-        return MultiIsophoteData(
-            angles=angles_intersect,
-            phi=phi_intersect,
-            intens=intens_intersect,
-            radii=np.full(n_valid_intersect, sma, dtype=np.float64),
-            variances=var_intersect,
-            n_samples=n_samples,
-            valid_count=n_valid_intersect,
-            intens_per_band=None,
-            phi_per_band=None,
-            variances_per_band=None,
-            n_valid_per_band=n_valid_per_band,
+    # Loose validity: the reads and each band's own bad-sample flags in one
+    # compiled call. Its usable values are those of the separate calls below,
+    # bit for bit. A mask that is not a writable C-contiguous float64 array and
+    # a missing numba keep the separate calls.
+    loose_read = None
+    if (
+        loose_validity
+        and read_ring_stack_loose is not None
+        and all(m is None or _is_plain_float_mask(m) for m in masks_resolved)
+    ):
+        cubic = interpolation_order == 3
+        # Placeholder for a band without a mask: an array of the masks' own type.
+        placeholder = next((m for m in masks_resolved if m is not None), None)
+        if placeholder is None:
+            placeholder = np.zeros((1, 1), dtype=np.float64)
+        loose_read = read_ring_stack_loose(
+            sampling_stack if cubic else image_stack,
+            image_stack,
+            3 if cubic else 1,
+            tuple(m if m is not None else placeholder for m in masks_resolved),
+            np.array([m is not None for m in masks_resolved]),
+            var_stack if var_stack is not None else image_stack,
+            var_stack is not None,
+            y_coords,
+            x_coords,
         )
 
-    # Loose-validity layout: per-band validity masks so the fitter can
-    # keep each band's own surviving samples instead of the AND.
-    per_band_valid = np.ones((n_bands, n_samples), dtype=bool)
-    for b in range(n_bands):
-        per_band_valid[b] &= ~np.isnan(intens_full[b])
-        m_b = masks_resolved[b]
-        if m_b is not None:
-            per_band_valid[b] &= _sample_mask(m_b) < 0.5
-        if var_full is not None:
-            per_band_valid[b] &= np.isfinite(var_full[b]) & (var_full[b] > 0.0)
+    if loose_read is not None:
+        intens_full, var_read, per_band_valid = loose_read
+        var_full = var_read if var_stack is not None else None
+    else:
+        coords = np.vstack([y_coords, x_coords]).astype(np.float64, copy=False)
+
+        # Per-band image (and optional variance) sampling: one numba-JIT
+        # call per stack instead of B per-band scipy calls. Cuts the
+        # fixed-cost overhead (Python entry + dtype validation + output
+        # alloc) which dominates over the actual interpolation work for
+        # small N. Falls back to per-band scipy when numba is unavailable.
+        intens_full = np.empty((n_bands, n_samples), dtype=np.float64)
+        if interpolation_order == 3:
+            cubic_sample_stack(sampling_stack, image_stack, y_coords, x_coords, intens_full)
+        else:
+            bilinear_sample_stack(image_stack, y_coords, x_coords, intens_full)
+
+        var_full: Optional[NDArray[np.float64]] = None
+        if var_stack is not None:
+            var_full = np.empty((n_bands, n_samples), dtype=np.float64)
+            bilinear_sample_stack(var_stack, y_coords, x_coords, var_full)
+
+        # When the user passed a single mask via the broadcast convenience
+        # path, ``_resolve_masks`` populates every entry of
+        # ``masks_resolved`` with the *same* ndarray.  Calling
+        # ``map_coordinates`` once and reusing the sampled values across
+        # all bands trims B-1 expensive scipy calls per sampler
+        # invocation; on B=5 with ~75 isophotes that recovers ~25% of the
+        # multi-band sampler runtime.
+        mask_cache: dict[int, NDArray[np.float64]] = {}
+
+        def _sample_mask(m_b: NDArray[np.float64]) -> NDArray[np.float64]:
+            key = id(m_b)
+            cached = mask_cache.get(key)
+            if cached is None:
+                cached = map_coordinates(m_b, coords, order=0, mode="constant", cval=1.0)
+                mask_cache[key] = cached
+            return cached
+
+        if not loose_validity:
+            # Shared-validity fast path: a single ``(N,)`` valid mask
+            # accumulated band-by-band.  Avoids allocating a ``(B, N)``
+            # per-band-valid matrix; matches the Stage-1 baseline performance.
+            valid = np.ones(n_samples, dtype=bool)
+            for b in range(n_bands):
+                valid &= ~np.isnan(intens_full[b])
+                m_b = masks_resolved[b]
+                if m_b is not None:
+                    valid &= _sample_mask(m_b) < 0.5
+            if var_full is not None:
+                for b in range(n_bands):
+                    valid &= np.isfinite(var_full[b]) & (var_full[b] > 0.0)
+            n_valid_intersect = int(np.sum(valid))
+            intens_intersect = intens_full[:, valid]
+            var_intersect: Optional[NDArray[np.float64]] = var_full[:, valid] if var_full is not None else None
+            angles_intersect = angle_full[valid]
+            phi_intersect = phi[valid]
+            n_valid_per_band = np.full(n_bands, n_valid_intersect, dtype=np.int64)
+            return MultiIsophoteData(
+                angles=angles_intersect,
+                phi=phi_intersect,
+                intens=intens_intersect,
+                radii=np.full(n_valid_intersect, sma, dtype=np.float64),
+                variances=var_intersect,
+                n_samples=n_samples,
+                valid_count=n_valid_intersect,
+                intens_per_band=None,
+                phi_per_band=None,
+                variances_per_band=None,
+                n_valid_per_band=n_valid_per_band,
+            )
+
+        # Loose-validity layout: per-band validity masks so the fitter can
+        # keep each band's own surviving samples instead of the AND.
+        per_band_valid = np.ones((n_bands, n_samples), dtype=bool)
+        for b in range(n_bands):
+            per_band_valid[b] &= ~np.isnan(intens_full[b])
+            m_b = masks_resolved[b]
+            if m_b is not None:
+                per_band_valid[b] &= _sample_mask(m_b) < 0.5
+            if var_full is not None:
+                per_band_valid[b] &= np.isfinite(var_full[b]) & (var_full[b] > 0.0)
 
     valid_intersect = np.all(per_band_valid, axis=0)
     n_valid_intersect = int(np.sum(valid_intersect))
