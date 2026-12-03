@@ -68,6 +68,12 @@ Supporting documents, in order of events:
   1.4.1. Where the default fit spent its time, the compiled ring iteration that halves it,
   how far results move (rounding, and the fit's own sensitivity on unsettled rings), and
   the study of the all-parameter update on the round-2 mocks (no default change).
+- [Multi-band harmonics](reference/2026-12-03-multiband-harmonics.md): isoster 1.5.0.
+  The multi-band fitter gets the centred gradient per band, measures harmonics on the
+  reported ellipse and stores none where the gradient fails the fit's test (two-band mocks
+  with a known answer, 96 SGA-2020 galaxies in g, r, z); run time of a joint fit against
+  separate single-band fits. Multi-band harmonic amplitudes in every earlier record were
+  measured with the one-sided gradient.
 - [Harmonic normalization by a centred gradient](reference/2026-12-02-harmonic-gradient.md):
   isoster 1.4.0. The one-sided gradient made stored harmonics 10 to 25 % too large
   (mocks with a known answer, 200 SGA-2020 galaxies, photutils on the same mocks); the

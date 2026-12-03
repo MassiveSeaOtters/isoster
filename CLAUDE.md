@@ -29,8 +29,10 @@ ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical is
     that gradient is the centred one from `compute_harmonic_gradient` (debug column
     `grad_harmonic`), measured once on the reported ellipse; the fit's one-sided
     `grad` no longer normalizes anything. To turn a stored `a_n` back into a raw
-    amplitude multiply by `sma * abs(grad_harmonic)`, never by `grad`. Multi-band
-    still divides by its one-sided gradients.
+    amplitude multiply by `sma * abs(grad_harmonic)`, never by `grad`. Since 1.5.0
+    multi-band does the same per band: `compute_harmonic_gradient_mb`, debug column
+    `grad_harmonic_<b>`; the pooled one-sided `grad` and the per-band `grad_<b>` of a
+    free fit normalize nothing.
   - **Multi-band `independent`** (default): per-band fits stored already
     normalized, exactly like single-band. Not touched at plot time.
   - **Multi-band `shared`**: stored **raw** and *band-distinct* — one shared
@@ -39,7 +41,8 @@ ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical is
   - **Multi-band `simultaneous_*`**: stored **raw** and *identical* across bands,
     which is a shared raw residual, not a shared shape. Do not describe these two
     as the same thing.
-  - The last two normalize at plot time via `plotting_mb._plot_harmonic`, gated on
+  - The last two normalize at plot time via `plotting_mb._plot_harmonic`, with
+    `grad_harmonic_<b>` (1.5.0; `grad_<b>` only on rows without it), gated on
     `harmonics_shared` — driven by which storage path produced the data, never by
     user preference. That helper uses the **signed** gradient
     (`-A_n/(sma*grad)`), whereas single-band storage uses the **absolute** one

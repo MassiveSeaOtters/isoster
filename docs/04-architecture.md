@@ -151,9 +151,14 @@ outside the public docs tree.
     mode (1.2.4), because it always stores per-band, already-normalized
     harmonics. The multi-band QA figure draws its residual models without
     harmonics when ``harmonics_shared`` is true (the renderer cannot draw raw
-    harmonics) and passes the harmonic errors to the renderer otherwise. The
-    multi-band fitter has no equivalent of the single-band 1.2.0 rule that
-    zeroes harmonics on rings with an unmeasured gradient.
+    harmonics) and passes the harmonic errors to the renderer otherwise.
+    Since 1.5.0 the multi-band harmonics follow the single-band rules: they
+    are measured once, after the loop, on the samples of the best iteration;
+    each band is normalized by ``compute_harmonic_gradient_mb`` (centred, on
+    the reported ellipse, debug column ``grad_harmonic_<b>``); and they are
+    zero unless the ring stopped with code 0 or 2 and the pooled gradient
+    passes ``maxgerr`` (in ``independent`` mode the band's own gradient must
+    pass it too). Forced photometry uses the same gradient function.
     Section 6 of the internal multi-band design record (not part of the
     public docs tree).
   - **Geometry-parameterised solve (default 2026-08-15):**
@@ -501,7 +506,9 @@ there (post-hoc, simultaneous post-hoc, and the raw in-loop ISOFIT amplitudes ke
 best iteration). `extract_forced_photometry` uses the same function. It returns `None` when
 it cannot be measured; the harmonics are then 0.0 (free fit) or `NaN` (forced), never
 normalized by another gradient. Canonical description and numbers: `docs/03-algorithm.md`,
-"Gradient of the harmonic normalization".
+"Gradient of the harmonic normalization". The multi-band fitter has the same split since
+1.5.0: `compute_joint_gradient` for the fit, `compute_harmonic_gradient_mb` (one value per
+band, `None` for a band without a usable one) for the harmonics.
 
 ## Stop Codes (Implemented Semantics)
 

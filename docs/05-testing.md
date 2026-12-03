@@ -13,12 +13,12 @@ Five categories under `tests/`:
 | `unit/` | 715 | Module behaviour and API contracts; fast, no I/O |
 | `integration/` | 154 | Multi-module paths through `fit_image` and the drivers |
 | `validation/` | 8 | Accuracy against analytic truth and against `photutils` |
-| `multiband/` | 451 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
+| `multiband/` | 462 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
 | `real_data/` | 4 | Real images; **deselected by default** (needs bundled data, and LaTeX fonts for the figure tests) |
 
-As of 2026-12-02 (1.4.1) pytest discovers 1375 tests and deselects 5, leaving 1370
-selected (the full run on that date: 1370 passed, none skipped; with `NUMBA_DISABLE_JIT=1`
-1327 passed and the 43 tests of the compiled ring iteration were skipped). The last recorded full run, on 2026-08-23 with 1207 selected, reported
+As of 2026-12-03 (1.5.0) pytest discovers 1386 tests and deselects 5, leaving 1381
+selected (the full run on that date: 1381 passed, none skipped). On 2026-12-02 (1.4.1) 1370 passed, and with `NUMBA_DISABLE_JIT=1`
+1327 passed and the 43 tests of the compiled ring iteration were skipped. The last recorded full run, on 2026-08-23 with 1207 selected, reported
 1206 passed and 1 skipped. These figures drift —
 regenerate rather than trusting them:
 
