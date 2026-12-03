@@ -431,3 +431,62 @@ def test_centred_gradient_rings_are_clipped(planted_mock):
     clean = compute_harmonic_gradient_mb(clean_stack, masks_resolved, var_stack, geometry, _config(nclip=0))
     assert unclipped[0] is None or abs(unclipped[0] - clean[0]) > 0.2 * abs(clean[0])
     assert clipped[0] == pytest.approx(clean[0], rel=0.05)
+
+
+def test_no_harmonics_on_a_failed_ring_whose_best_iteration_had_a_good_gradient(planted_mock, monkeypatch):
+    """Stop code -1 stores no harmonics even when the reported iteration passed the gradient test.
+
+    The gradient is measured normally on the first iteration of the ring and reported as lost
+    (relative error 10) afterwards, so the ring ends with stop code -1 while its best iteration,
+    the first, carries a well-measured gradient.
+    """
+    original = fitting_mb.compute_joint_gradient
+    n_calls = 0
+
+    def gradient_lost_after_first_iteration(*args, **kwargs):
+        nonlocal n_calls
+        n_calls += 1
+        gradient, error, per_band, per_band_error = original(*args, **kwargs)
+        return gradient, (error if n_calls == 1 else 10.0 * abs(gradient)), per_band, per_band_error
+
+    monkeypatch.setattr(fitting_mb, "compute_joint_gradient", gradient_lost_after_first_iteration)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        iso = fitting_mb.fit_isophote_mb(
+            _noisy_bands(planted_mock[0], 20.0, 10.0),
+            None,
+            60.0,
+            dict(x0=201.5, y0=199.5, eps=0.25, pa=0.6),
+            _config(use_lazy_gradient=False),
+        )
+    assert iso["stop_code"] == -1
+    # The fixture must be the case described: a reported iteration with a good gradient.
+    assert _relative_gradient_error(iso["grad"], iso["grad_error"]) <= _config().maxgerr
+    for band in ("g", "r"):
+        assert not _has_harmonics(iso, band)
+        assert np.isnan(iso[f"grad_harmonic_{band}"])
+
+
+@pytest.mark.parametrize("mode", ["simultaneous_in_loop", "simultaneous_original"])
+def test_simultaneous_band_without_a_gradient_stores_zeros(planted_mock, mode):
+    """The simultaneous modes write one amplitude into every band; a band with no gradient to normalize it gets zeros.
+
+    The second band is flat (sky only), so its centred gradient is noise around zero and is
+    not negative on about half of the rings.
+    """
+    rng = np.random.default_rng(1)
+    bands = [planted_mock[0] + rng.normal(0.0, 2.0, SHAPE), 50.0 + rng.normal(0.0, 2.0, SHAPE)]
+    result = _fit(bands, multiband_higher_harmonics=mode)
+    n_without_gradient = n_with_gradient = 0
+    for iso in result["isophotes"]:
+        if iso["sma"] == 0 or not _has_harmonics(iso, "g"):
+            continue
+        if np.isnan(iso["grad_harmonic_r"]):
+            assert not _has_harmonics(iso, "r"), iso["sma"]
+            assert all(iso[f"{key}_err_r"] == 0.0 for key in HARMONIC_KEYS)
+            n_without_gradient += 1
+        else:
+            # With a gradient the band carries the same raw amplitude as the other one.
+            assert iso["b4_r"] == iso["b4_g"]
+            n_with_gradient += 1
+    assert n_without_gradient >= 5 and n_with_gradient >= 5
