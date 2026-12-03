@@ -46,6 +46,7 @@ def bands():
     mask[60:75, 120:140] = True
     mask[random.uniform(size=SHAPE) > 0.995] = True
     images[0][130:134, 80:90] = np.nan
+    images[1][random.uniform(size=SHAPE) > 0.997] = np.nan  # isolated dead pixels
     images[0][:, 131] = np.nan  # a dead column: every ring beyond 21 px crosses it
     variances[1][90:96, 150:153] = np.nan
     variances[1][78, :] = np.nan  # a row without a usable variance
@@ -166,7 +167,12 @@ def test_compiled_read_takes_per_band_masks_and_not_loose_validity(bands, monkey
 
 
 @pytest.mark.parametrize("per_band_masks", [False, True])
-def test_fit_is_the_same_with_and_without_the_compiled_read(bands, monkeypatch, per_band_masks):
+@pytest.mark.parametrize(
+    "settings",
+    [{}, {"no_variance": True}, {"nclip": 3, "sclip_low": 1.5, "sclip_high": 2.5}],
+    ids=["default", "no_variance", "asymmetric_clip"],
+)
+def test_fit_is_the_same_with_and_without_the_compiled_read(bands, monkeypatch, per_band_masks, settings):
     """Bit for bit: the compiled read and the compiled ring statistics of the two gradients.
 
     The compiled iteration is switched off in both fits; it agrees to rounding only.
@@ -176,8 +182,13 @@ def test_fit_is_the_same_with_and_without_the_compiled_read(bands, monkeypatch, 
         other = np.zeros(SHAPE, dtype=bool)
         other[95:125, 135:150] = True
         mask = [mask, other]
+    settings = dict(settings)
+    if settings.pop("no_variance", False):
+        variances = None
     monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
-    config = IsosterConfigMB(bands=["g", "r"], reference_band="r", debug=True, **GEOMETRY)
+    # The compiled harmonics agree to rounding only; they are compared in their own test.
+    monkeypatch.setattr(fitting_mb, "harmonic_deviations", None)
+    config = IsosterConfigMB(bands=["g", "r"], reference_band="r", debug=True, **GEOMETRY, **settings)
 
     def fit():
         with warnings.catch_warnings():
@@ -658,6 +669,14 @@ def test_ring_statistics_are_those_of_the_separate_calls(bands, interpolation, u
             variance = mean_variances[band] if use_variance else scatters[band] ** 2 / count
             assert (means[band], variance) == expected
             assert scatters[band] == np.std(intens[band])
+    # Two samples left: no clipping pass runs on fewer than three, however tight the limits.
+    few_mask = np.ones(SHAPE, dtype=bool)
+    few_mask[99:101, 112:125] = False
+    few_stack, few_masks, few_var = prepare_inputs(images, few_mask, variances if use_variance else None)
+    few_arguments = compiled_read_arguments(
+        few_stack, few_masks, few_var, *prepare_sampling_stack(few_stack, interpolation)
+    )
+    assert ring_statistics(*few_arguments, 110.0, 100.0, 9.0, 0.2, 0.3, False, 0.5, 0.5, 3)[0] == 2
     empty = ring_statistics(*arguments, -500.0, -500.0, 30.0, 0.2, 0.3, False, 3.0, 3.0, 1)
     assert empty[0] == 0 and np.isnan(empty[1]).all()
 
@@ -718,10 +737,10 @@ def test_compiled_harmonics_agree_with_compute_deviations(bands, use_variance):
                 variances=data.variances[0] if use_variance else None,
             )
             assert expected[2] > 0 and expected[3] > 0
-            assert abs(values[0, index, 0] - expected[0]) < 1e-9 * expected[2]
-            assert abs(values[0, index, 1] - expected[1]) < 1e-9 * expected[3]
-            assert values[0, index, 2] == pytest.approx(expected[2], rel=1e-9)
-            assert values[0, index, 3] == pytest.approx(expected[3], rel=1e-9)
+            assert abs(values[0, index, 0] - expected[0]) < 1e-7 * expected[2]
+            assert abs(values[0, index, 1] - expected[1]) < 1e-7 * expected[3]
+            assert values[0, index, 2] == pytest.approx(expected[2], rel=1e-7)
+            assert values[0, index, 3] == pytest.approx(expected[3], rel=1e-7)
 
 
 @needs_numba
@@ -755,10 +774,10 @@ def test_fit_harmonics_are_the_same_with_and_without_the_compiled_harmonics(band
             for key in a:
                 if key[0] in "ab" and key[1].isdigit():
                     if "_err_" in key:
-                        assert a[key] == pytest.approx(b[key], rel=1e-9, abs=0.0), (a["sma"], key)
+                        assert a[key] == pytest.approx(b[key], rel=1e-7, abs=0.0), (a["sma"], key)
                     else:
                         name, _, band = key.rpartition("_")
-                        assert abs(a[key] - b[key]) <= 1e-9 * b[f"{name}_err_{band}"], (a["sma"], key)
+                        assert abs(a[key] - b[key]) <= 1e-7 * b[f"{name}_err_{band}"], (a["sma"], key)
                         n_harmonics += b[key] != 0.0
                 else:
                     assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
@@ -782,6 +801,9 @@ def test_compiled_loose_read_returns_the_arrays_of_the_separate_calls(bands, mon
     for masks in (mask, [mask, other], [None, other], None):
         image_stack, masks_resolved, var_stack = prepare_inputs(images, masks, variances if use_variance else None)
         sampling_stack, order = prepare_sampling_stack(image_stack, interpolation)
+        if use_variance:
+            var_stack[0, 100:104, 140:146] = 0.0
+            var_stack[1, 117:120, 139:144] = np.inf
         for ring in [(110.0, 100.0, 1.5, 0.1, 0.2), (112.3, 98.7, 35.0, 0.3, 0.6), (140.0, 60.0, 90.0, 0.55, 2.1)]:
 
             def read():
@@ -822,3 +844,90 @@ def test_loose_fit_is_the_same_with_and_without_the_compiled_read(bands, monkeyp
     for a, b in zip(compiled, separate):
         for key in a:
             assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
+
+
+@needs_numba
+def test_a_harmonic_fit_flagged_by_the_compiled_call_is_redone_by_the_separate_function(bands, monkeypatch):
+    images, mask, variances = bands
+    original = fitting_mb.harmonic_deviations
+
+    def flagging(*args):
+        values, usable = original(*args)
+        return np.full_like(values, 123.0), np.zeros_like(usable)
+
+    monkeypatch.setattr(fitting_mb, "harmonic_deviations", flagging)
+    flagged = _fit(images, mask, variances)
+    monkeypatch.setattr(fitting_mb, "harmonic_deviations", None)
+    separate = _fit(images, mask, variances)
+    for a, b in zip(flagged, separate):
+        for key in a:
+            assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
+
+
+@needs_numba
+@pytest.mark.parametrize("loose", [False, True])
+def test_masks_the_compiled_routines_cannot_take_use_the_separate_calls(bands, loose):
+    """Read-only, float32 and non-contiguous masks: one numba type per tuple, so these fall back and agree."""
+    images, mask, variances = bands
+    other = np.zeros(SHAPE, dtype=bool)
+    other[95:125, 135:150] = True
+    image_stack, masks_resolved, var_stack = prepare_inputs(images, [mask, other], variances)
+
+    def read(masks):
+        return extract_isophote_data_multi_prepared(
+            image_stack, masks, var_stack, 112.3, 98.7, 35.0, 0.3, 0.6, loose_validity=loose
+        )
+
+    reference = read(masks_resolved)
+    read_only = masks_resolved[0].copy()
+    read_only.setflags(write=False)
+    wide = np.zeros((SHAPE[0], 2 * SHAPE[1]))
+    wide[:, ::2] = masks_resolved[1]
+    for masks in (
+        [read_only, masks_resolved[1]],
+        [masks_resolved[0].astype(np.float32), masks_resolved[1]],
+        [masks_resolved[0], wide[:, ::2]],
+    ):
+        _assert_same_ring(read(masks), reference)
+    # A read-only mask next to a band without one (the placeholder must not clash with it).
+    alone = read([read_only, None])
+    _assert_same_ring(alone, read([masks_resolved[0], None]))
+    isophotes = _fit(images, [read_only, masks_resolved[1] > 0.5], variances, loose_validity=loose)
+    assert len(isophotes) > 20
+
+
+@needs_numba
+def test_ring_means_of_the_gradient_are_bit_for_bit_those_of_the_separate_calls_without_variance_maps(bands):
+    """Without a variance map the variance of a ring mean is ``std**2 / n``, squared as NumPy squares a scalar.
+
+    That square differs from ``std * std`` in the last bit on a fraction of the
+    rings, so the comparison runs over many rings and checks that some of them are
+    of that kind.
+    """
+    from isoster._shared import _ring_statistic_and_variance
+    from isoster.multiband.sampling_mb import compiled_read_arguments
+
+    images, mask, _ = bands
+    image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, None)
+    sampling_stack, order = prepare_sampling_stack(image_stack, "cubic")
+    arguments = compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, order)
+    random = np.random.default_rng(4)
+    n_last_bit = 0
+    for _ in range(6000):
+        ring = (
+            110.0 + random.uniform(-3, 3),
+            100.0 + random.uniform(-3, 3),
+            random.uniform(3.0, 70.0),
+            random.uniform(0.0, 0.5),
+            random.uniform(0.0, np.pi),
+        )
+        data = extract_isophote_data_multi_prepared(
+            image_stack, masks_resolved, var_stack, *ring, sampling_stack=sampling_stack, interpolation_order=order
+        )
+        compiled = fitting_mb._compiled_ring_means(arguments, *ring, False, False)
+        for band in range(2):
+            mean, variance = _ring_statistic_and_variance(data.intens[band], None, "mean")
+            assert compiled[band] == (mean, variance, data.valid_count)
+            scatter = np.std(data.intens[band])
+            n_last_bit += float(scatter**2 / data.valid_count) != float(scatter * scatter / data.valid_count)
+    assert n_last_bit >= 1

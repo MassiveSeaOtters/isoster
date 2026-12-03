@@ -125,6 +125,11 @@ def ring_sampling_stack(
     return sampling_stack, interpolation_order
 
 
+def _is_plain_float_mask(mask: NDArray) -> bool:
+    """True for a writable C-contiguous float64 array: the one mask type the compiled routines take."""
+    return mask.dtype == np.float64 and mask.flags.c_contiguous and mask.flags.writeable
+
+
 def compiled_read_arguments(
     image_stack: NDArray[np.float64],
     masks_resolved: List[Optional[NDArray[np.float64]]],
@@ -141,8 +146,10 @@ def compiled_read_arguments(
     them. Under shared validity a sample is dropped when any band's mask flags
     it, so the masks are passed as the distinct arrays of ``masks_resolved``
     (one, when all bands share a mask). ``None`` is returned when numba is
-    missing or a mask is not a C-contiguous float64 array; the caller then uses
-    the separate calls.
+    missing or a mask is not a writable C-contiguous float64 array; the caller
+    then uses the separate calls. (The compiled routines index the tuple of
+    masks, which needs arrays of one numba type, and a read-only array is
+    another type than a writable one.)
     """
     if read_ring_stack is None:
         return None
@@ -150,7 +157,7 @@ def compiled_read_arguments(
     for mask_b in masks_resolved:
         if mask_b is None or any(mask_b is seen for seen in distinct):
             continue
-        if mask_b.dtype != np.float64 or not mask_b.flags.c_contiguous:
+        if not _is_plain_float_mask(mask_b):
             return None
         distinct.append(mask_b)
     cubic = interpolation_order == 3
@@ -158,7 +165,7 @@ def compiled_read_arguments(
         sampling_stack if cubic else image_stack,
         image_stack,
         3 if cubic else 1,
-        tuple(distinct) if distinct else (image_stack[0],),
+        tuple(distinct) if distinct else (np.zeros((1, 1), dtype=np.float64),),
         len(distinct),
         var_stack if var_stack is not None else image_stack,
         var_stack is not None,
@@ -394,20 +401,24 @@ def _sample_along_ellipse(
 
     # Loose validity: the reads and each band's own bad-sample flags in one
     # compiled call. Its usable values are those of the separate calls below,
-    # bit for bit. A mask that is not a C-contiguous float64 array and a
-    # missing numba keep the separate calls.
+    # bit for bit. A mask that is not a writable C-contiguous float64 array and
+    # a missing numba keep the separate calls.
     loose_read = None
     if (
         loose_validity
         and read_ring_stack_loose is not None
-        and all(m is None or (m.dtype == np.float64 and m.flags.c_contiguous) for m in masks_resolved)
+        and all(m is None or _is_plain_float_mask(m) for m in masks_resolved)
     ):
         cubic = interpolation_order == 3
+        # Placeholder for a band without a mask: an array of the masks' own type.
+        placeholder = next((m for m in masks_resolved if m is not None), None)
+        if placeholder is None:
+            placeholder = np.zeros((1, 1), dtype=np.float64)
         loose_read = read_ring_stack_loose(
             sampling_stack if cubic else image_stack,
             image_stack,
             3 if cubic else 1,
-            tuple(m if m is not None else image_stack[0] for m in masks_resolved),
+            tuple(m if m is not None else placeholder for m in masks_resolved),
             np.array([m is not None for m in masks_resolved]),
             var_stack if var_stack is not None else image_stack,
             var_stack is not None,

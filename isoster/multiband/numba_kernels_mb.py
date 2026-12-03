@@ -670,7 +670,9 @@ def _pairwise_sum(values, start, n):
     two halves (the first half rounded down to a multiple of 8), each summed
     by the same rule. Adding in the same order gives the same last bit, which
     is what lets the compiled clipping and ring means reproduce the NumPy code
-    exactly instead of to rounding. The halving is done with an explicit stack:
+    exactly instead of to rounding. (One difference without numerical effect:
+    eight or more zeros that are all ``-0.0`` sum to ``-0.0`` here and to
+    ``0.0`` in NumPy.) The halving is done with an explicit stack:
     a compiled function that calls itself crashed when loaded from numba's
     cache.
     """
@@ -1050,7 +1052,11 @@ def _harmonic_deviations_numba(angles, intens, variances, use_variance, orders, 
     to rounding on a full ring and lose accuracy on a short arc, so a fit
     whose variance inflation ``covariance[a, a] * normal_matrix[a, a]`` is not
     inside (0, ``MAX_VARIANCE_INFLATION``) is flagged and left to the caller,
-    as in ``numba_kernels.ring_iteration``.
+    as in ``numba_kernels.ring_iteration``. Measured agreement with the
+    separate function on full rings: within 6e-14 of the error without a
+    variance map and 3e-11 with one; in whole fits within 8e-10. On a band
+    that is constant to rounding without a variance map both fit rounding
+    noise and their values are unrelated.
 
     Args:
         angles: (N,) sample angles. intens: (B, N). variances: (B, N), read

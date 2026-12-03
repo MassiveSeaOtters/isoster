@@ -1,0 +1,411 @@
+"""Apply one deliberate one-line breakage at a time and report whether the multi-band tests notice.
+
+Each entry replaces one piece of the multi-band speed code (1.5.1 and 1.5.2) by a wrong
+one, runs ``tests/multiband`` until the first failure, and restores the file. An entry
+whose text is no longer in the source prints NOT APPLIED and must be updated. Run from
+the repository root, on a clean working tree::
+
+    uv run --with pandas==2.3.3 --with tabulate python benchmarks/multiband_speed/break_tests.py
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+K, F, SM = (
+    "isoster/multiband/numba_kernels_mb.py",
+    "isoster/multiband/fitting_mb.py",
+    "isoster/multiband/sampling_mb.py",
+)
+BREAKS = [
+    (
+        "ring read: mask looked up at the truncated pixel, not the nearest",
+        K,
+        "masks[m][int(y + 0.5), int(x + 0.5)]",
+        "masks[m][int(y), int(x)]",
+    ),
+    (
+        "ring read: a NaN sample is kept",
+        K,
+        "            if np.isnan(value):\n                usable = False",
+        "            if False:\n                usable = False",
+    ),
+    (
+        "ring read: a non-positive variance is accepted",
+        K,
+        "                if not (np.isfinite(variance) and variance > 0.0):\n                    usable = False",
+        "                if not np.isfinite(variance):\n                    usable = False",
+    ),
+    (
+        "ring read: cubic read ignores NaN pixels under its footprint",
+        K,
+        "                    np.isnan(raw_stack[b, y0, x0])\n                    or np.isnan(raw_stack[b, y0, x1])\n                    or np.isnan(raw_stack[b, y1, x0])\n                    or np.isnan(raw_stack[b, y1, x1])\n                ):\n                    usable = False",
+        "                    False\n                ):\n                    usable = False",
+    ),
+    (
+        "ring read: the second angle array is not filtered alongside",
+        K,
+        "        phi[count] = phi_full[n]",
+        "        phi[count] = phi_full[count]",
+    ),
+    (
+        "sampler: compiled read used under loose validity",
+        SM,
+        "        None\n        if loose_validity\n        else compiled_read_arguments",
+        "        None\n        if False\n        else compiled_read_arguments",
+    ),
+    (
+        "compiled paths: always a bilinear read",
+        SM,
+        "        3 if cubic else 1,\n        tuple(distinct)",
+        "        1,\n        tuple(distinct)",
+    ),
+    (
+        "output row: built at every improvement again",
+        F,
+        "            best_row_inputs = dict(",
+        "            best_geometry = _best_iteration_row(**(best_row_inputs or {})) if best_row_inputs else None\n            best_row_inputs = dict(",
+    ),
+    (
+        "output row: the model is evaluated without the per-band factors",
+        F,
+        "            angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=band_geometry_scale\n        )\n    if config.compute_errors:",
+        "            angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=None\n        )\n    if config.compute_errors:",
+    ),
+    (
+        "ring read: an infinite variance is accepted",
+        K,
+        "                if not (np.isfinite(variance) and variance > 0.0):\n                    usable = False",
+        "                if not (variance > 0.0):\n                    usable = False",
+    ),
+    (
+        "output row: inputs recorded at every iteration, not at each improvement",
+        F,
+        "        if effective_amp < min_amplitude:\n            min_amplitude = effective_amp",
+        "        if True:\n            min_amplitude = min(min_amplitude, effective_amp)",
+    ),
+    (
+        "iteration: band weights ignored in the fit",
+        K,
+        "                weight = band_weights[b] / variances[b, i] if use_variance else band_weights[b]\n                value = intens[b, i]",
+        "                weight = 1.0 / variances[b, i] if use_variance else 1.0\n                value = intens[b, i]",
+    ),
+    (
+        "iteration: variances ignored in the fit",
+        K,
+        "                weight = band_weights[b] / variances[b, i] if use_variance else band_weights[b]\n                value = intens[b, i]",
+        "                weight = band_weights[b]\n                value = intens[b, i]",
+    ),
+    (
+        "iteration: per-band factor of the shared terms ignored in the fit",
+        K,
+        "scaled = basis[k] * shared_scale[b]",
+        "scaled = basis[k]",
+    ),
+    (
+        "iteration: per-band factor ignored in the residuals",
+        K,
+        "residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)",
+        "residual = intens[b, i] - (coeffs[b] + shared)",
+    ),
+    (
+        "iteration: weighted scatter not weighted",
+        K,
+        "weighted_squares += weight * residual * residual",
+        "weighted_squares += residual * residual",
+    ),
+    ("iteration: a ring with 6 or 7 samples is fitted", K, "    if count >= 6 + n_bands:", "    if count >= 6:"),
+    (
+        "iteration: sample count before clipping reported after clipping",
+        K,
+        "    count = angles.shape[0]\n    n_valid = count\n",
+        "    count = angles.shape[0]\n    n_valid = 0\n",
+    ),
+    (
+        "fit: compiled iteration used in reference mode",
+        F,
+        "        and not use_ref_only\n        and not simul_in_loop",
+        "        and not simul_in_loop",
+    ),
+    (
+        "fit: compiled iteration used with harmonics fitted in the loop",
+        F,
+        "        and not use_ref_only\n        and not simul_in_loop",
+        "        and not use_ref_only",
+    ),
+    (
+        "fit: compiled iteration used with decoupled intercepts",
+        F,
+        "        and not simul_in_loop\n        and config.fit_per_band_intens_jointly\n    ):",
+        "        and not simul_in_loop\n    ):",
+    ),
+    (
+        "fit: compiled iteration used under loose validity",
+        F,
+        "        joint_ring_iteration is not None\n        and not loose_validity",
+        "        joint_ring_iteration is not None",
+    ),
+    (
+        "fit: compiled iteration ignores eccentric anomaly",
+        F,
+        "                    bool(config.use_eccentric_anomaly),\n                    kernel_clip_low",
+        "                    False,\n                    kernel_clip_low",
+    ),
+    (
+        "fit: compiled iteration ignores the asymmetric clipping limits",
+        F,
+        "kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)",
+        "kernel_clip_low = float(config.sclip)",
+    ),
+    ("fit: compiled iteration ignores nclip", F, "                    int(config.nclip),", "                    1,"),
+    (
+        "fit: compiled iteration never solves in geometry steps",
+        F,
+        "                    kernel_unit_scale\n                    if geometry_gradients is None",
+        "                    kernel_unit_scale\n                    if True",
+    ),
+    (
+        "fit: convergence uses the plain scatter, not the weighted one",
+        F,
+        "                convergence_rms = float(kernel_weighted_rms)",
+        "                pass",
+    ),
+    (
+        "fit: variance-map fit treated as unweighted",
+        F,
+        "            wls_mode = var_stack is not None\n            actual_points",
+        "            wls_mode = False\n            actual_points",
+    ),
+    (
+        "fit: unweighted fit treated as variance-weighted",
+        F,
+        "            wls_mode = var_stack is not None\n            actual_points",
+        "            wls_mode = True\n            actual_points",
+    ),
+    (
+        "fit: a singular compiled fit is not handed to the separate functions",
+        F,
+        "            except np.linalg.LinAlgError:\n                kernel_fit = None  # singular",
+        "            except ZeroDivisionError:\n                kernel_fit = None  # singular",
+    ),
+    (
+        "fit: a band without a finite gradient is not given zero weight in the shared terms",
+        F,
+        "                    else np.where(np.isfinite(geometry_gradients), geometry_gradients, 0.0),\n                )\n            except",
+        "                    else geometry_gradients,\n                )\n            except",
+    ),
+    (
+        "fit: compiled scatter used even when the geometry-step solution was not converted back",
+        F,
+        "        elif kernel_fit is not None and (geometry_rescaled or not solved_in_geometry_units):",
+        "        elif kernel_fit is not None:",
+    ),
+    # ---- 1.5.2
+    (
+        "sums: halves of a long run not rounded down to a multiple of 8",
+        K,
+        "            half -= half % 8\n",
+        "            half -= 0\n",
+    ),
+    (
+        "sums: the eight running sums added in turn, not in pairs",
+        K,
+        "total = ((r0 + r1) + (r2 + r3)) + ((r4 + r5) + (r6 + r7))",
+        "total = r0 + r1 + r2 + r3 + r4 + r5 + r6 + r7",
+    ),
+    (
+        "clipping: lower limit taken from the upper one",
+        K,
+        "lower = mean - clip_low * scatter",
+        "lower = mean - clip_high * scatter",
+    ),
+    (
+        "clipping: lower limit doubled",
+        K,
+        "lower = mean - clip_low * scatter",
+        "lower = mean - 2.0 * clip_low * scatter",
+    ),
+    (
+        "clipping: only the last band's clipping is applied",
+        K,
+        "keep[i] = keep[i] and survives[i]",
+        "keep[i] = survives[i]",
+    ),
+    (
+        "clipping: a single pass whatever nclip",
+        K,
+        "        for _ in range(nclip):\n            if n < 3:",
+        "        for _ in range(1):\n            if n < 3:",
+    ),
+    (
+        "clipping: mean summed in turn, not in NumPy's order",
+        K,
+        "    mean = _pairwise_sum(values, 0, n) / n\n",
+        "    mean = 0.0\n    for i in range(n):\n        mean += values[i]\n    mean /= n\n",
+    ),
+    (
+        "ring means: variance of the mean divided by n, not n squared",
+        K,
+        "_pairwise_sum(values, 0, count) / (count * count)",
+        "_pairwise_sum(values, 0, count) / count",
+    ),
+    (
+        "ring means: scatter not squared without a variance map",
+        F,
+        "float(scatters[b] ** 2 / count)",
+        "float(scatters[b] / count)",
+    ),
+    (
+        "pooled gradient: its rings are clipped",
+        F,
+        "float(pa), use_eccentric_anomaly, 0.0, 0.0, 0\n",
+        "float(pa), use_eccentric_anomaly, 3.0, 3.0, 1\n",
+    ),
+    (
+        "harmonic gradient: its rings are not clipped",
+        F,
+        "                int(config.nclip),\n            )\n            ring_values.append",
+        "                0,\n            )\n            ring_values.append",
+    ),
+    (
+        "pooled gradient: compiled means used with the median",
+        F,
+        'if ring_statistics is not None and not loose_validity and config.integrator != "median" and 0.0 <= eps < 1.0:',
+        "if ring_statistics is not None and not loose_validity and 0.0 <= eps < 1.0:",
+    ),
+    (
+        "masks: only the first of several per-band masks is applied",
+        SM,
+        "        len(distinct),\n",
+        "        min(len(distinct), 1),\n",
+    ),
+    (
+        "masks: a mask that is not float64 is handed to the compiled read",
+        SM,
+        "mask.dtype == np.float64 and mask.flags.c_contiguous and mask.flags.writeable",
+        "mask.flags.c_contiguous and mask.flags.writeable",
+    ),
+    (
+        "harmonics: variances ignored",
+        K,
+        "                weight = 1.0 / variances[b, i] if use_variance else 1.0\n                for a in range(3):",
+        "                weight = 1.0\n                for a in range(3):",
+    ),
+    (
+        "harmonics: a nearly degenerate fit is not handed back",
+        K,
+        "                if flagged:\n                    usable[b, order_index] = False\n                    continue",
+        "                if False:\n                    usable[b, order_index] = False\n                    continue",
+    ),
+    (
+        "harmonics: residual variance without the three degrees of freedom",
+        K,
+        "scale = variance * n / (n - 3)",
+        "scale = variance",
+    ),
+    ("harmonics: divided by the signed gradient", K, "factor = sma * abs(gradients[b])", "factor = sma * gradients[b]"),
+    (
+        "harmonics: every order fitted as order 1",
+        K,
+        "sines[i] = np.sin(order * angles[i])",
+        "sines[i] = np.sin(angles[i])",
+    ),
+    (
+        "harmonics: errors of a and b interchanged",
+        K,
+        "values[b, order_index, 2] = np.sqrt(covariance[1, 1] * scale) / factor",
+        "values[b, order_index, 2] = np.sqrt(covariance[2, 2] * scale) / factor",
+    ),
+    (
+        "loose read: the band's mask is ignored",
+        K,
+        "if band_has_mask[b] and not (band_masks[b][nearest_y, nearest_x] < 0.5):",
+        "if False and not (band_masks[b][nearest_y, nearest_x] < 0.5):",
+    ),
+    (
+        "loose read: every band uses the first band's mask",
+        K,
+        "band_masks[b][nearest_y, nearest_x]",
+        "band_masks[0][nearest_y, nearest_x]",
+    ),
+    (
+        "loose read: a NaN sample is kept",
+        K,
+        "            if np.isnan(value):\n                continue\n            if use_variance:",
+        "            if False:\n                continue\n            if use_variance:",
+    ),
+    (
+        "loose read: always bilinear",
+        SM,
+        "            3 if cubic else 1,\n            tuple(m if m is not None",
+        "            1,\n            tuple(m if m is not None",
+    ),
+    # ---- from the review of 1.5.2
+    (
+        "ring means: scatter squared as a product, not as NumPy squares a scalar",
+        F,
+        "float(scatters[b] ** 2 / count)",
+        "float(scatters[b] * scatters[b] / count)",
+    ),
+    (
+        "harmonics: a fit flagged by the compiled call is stored anyway",
+        F,
+        "if compiled_values is not None and compiled_usable[b_idx, order_index]:",
+        "if compiled_values is not None:",
+    ),
+    (
+        "harmonic gradient: lower clipping limit taken from the upper one",
+        F,
+        "                float(config.sclip_low if config.sclip_low is not None else config.sclip),\n                float(config.sclip_high if config.sclip_high is not None else config.sclip),\n                int(config.nclip),",
+        "                float(config.sclip_high if config.sclip_high is not None else config.sclip),\n                float(config.sclip_high if config.sclip_high is not None else config.sclip),\n                int(config.nclip),",
+    ),
+    (
+        "clipping: a pass runs on two samples",
+        K,
+        "            if n < 3:\n                break\n            mean, variance = _mean_and_variance(values, n, scratch)",
+        "            if n < 2:\n                break\n            mean, variance = _mean_and_variance(values, n, scratch)",
+    ),
+    (
+        "loose read: a variance of zero is accepted",
+        K,
+        "                if not (np.isfinite(variance) and variance > 0.0):\n                    continue",
+        "                if not (np.isfinite(variance) and variance >= 0.0):\n                    continue",
+    ),
+    (
+        "loose read: one corner of the NaN footprint is not checked",
+        K,
+        "                    or np.isnan(raw_stack[b, y1, x1])\n                ):\n                    continue",
+        "                ):\n                    continue",
+    ),
+    (
+        "masks: a read-only mask is handed to the compiled routines",
+        SM,
+        "mask.dtype == np.float64 and mask.flags.c_contiguous and mask.flags.writeable",
+        "mask.dtype == np.float64 and mask.flags.c_contiguous",
+    ),
+]
+caught = 0
+if len(sys.argv) > 1:  # only the breakages whose description contains this text
+    BREAKS = [entry for entry in BREAKS if sys.argv[1] in entry[0]]
+for label, path, old, new in BREAKS:
+    original = Path(path).read_text()
+    if original.count(old) != 1:
+        print(f"  NOT APPLIED ({original.count(old)} matches)   {label}")
+        continue
+    Path(path).write_text(original.replace(old, new))
+    try:
+        run = subprocess.run(
+            [sys.executable, "-m", "pytest", "tests/multiband", "-q", "-x", "-p", "no:cacheprovider"],
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        Path(path).write_text(original)
+    tail = [line for line in run.stdout.splitlines() if line.startswith("FAILED") or line.startswith("ERROR")]
+    noticed = run.returncode != 0
+    caught += noticed
+    print(
+        f"  {'caught' if noticed else 'NOT CAUGHT':10s}  {label}"
+        + (f"   [{tail[0].split('::')[-1][:70]}]" if tail else "")
+    )
+print(f"{caught} of {len(BREAKS)} deliberate breakages make a test fail")

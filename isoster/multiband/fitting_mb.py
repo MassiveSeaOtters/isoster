@@ -1144,6 +1144,24 @@ def joint_gradient_pooling_weights(
     return weights
 
 
+def _compiled_ring_means(compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, use_variance):
+    """Per band (mean, variance of the mean, sample count) of an unclipped ring, from the compiled call.
+
+    The numbers of ``_ring_statistic_and_variance`` with the mean integrator, bit
+    for bit; ``None`` for an empty ring. Without a variance map the variance is
+    ``std**2 / n`` and the square is taken here, on a NumPy scalar, as that
+    function takes it (see ``numba_kernels_mb.ring_statistics``).
+    """
+    count, means, mean_variances, scatters = ring_statistics(
+        *compiled, float(x0), float(y0), float(sma), float(eps), float(pa), use_eccentric_anomaly, 0.0, 0.0, 0
+    )
+    if count == 0:
+        return None
+    if use_variance:
+        return [(float(means[b]), float(mean_variances[b]), count) for b in range(len(means))]
+    return [(float(means[b]), float(scatters[b] ** 2 / count), count) for b in range(len(means))]
+
+
 def compute_joint_gradient(
     image_stack: NDArray[np.float64],
     masks_resolved: List[Optional[NDArray[np.float64]]],
@@ -1215,24 +1233,9 @@ def compute_joint_gradient(
     def _ring_statistics(ring_sma, data=None):
         """Per band (mean, variance of the mean, sample count) on one ring; ``None`` for an empty ring."""
         if data is None and compiled is not None:
-            count, means, mean_variances, scatters = ring_statistics(
-                *compiled,
-                float(x0),
-                float(y0),
-                float(ring_sma),
-                float(eps),
-                float(pa),
-                bool(config.use_eccentric_anomaly),
-                0.0,
-                0.0,
-                0,
+            return _compiled_ring_means(
+                compiled, x0, y0, ring_sma, eps, pa, bool(config.use_eccentric_anomaly), var_stack is not None
             )
-            if count == 0:
-                return None
-            if var_stack is not None:
-                return [(float(means[b]), float(mean_variances[b]), count) for b in range(n_bands)]
-            # Squared here, as _ring_statistic_and_variance squares it (see ring_statistics).
-            return [(float(means[b]), float(scatters[b] ** 2 / count), count) for b in range(n_bands)]
         if data is None:
             data = extract_isophote_data_multi_prepared(
                 image_stack,
@@ -3282,7 +3285,9 @@ def _attach_per_band_harmonics(
                 gradients,
             )
         except np.linalg.LinAlgError:
-            compiled_values = None  # singular fit: compute_deviations warns and writes zeros
+            # A singular fit or a non-finite sample: compute_deviations handles every
+            # band and order of this ring (zeros with a warning, or NaN), as in 1.5.1.
+            compiled_values = None
     for b_idx, b in enumerate(bands):
         if b_idx in dropped:
             continue  # keep the caller's NaN drop marker (M5)
