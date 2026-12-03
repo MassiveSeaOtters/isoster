@@ -28,7 +28,8 @@ from pathlib import Path
 import numpy as np
 
 CAMPAIGN_YAML = "config/campaign/campaign_demo_pilot.yaml"
-BANDS = ("g", "r", "z")
+# The bands of the joint fit; SGA_CHECK_BANDS=g,r selects another set (the second band is the reference).
+BANDS = tuple(os.environ.get("SGA_CHECK_BANDS", "g,r,z").split(","))
 HARMONIC_KEYS = ("a3", "b3", "a4", "b4")
 NULL_THRESHOLDS = dict(inner=0.043, mid=0.032, outer=0.008)
 ZONES = [("< 0.1", 0.0, 0.1), ("0.1-0.5", 0.1, 0.5), ("0.5-1", 0.5, 1.0), ("> 1", 1.0, np.inf)]

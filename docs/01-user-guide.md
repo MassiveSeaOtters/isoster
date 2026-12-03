@@ -22,6 +22,11 @@ order (`image.astype(np.float64)` for float32 data or an array read straight fro
 the default cubic read takes any image. Results with and without numba agree to rounding (about 1e-13 of the reported errors on
 settled rings), not bit for bit; set `NUMBA_DISABLE_JIT=1` to reproduce the no-numba numbers.
 
+The multi-band fit has the same kind of compiled iteration since 1.5.1; a joint fit of two or
+three bands is now faster than fitting the bands separately. It applies when all bands share
+one mask (pass a single array, not a list of per-band masks) and `loose_validity` is off. See
+`docs/10-multiband.md`, "Joint fit against separate single-band fits".
+
 ## Basic Fit Workflow
 
 ```python

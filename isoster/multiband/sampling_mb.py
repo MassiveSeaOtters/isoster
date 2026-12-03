@@ -23,7 +23,7 @@ from scipy.ndimage import map_coordinates, spline_filter
 from .._shared import _prepare_mask_float
 from ..numba_kernels import compute_ellipse_coords
 from ..sampling import fill_non_finite_pixels
-from .numba_kernels_mb import bilinear_sample_stack, cubic_sample_stack
+from .numba_kernels_mb import bilinear_sample_stack, cubic_sample_stack, read_ring_stack
 
 
 # Multi-band counterpart of ``isoster.sampling.IsophoteData``.
@@ -319,8 +319,50 @@ def _sample_along_ellipse(
     n_samples = max(64, int(2.0 * np.pi * sma))
 
     x_coords, y_coords, psi, phi = compute_ellipse_coords(n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly)
-    coords = np.vstack([y_coords, x_coords]).astype(np.float64, copy=False)
     angle_full = psi if use_eccentric_anomaly else phi
+
+    # Shared validity with one mask for all bands (or none): the reads and the
+    # bad-sample rule run in one compiled call that returns the arrays of the
+    # separate calls below, bit for bit. Per-band masks, a mask that is not
+    # float64, loose validity and a missing numba keep the separate calls, which
+    # are also what the compiled read is tested against.
+    shared_mask = masks_resolved[0] if masks_resolved else None
+    if (
+        read_ring_stack is not None
+        and not loose_validity
+        and all(mask_b is shared_mask for mask_b in masks_resolved)
+        and (shared_mask is None or shared_mask.dtype == np.float64)
+    ):
+        cubic = interpolation_order == 3
+        angles_kept, phi_kept, intens_kept, var_kept = read_ring_stack(
+            sampling_stack if cubic else image_stack,
+            image_stack,
+            3 if cubic else 1,
+            shared_mask if shared_mask is not None else image_stack[0],
+            shared_mask is not None,
+            var_stack if var_stack is not None else image_stack,
+            var_stack is not None,
+            y_coords,
+            x_coords,
+            angle_full,
+            phi,
+        )
+        n_kept = angles_kept.shape[0]
+        return MultiIsophoteData(
+            angles=angles_kept,
+            phi=phi_kept,
+            intens=intens_kept,
+            radii=np.full(n_kept, sma, dtype=np.float64),
+            variances=var_kept if var_stack is not None else None,
+            n_samples=n_samples,
+            valid_count=n_kept,
+            intens_per_band=None,
+            phi_per_band=None,
+            variances_per_band=None,
+            n_valid_per_band=np.full(n_bands, n_kept, dtype=np.int64),
+        )
+
+    coords = np.vstack([y_coords, x_coords]).astype(np.float64, copy=False)
 
     # Per-band image (and optional variance) sampling: one numba-JIT
     # call per stack instead of B per-band scipy calls. Cuts the

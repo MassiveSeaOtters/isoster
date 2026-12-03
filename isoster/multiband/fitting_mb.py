@@ -39,6 +39,7 @@ from .numba_kernels_mb import (
     build_joint_design_matrix_higher,
     build_joint_design_matrix_jagged,
     build_joint_design_matrix_jagged_higher,
+    joint_ring_iteration,
 )
 from .sampling_mb import (
     MultiIsophoteData,
@@ -1585,6 +1586,289 @@ def _compute_parameter_errors_from_joint(
 # ---------------------------------------------------------------------------
 
 
+def _best_iteration_row(
+    *,
+    config,
+    bands,
+    sma,
+    debug,
+    loose_validity,
+    use_ref_only,
+    eval_orders_in_loop,
+    band_weights_arr,
+    x0,
+    y0,
+    eps,
+    pa,
+    coeffs,
+    cov_full,
+    wls_mode,
+    grad_joint,
+    grad_err_joint,
+    per_band_grad,
+    per_band_err,
+    angles,
+    phi_solve,
+    intens_per_band,
+    variances_per_band,
+    model_per_band,
+    surviving_idx,
+    band_geometry_scale,
+    ref_ols_var_residual,
+    rms,
+    actual_points,
+    total_points,
+    last_dropped_band_indices,
+    last_intens_per_band_loose,
+    last_variances_per_band_loose,
+) -> Dict[str, object]:
+    """Output row of one iteration: geometry and its errors, per-band intensity, error and scatter.
+
+    ``fit_isophote_mb`` records the arguments each time an iteration becomes the
+    best so far and calls this once, when the ring ends, for the iteration it
+    reports. Building the row at every improvement cost a tenth of a joint fit,
+    and only the last one was ever used. The arguments are the values that
+    iteration had; none of them is modified afterwards, so the row is the one
+    that iteration would have written.
+    """
+    n_bands = len(bands)
+    if model_per_band is None:
+        # The compiled iteration does not return the model; see fit_isophote_mb.
+        model_per_band = evaluate_joint_model(
+            angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=band_geometry_scale
+        )
+    if config.compute_errors:
+        x0_err, y0_err, eps_err, pa_err = _compute_parameter_errors_from_joint(
+            coeffs=coeffs,
+            cov_full=cov_full,
+            n_bands=n_bands,
+            sma=sma,
+            eps=eps,
+            pa=pa,
+            gradient=grad_joint,
+            gradient_error=grad_err_joint if config.use_corrected_errors else None,
+            # Under loose validity the OLS rescale needs the full
+            # jagged per-band angle lists plus the surviving bands'
+            # positions in the full vectors (review M3).
+            angles=phi_solve if loose_validity else angles,
+            intens_per_band=intens_per_band,
+            use_exact_covariance=wls_mode,
+            var_residual_floor=config.sigma_bg**2 if config.sigma_bg is not None else None,
+            band_weights_arr=band_weights_arr,
+            band_indices=surviving_idx if loose_validity else None,
+            # Under simultaneous_in_loop the loop solved the wider
+            # system, so the geometry rescale must measure that same
+            # model and count those same parameters.
+            harmonic_orders=eval_orders_in_loop,
+            # In ref mode the geometry came from the reference band
+            # alone, so its scale must too. None in joint mode, where
+            # the pooled estimate is correct.
+            residual_variance=ref_ols_var_residual,
+            band_scale=band_geometry_scale,
+        )
+    else:
+        x0_err = y0_err = eps_err = pa_err = 0.0
+
+    # Per-band reported intensity: use the joint coefficient I0_b
+    # (which is the WLS / OLS-fitted background level for that
+    # band along this isophote, parallel to single-band's `intens`).
+    best_geometry = {
+        "sma": sma,
+        "x0": x0,
+        "y0": y0,
+        "eps": eps,
+        "pa": pa,
+        "x0_err": x0_err,
+        "y0_err": y0_err,
+        "eps_err": eps_err,
+        "pa_err": pa_err,
+        "rms": rms,
+        "valid": True,
+        "use_eccentric_anomaly": config.use_eccentric_anomaly,
+        "tflux_e": float("nan"),
+        "tflux_c": float("nan"),
+        "npix_e": 0,
+        "npix_c": 0,
+    }
+    ref_idx_for_err = bands.index(config.reference_band) if use_ref_only else -1
+    # Pooled weight-aware OLS residual variance for the coupled
+    # intens_err_<b> branch below (review M2: the per-band unweighted
+    # np.var mis-scaled errors by ~1/w under non-unit band weights).
+    # Only meaningful for the joint (non-ref) shared-validity path.
+    ols_var_residual_joint: Optional[float] = None
+    if (
+        not wls_mode
+        and cov_full is not None
+        and not loose_validity
+        and not use_ref_only
+        and config.fit_per_band_intens_jointly
+    ):
+        ols_var_residual_joint = _compute_joint_residual_variance(
+            coeffs,
+            angles,
+            intens_per_band,
+            band_weights_arr,
+            n_bands=n_bands,
+            # Same model, parameter count, and floor as the geometry
+            # errors above: one solve, one scale.
+            n_geom_params=n_bands + 4 + (2 * len(eval_orders_in_loop) if eval_orders_in_loop else 0),
+            jagged=False,
+            floor=_sigma_bg_variance_floor(config),
+            harmonic_orders=eval_orders_in_loop,
+            band_scale=band_geometry_scale,
+        )
+    # When the per-band intercept is computed post-fit (ref mode for
+    # non-ref bands, or fit_per_band_intens_jointly=False for every
+    # band), `intens_err_b` is the band's own SEM and does NOT flow
+    # through the joint covariance.  Routing it through
+    # cov_full[b_idx, b_idx] in OLS would double-apply the residual
+    # variance (B3 regression).
+    for b_idx, b in enumerate(bands):
+        # Loose-validity dropped bands: NaN every per-band field.
+        if loose_validity and b_idx in last_dropped_band_indices:
+            best_geometry[f"intens_{b}"] = float("nan")
+            best_geometry[f"intens_err_{b}"] = float("nan")
+            best_geometry[f"rms_{b}"] = float("nan")
+            for n_order in config.harmonic_orders:
+                # NaN (not 0.0) so downstream consumers can detect
+                # the drop — 0.0 reads as a real measurement (M5).
+                best_geometry[f"a{int(n_order)}_{b}"] = float("nan")
+                best_geometry[f"b{int(n_order)}_{b}"] = float("nan")
+                best_geometry[f"a{int(n_order)}_err_{b}"] = float("nan")
+                best_geometry[f"b{int(n_order)}_err_{b}"] = float("nan")
+            if debug:
+                for key in _PER_BAND_DEBUG_KEYS:
+                    best_geometry[f"{key}_{b}"] = float("nan")
+            continue
+        intens_b = float(coeffs[b_idx])
+        # Per-band rms from band b residuals; intens_err_b from
+        # diagonal of the joint covariance at row b (already an
+        # exact covariance under WLS, residual-scaled under OLS).
+        if loose_validity:
+            band_intens_kept = (
+                last_intens_per_band_loose[b_idx]
+                if last_intens_per_band_loose is not None
+                else np.empty(0, dtype=np.float64)
+            )
+            band_model_kept = model_per_band[b_idx]
+            if band_intens_kept.size and band_intens_kept.size == band_model_kept.size:
+                rms_b = float(np.std(band_intens_kept - band_model_kept))
+            else:
+                rms_b = float("nan")
+        else:
+            rms_b = float(np.std(intens_per_band[b_idx] - model_per_band[b_idx]))
+        # A band's intensity error comes from its own ring statistic only
+        # when the intercept did not flow through the joint solve. Loose
+        # validity used to force that unconditionally, but the two are
+        # independent: with `fit_per_band_intens_jointly=True` the jagged
+        # solve still fits `I0_b` as a coupled parameter, and its
+        # covariance is mapped back into `cov_full` for surviving bands.
+        # Taking the direct SEM there ignored the coupling — a measured
+        # ~31% underestimate under incomplete angular coverage. Bands
+        # dropped at this isophote never reach here; they are NaN-filled
+        # above.
+        use_direct_sem = (not config.fit_per_band_intens_jointly) or (use_ref_only and b_idx != ref_idx_for_err)
+        if use_direct_sem:
+            # The reported intens_<b> is this band's own ring statistic,
+            # not a joint-solve output, so its error comes from that same
+            # statistic — an inverse-variance-weighted mean, a plain mean,
+            # or a median. See _per_band_intercept_variance.
+            if loose_validity:
+                band_intens_kept = (
+                    last_intens_per_band_loose[b_idx]
+                    if last_intens_per_band_loose is not None
+                    else np.empty(0, dtype=np.float64)
+                )
+                band_var_kept = (
+                    last_variances_per_band_loose[b_idx] if last_variances_per_band_loose is not None else None
+                )
+            else:
+                band_intens_kept = intens_per_band[b_idx]
+                band_var_kept = variances_per_band[b_idx] if variances_per_band is not None else None
+            if int(band_intens_kept.size) <= 0:
+                intens_err_b = float("nan")
+            else:
+                # rms_b already holds this band's residuals around the
+                # fitted model, which is the OLS scatter single-band uses.
+                residuals_b = (
+                    band_intens_kept - band_model_kept
+                    if loose_validity
+                    else intens_per_band[b_idx] - model_per_band[b_idx]
+                )
+                if residuals_b.size != band_intens_kept.size:
+                    residuals_b = None
+                intens_err_b = float(
+                    np.sqrt(
+                        _per_band_intercept_variance(
+                            band_intens_kept,
+                            band_var_kept,
+                            config.integrator,
+                            residuals_b=residuals_b,
+                        )
+                    )
+                )
+        elif cov_full is not None:
+            if wls_mode:
+                intens_err_b = float(np.sqrt(max(cov_full[b_idx, b_idx], 0.0)))
+            else:
+                # OLS: scale the (A^T A)^-1 diagonal by a residual
+                # variance. Joint mode uses the pooled weight-aware
+                # estimate (review M2); ref mode keeps the band's own
+                # (the ref solve is unweighted).
+                if use_ref_only:
+                    # Only the reference band reaches here: the others
+                    # take the direct-SEM branch above. `intens_<ref>`
+                    # is the fitted intercept coeffs_ref[0], so it is
+                    # scaled by the same reference-only residual
+                    # variance as the geometry errors from that solve —
+                    # one solve, one scale, floor included.
+                    if ref_ols_var_residual is not None:
+                        var_res_b = ref_ols_var_residual
+                    else:
+                        ddof_eff = 1 + 4  # one I0_b + 4 shared geometric
+                        if len(intens_per_band[b_idx]) > ddof_eff:
+                            var_res_b = float(np.var(intens_per_band[b_idx] - model_per_band[b_idx], ddof=ddof_eff))
+                        else:
+                            var_res_b = 0.0
+                else:
+                    var_res_b = ols_var_residual_joint if ols_var_residual_joint is not None else 0.0
+                intens_err_b = float(np.sqrt(max(cov_full[b_idx, b_idx], 0.0) * var_res_b))
+        else:
+            intens_err_b = float("nan")
+        best_geometry[f"intens_{b}"] = intens_b
+        best_geometry[f"intens_err_{b}"] = intens_err_b
+        best_geometry[f"rms_{b}"] = rms_b
+        # Harmonic deviation placeholders; computed post-hoc on
+        # convergence below. Initialize to zeros for unconverged
+        # exit paths (matches single-band convention).
+        for n_order in config.harmonic_orders:
+            best_geometry[f"a{int(n_order)}_{b}"] = 0.0
+            best_geometry[f"b{int(n_order)}_{b}"] = 0.0
+            best_geometry[f"a{int(n_order)}_err_{b}"] = 0.0
+            best_geometry[f"b{int(n_order)}_err_{b}"] = 0.0
+        if debug:
+            grad_b = per_band_grad[b_idx] if b_idx < len(per_band_grad) else float("nan")
+            err_b = per_band_err[b_idx] if b_idx < len(per_band_err) else None
+            grad_r_err_b = (
+                abs(err_b / grad_b) if (err_b is not None and grad_b is not None and grad_b != 0.0) else float("nan")
+            )
+            best_geometry[f"grad_{b}"] = float(grad_b)
+            best_geometry[f"grad_error_{b}"] = float(err_b) if err_b is not None else float("nan")
+            best_geometry[f"grad_r_error_{b}"] = float(grad_r_err_b)
+            best_geometry[f"grad_harmonic_{b}"] = float("nan")
+    best_geometry["ndata"] = actual_points
+    best_geometry["nflag"] = total_points - actual_points
+    if debug:
+        # Stage-3 Stage-C: top-level joint gradient scalars mirror
+        # the single-band ``grad`` / ``grad_error`` API. The
+        # multi-band lsb_auto_lock trigger reads these (per S3:
+        # joint combined gradient). Single-band downstream tooling
+        # that consumes ``iso['grad']`` works on multi-band too.
+        best_geometry["grad"] = float(grad_joint) if grad_joint is not None else float("nan")
+        best_geometry["grad_error"] = float(grad_err_joint) if grad_err_joint is not None else float("nan")
+    return best_geometry
+
+
 def _stamp_n_valid_per_band(geom: Dict[str, object], bands: Sequence[str], counts: NDArray[np.int64]) -> None:
     """Stamp per-band surviving-sample counts (``n_valid_<b>``) onto a row."""
     for b_idx, b in enumerate(bands):
@@ -1713,6 +1997,9 @@ def fit_isophote_mb(
     stop_code = 0
     niter = 0
     best_geometry: Optional[Dict[str, object]] = None
+    # Arguments of _best_iteration_row for the best iteration so far; the row
+    # itself (best_geometry) is built from them wherever the ring ends.
+    best_row_inputs: Optional[Dict[str, object]] = None
     best_harmonic_inputs: Optional[Dict[str, object]] = None
     converged = False
     min_amplitude = float("inf")
@@ -1810,6 +2097,36 @@ def fit_isophote_mb(
     # The amplitude noise is only computed for fits that use a regularization.
     uses_amplitude_noise = outer_damp_on or config.use_central_regularization
 
+    # The read, clipping, joint solve and residual scatter of an iteration run in
+    # one compiled call (numba_kernels_mb.joint_ring_iteration) for the joint
+    # solve with co-fitted intercepts under shared validity and one mask for all
+    # bands; every other setting keeps the separate functions below, which are
+    # also the reference the compiled call is tested against.
+    shared_mask = masks_resolved[0] if masks_resolved else None
+    compiled_iteration = (
+        joint_ring_iteration is not None
+        and not loose_validity
+        and not use_ref_only
+        and not simul_in_loop
+        and config.fit_per_band_intens_jointly
+        and all(mask_b is shared_mask for mask_b in masks_resolved)
+        and (shared_mask is None or shared_mask.dtype == np.float64)
+    )
+    if compiled_iteration:
+        kernel_cubic = interpolation_order == 3
+        kernel_images = (
+            sampling_stack if kernel_cubic else image_stack,
+            image_stack,
+            3 if kernel_cubic else 1,
+            shared_mask if shared_mask is not None else image_stack[0],
+            shared_mask is not None,
+            var_stack if var_stack is not None else image_stack,
+            var_stack is not None,
+        )
+        kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)
+        kernel_clip_high = float(config.sclip_high if config.sclip_high is not None else config.sclip)
+        kernel_unit_scale = np.ones(n_bands, dtype=np.float64)
+
     for i in range(config.maxit):
         niter = i + 1
         # Set when this iteration's solve returned geometry steps rather than
@@ -1834,23 +2151,77 @@ def fit_isophote_mb(
         # Scatter used by the convergence test. Defaults to the reported `rms`
         # and is replaced by the variance-weighted form under WLS below.
         convergence_rms = float("nan")
-        data = extract_isophote_data_multi_prepared(
-            image_stack,
-            masks_resolved,
-            var_stack,
-            x0,
-            y0,
-            sma,
-            eps,
-            pa,
-            use_eccentric_anomaly=config.use_eccentric_anomaly,
-            loose_validity=loose_validity,
-            sampling_stack=sampling_stack,
-            interpolation_order=interpolation_order,
-        )
-        total_points = data.valid_count
+        kernel_fit = None
+        # Set when the geometry-step solution was converted back to amplitudes.
+        geometry_rescaled = False
+        # An ellipticity outside [0, 1) is left to the sampler, which rejects it.
+        if compiled_iteration and 0.0 <= eps < 1.0:
+            try:
+                kernel_fit = joint_ring_iteration(
+                    *kernel_images,
+                    float(x0),
+                    float(y0),
+                    float(sma),
+                    float(eps),
+                    float(pa),
+                    bool(config.use_eccentric_anomaly),
+                    kernel_clip_low,
+                    kernel_clip_high,
+                    int(config.nclip),
+                    band_weights_arr,
+                    # The factors of _geometry_row_scaling: a band without a
+                    # finite gradient carries no geometric leverage.
+                    kernel_unit_scale
+                    if geometry_gradients is None
+                    else np.where(np.isfinite(geometry_gradients), geometry_gradients, 0.0),
+                )
+            except np.linalg.LinAlgError:
+                kernel_fit = None  # singular fit: the separate functions handle it
+        if kernel_fit is None:
+            data = extract_isophote_data_multi_prepared(
+                image_stack,
+                masks_resolved,
+                var_stack,
+                x0,
+                y0,
+                sma,
+                eps,
+                pa,
+                use_eccentric_anomaly=config.use_eccentric_anomaly,
+                loose_validity=loose_validity,
+                sampling_stack=sampling_stack,
+                interpolation_order=interpolation_order,
+            )
+            total_points = data.valid_count
 
-        if loose_validity:
+        if kernel_fit is not None:
+            # The unclipped ring is not kept: the pooled gradient reads it again
+            # (same samples) on the iterations that recompute it.
+            data = None
+            (
+                angles,
+                intens_per_band,
+                kernel_variances,
+                total_points,
+                coeffs,
+                cov_full,
+                kernel_rms,
+                kernel_weighted_rms,
+            ) = kernel_fit
+            phi = angles
+            variances_per_band = kernel_variances if var_stack is not None else None
+            wls_mode = var_stack is not None
+            actual_points = len(angles)
+            last_n_valid_per_band = np.full(n_bands, actual_points, dtype=np.int64)
+            last_dropped_band_indices = []
+            last_intens_per_band_loose = None
+            last_variances_per_band_loose = None
+            last_phi_per_band_loose = None
+            surviving_idx = np.arange(n_bands)
+            phi_solve = []
+            intens_solve = []
+            vars_solve = None
+        elif loose_validity:
             # Per-band independent sigma clip on jagged arrays.
             phi_pb, intens_pb, vars_pb, _n_clipped_loose = _per_band_sigma_clip_loose(
                 data.phi_per_band,  # type: ignore[arg-type]
@@ -1888,7 +2259,8 @@ def fit_isophote_mb(
             # Whole-isophote drop: fewer than 2 surviving bands means
             # the joint solve is meaningless.
             if surviving_idx.size < 2:
-                if best_geometry is not None:
+                if best_row_inputs is not None:
+                    best_geometry = _best_iteration_row(**best_row_inputs)
                     best_geometry["stop_code"] = 3
                     best_geometry["niter"] = niter
                     # M13: the end-of-fit n_valid_<b> stamping is bypassed
@@ -1939,7 +2311,8 @@ def fit_isophote_mb(
             vars_solve = None
 
         if total_points > 0 and actual_points < total_points * (1.0 - config.fflag):
-            if best_geometry is not None:
+            if best_row_inputs is not None:
+                best_geometry = _best_iteration_row(**best_row_inputs)
                 best_geometry["stop_code"] = 1
                 best_geometry["niter"] = niter
                 # M13: the end-of-fit n_valid_<b> stamping is bypassed on
@@ -1983,7 +2356,8 @@ def fit_isophote_mb(
                     # Reference band dropped (or too few samples) at this
                     # isophote: the ref-mode solve is undefined — skip with
                     # a clear stop code instead of fitting the wrong band.
-                    if best_geometry is not None:
+                    if best_row_inputs is not None:
+                        best_geometry = _best_iteration_row(**best_row_inputs)
                         best_geometry["stop_code"] = 3
                         best_geometry["niter"] = niter
                         return best_geometry
@@ -2130,7 +2504,9 @@ def fit_isophote_mb(
         else:
             if geometry_gradients is not None:
                 solved_in_geometry_units = True
-            if simul_in_loop:
+            if kernel_fit is not None:
+                pass  # coeffs, cov_full and wls_mode come from the compiled call
+            elif simul_in_loop:
                 coeffs, cov_full, wls_mode = fit_simultaneous_joint(
                     angles,
                     intens_per_band,
@@ -2224,6 +2600,7 @@ def fit_isophote_mb(
             # geometry errors — keeps working unchanged in its own units. The
             # only thing that differs is the *value*, which now carries the
             # minimum-variance band weighting.
+            geometry_rescaled = True
             scale = np.ones(coeffs.size, dtype=np.float64)
             # Every shared column was scaled by grad_b in the solve, including
             # the simultaneous higher-order block, so all of them come back.
@@ -2358,6 +2735,16 @@ def fit_isophote_mb(
                     if np.isfinite(w_sum) and w_sum > 0.0:
                         convergence_rms = float(np.sqrt(np.sum(w_all * res_all**2) / w_sum))
             model_per_band = model_per_band_loose  # type: ignore[assignment]
+        elif kernel_fit is not None and (geometry_rescaled or not solved_in_geometry_units):
+            # The compiled call measured both scatters about the model it fitted.
+            # (Without the rescale the separate code below evaluates the model
+            # with unit band factors, which is what it then has to reproduce.)
+            # The model itself is only needed for the output row, which
+            # evaluates it for the one iteration it reports.
+            model_per_band = None
+            rms = float(kernel_rms)
+            if np.isfinite(kernel_weighted_rms):
+                convergence_rms = float(kernel_weighted_rms)
         else:
             model_per_band = evaluate_joint_model(
                 angles,
@@ -2469,239 +2856,42 @@ def fit_isophote_mb(
             min_amplitude = effective_amp
             no_improvement_count = 0
 
-            if config.compute_errors:
-                x0_err, y0_err, eps_err, pa_err = _compute_parameter_errors_from_joint(
-                    coeffs=coeffs,
-                    cov_full=cov_full,
-                    n_bands=n_bands,
-                    sma=sma,
-                    eps=eps,
-                    pa=pa,
-                    gradient=grad_joint,
-                    gradient_error=grad_err_joint if config.use_corrected_errors else None,
-                    # Under loose validity the OLS rescale needs the full
-                    # jagged per-band angle lists plus the surviving bands'
-                    # positions in the full vectors (review M3).
-                    angles=phi_solve if loose_validity else angles,
-                    intens_per_band=intens_per_band,
-                    use_exact_covariance=wls_mode,
-                    var_residual_floor=config.sigma_bg**2 if config.sigma_bg is not None else None,
-                    band_weights_arr=band_weights_arr,
-                    band_indices=surviving_idx if loose_validity else None,
-                    # Under simultaneous_in_loop the loop solved the wider
-                    # system, so the geometry rescale must measure that same
-                    # model and count those same parameters.
-                    harmonic_orders=eval_orders_in_loop,
-                    # In ref mode the geometry came from the reference band
-                    # alone, so its scale must too. None in joint mode, where
-                    # the pooled estimate is correct.
-                    residual_variance=ref_ols_var_residual,
-                    band_scale=band_geometry_scale,
-                )
-            else:
-                x0_err = y0_err = eps_err = pa_err = 0.0
-
-            # Per-band reported intensity: use the joint coefficient I0_b
-            # (which is the WLS / OLS-fitted background level for that
-            # band along this isophote, parallel to single-band's `intens`).
-            best_geometry = {
-                "sma": sma,
-                "x0": x0,
-                "y0": y0,
-                "eps": eps,
-                "pa": pa,
-                "x0_err": x0_err,
-                "y0_err": y0_err,
-                "eps_err": eps_err,
-                "pa_err": pa_err,
-                "rms": rms,
-                "valid": True,
-                "use_eccentric_anomaly": config.use_eccentric_anomaly,
-                "tflux_e": float("nan"),
-                "tflux_c": float("nan"),
-                "npix_e": 0,
-                "npix_c": 0,
-            }
-            ref_idx_for_err = bands.index(config.reference_band) if use_ref_only else -1
-            # Pooled weight-aware OLS residual variance for the coupled
-            # intens_err_<b> branch below (review M2: the per-band unweighted
-            # np.var mis-scaled errors by ~1/w under non-unit band weights).
-            # Only meaningful for the joint (non-ref) shared-validity path.
-            ols_var_residual_joint: Optional[float] = None
-            if (
-                not wls_mode
-                and cov_full is not None
-                and not loose_validity
-                and not use_ref_only
-                and config.fit_per_band_intens_jointly
-            ):
-                ols_var_residual_joint = _compute_joint_residual_variance(
-                    coeffs,
-                    angles,
-                    intens_per_band,
-                    band_weights_arr,
-                    n_bands=n_bands,
-                    # Same model, parameter count, and floor as the geometry
-                    # errors above: one solve, one scale.
-                    n_geom_params=n_bands + 4 + (2 * len(eval_orders_in_loop) if eval_orders_in_loop else 0),
-                    jagged=False,
-                    floor=_sigma_bg_variance_floor(config),
-                    harmonic_orders=eval_orders_in_loop,
-                    band_scale=band_geometry_scale,
-                )
-            # When the per-band intercept is computed post-fit (ref mode for
-            # non-ref bands, or fit_per_band_intens_jointly=False for every
-            # band), `intens_err_b` is the band's own SEM and does NOT flow
-            # through the joint covariance.  Routing it through
-            # cov_full[b_idx, b_idx] in OLS would double-apply the residual
-            # variance (B3 regression).
-            for b_idx, b in enumerate(bands):
-                # Loose-validity dropped bands: NaN every per-band field.
-                if loose_validity and b_idx in last_dropped_band_indices:
-                    best_geometry[f"intens_{b}"] = float("nan")
-                    best_geometry[f"intens_err_{b}"] = float("nan")
-                    best_geometry[f"rms_{b}"] = float("nan")
-                    for n_order in config.harmonic_orders:
-                        # NaN (not 0.0) so downstream consumers can detect
-                        # the drop — 0.0 reads as a real measurement (M5).
-                        best_geometry[f"a{int(n_order)}_{b}"] = float("nan")
-                        best_geometry[f"b{int(n_order)}_{b}"] = float("nan")
-                        best_geometry[f"a{int(n_order)}_err_{b}"] = float("nan")
-                        best_geometry[f"b{int(n_order)}_err_{b}"] = float("nan")
-                    if debug:
-                        for key in _PER_BAND_DEBUG_KEYS:
-                            best_geometry[f"{key}_{b}"] = float("nan")
-                    continue
-                intens_b = float(coeffs[b_idx])
-                # Per-band rms from band b residuals; intens_err_b from
-                # diagonal of the joint covariance at row b (already an
-                # exact covariance under WLS, residual-scaled under OLS).
-                if loose_validity:
-                    band_intens_kept = (
-                        last_intens_per_band_loose[b_idx]
-                        if last_intens_per_band_loose is not None
-                        else np.empty(0, dtype=np.float64)
-                    )
-                    band_model_kept = model_per_band[b_idx]
-                    if band_intens_kept.size and band_intens_kept.size == band_model_kept.size:
-                        rms_b = float(np.std(band_intens_kept - band_model_kept))
-                    else:
-                        rms_b = float("nan")
-                else:
-                    rms_b = float(np.std(intens_per_band[b_idx] - model_per_band[b_idx]))
-                # A band's intensity error comes from its own ring statistic only
-                # when the intercept did not flow through the joint solve. Loose
-                # validity used to force that unconditionally, but the two are
-                # independent: with `fit_per_band_intens_jointly=True` the jagged
-                # solve still fits `I0_b` as a coupled parameter, and its
-                # covariance is mapped back into `cov_full` for surviving bands.
-                # Taking the direct SEM there ignored the coupling — a measured
-                # ~31% underestimate under incomplete angular coverage. Bands
-                # dropped at this isophote never reach here; they are NaN-filled
-                # above.
-                use_direct_sem = (not config.fit_per_band_intens_jointly) or (use_ref_only and b_idx != ref_idx_for_err)
-                if use_direct_sem:
-                    # The reported intens_<b> is this band's own ring statistic,
-                    # not a joint-solve output, so its error comes from that same
-                    # statistic — an inverse-variance-weighted mean, a plain mean,
-                    # or a median. See _per_band_intercept_variance.
-                    if loose_validity:
-                        band_intens_kept = (
-                            last_intens_per_band_loose[b_idx]
-                            if last_intens_per_band_loose is not None
-                            else np.empty(0, dtype=np.float64)
-                        )
-                        band_var_kept = (
-                            last_variances_per_band_loose[b_idx] if last_variances_per_band_loose is not None else None
-                        )
-                    else:
-                        band_intens_kept = intens_per_band[b_idx]
-                        band_var_kept = variances_per_band[b_idx] if variances_per_band is not None else None
-                    if int(band_intens_kept.size) <= 0:
-                        intens_err_b = float("nan")
-                    else:
-                        # rms_b already holds this band's residuals around the
-                        # fitted model, which is the OLS scatter single-band uses.
-                        residuals_b = (
-                            band_intens_kept - band_model_kept
-                            if loose_validity
-                            else intens_per_band[b_idx] - model_per_band[b_idx]
-                        )
-                        if residuals_b.size != band_intens_kept.size:
-                            residuals_b = None
-                        intens_err_b = float(
-                            np.sqrt(
-                                _per_band_intercept_variance(
-                                    band_intens_kept,
-                                    band_var_kept,
-                                    config.integrator,
-                                    residuals_b=residuals_b,
-                                )
-                            )
-                        )
-                elif cov_full is not None:
-                    if wls_mode:
-                        intens_err_b = float(np.sqrt(max(cov_full[b_idx, b_idx], 0.0)))
-                    else:
-                        # OLS: scale the (A^T A)^-1 diagonal by a residual
-                        # variance. Joint mode uses the pooled weight-aware
-                        # estimate (review M2); ref mode keeps the band's own
-                        # (the ref solve is unweighted).
-                        if use_ref_only:
-                            # Only the reference band reaches here: the others
-                            # take the direct-SEM branch above. `intens_<ref>`
-                            # is the fitted intercept coeffs_ref[0], so it is
-                            # scaled by the same reference-only residual
-                            # variance as the geometry errors from that solve —
-                            # one solve, one scale, floor included.
-                            if ref_ols_var_residual is not None:
-                                var_res_b = ref_ols_var_residual
-                            else:
-                                ddof_eff = 1 + 4  # one I0_b + 4 shared geometric
-                                if len(intens_per_band[b_idx]) > ddof_eff:
-                                    var_res_b = float(
-                                        np.var(intens_per_band[b_idx] - model_per_band[b_idx], ddof=ddof_eff)
-                                    )
-                                else:
-                                    var_res_b = 0.0
-                        else:
-                            var_res_b = ols_var_residual_joint if ols_var_residual_joint is not None else 0.0
-                        intens_err_b = float(np.sqrt(max(cov_full[b_idx, b_idx], 0.0) * var_res_b))
-                else:
-                    intens_err_b = float("nan")
-                best_geometry[f"intens_{b}"] = intens_b
-                best_geometry[f"intens_err_{b}"] = intens_err_b
-                best_geometry[f"rms_{b}"] = rms_b
-                # Harmonic deviation placeholders; computed post-hoc on
-                # convergence below. Initialize to zeros for unconverged
-                # exit paths (matches single-band convention).
-                for n_order in config.harmonic_orders:
-                    best_geometry[f"a{int(n_order)}_{b}"] = 0.0
-                    best_geometry[f"b{int(n_order)}_{b}"] = 0.0
-                    best_geometry[f"a{int(n_order)}_err_{b}"] = 0.0
-                    best_geometry[f"b{int(n_order)}_err_{b}"] = 0.0
-                if debug:
-                    grad_b = per_band_grad[b_idx] if b_idx < len(per_band_grad) else float("nan")
-                    err_b = per_band_err[b_idx] if b_idx < len(per_band_err) else None
-                    grad_r_err_b = (
-                        abs(err_b / grad_b)
-                        if (err_b is not None and grad_b is not None and grad_b != 0.0)
-                        else float("nan")
-                    )
-                    best_geometry[f"grad_{b}"] = float(grad_b)
-                    best_geometry[f"grad_error_{b}"] = float(err_b) if err_b is not None else float("nan")
-                    best_geometry[f"grad_r_error_{b}"] = float(grad_r_err_b)
-                    best_geometry[f"grad_harmonic_{b}"] = float("nan")
-            best_geometry["ndata"] = actual_points
-            best_geometry["nflag"] = total_points - actual_points
-            if debug:
-                # Stage-3 Stage-C: top-level joint gradient scalars mirror
-                # the single-band ``grad`` / ``grad_error`` API. The
-                # multi-band lsb_auto_lock trigger reads these (per S3:
-                # joint combined gradient). Single-band downstream tooling
-                # that consumes ``iso['grad']`` works on multi-band too.
-                best_geometry["grad"] = float(grad_joint) if grad_joint is not None else float("nan")
-                best_geometry["grad_error"] = float(grad_err_joint) if grad_err_joint is not None else float("nan")
+            # The output row is built once, when the ring ends (_best_iteration_row).
+            best_row_inputs = dict(
+                config=config,
+                bands=bands,
+                sma=sma,
+                debug=debug,
+                loose_validity=loose_validity,
+                use_ref_only=use_ref_only,
+                eval_orders_in_loop=eval_orders_in_loop,
+                band_weights_arr=band_weights_arr,
+                x0=x0,
+                y0=y0,
+                eps=eps,
+                pa=pa,
+                coeffs=coeffs,
+                cov_full=cov_full,
+                wls_mode=wls_mode,
+                grad_joint=grad_joint,
+                grad_err_joint=grad_err_joint,
+                per_band_grad=per_band_grad,
+                per_band_err=per_band_err,
+                angles=angles,
+                phi_solve=phi_solve,
+                intens_per_band=intens_per_band,
+                variances_per_band=variances_per_band,
+                model_per_band=model_per_band,
+                surviving_idx=surviving_idx,
+                band_geometry_scale=band_geometry_scale,
+                ref_ols_var_residual=ref_ols_var_residual,
+                rms=rms,
+                actual_points=actual_points,
+                total_points=total_points,
+                last_dropped_band_indices=last_dropped_band_indices,
+                last_intens_per_band_loose=last_intens_per_band_loose,
+                last_variances_per_band_loose=last_variances_per_band_loose,
+            )
             # The samples and the solve of this iteration. The harmonics of the
             # reported ellipse are measured from them after the loop, so they
             # belong to the same iteration as the geometry and the intensities.
@@ -2873,6 +3063,8 @@ def fit_isophote_mb(
         prev_geom = (x0, y0, eps, pa)
 
     # Wrap up.
+    if best_row_inputs is not None:
+        best_geometry = _best_iteration_row(**best_row_inputs)
     if best_geometry is None:
         best_geometry = _empty_isophote_dict(
             sma,
