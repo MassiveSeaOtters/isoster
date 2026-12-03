@@ -120,6 +120,46 @@ def ring_sampling_stack(
     return sampling_stack, interpolation_order
 
 
+def compiled_read_arguments(
+    image_stack: NDArray[np.float64],
+    masks_resolved: List[Optional[NDArray[np.float64]]],
+    var_stack: Optional[NDArray[np.float64]],
+    sampling_stack: Optional[NDArray[np.float64]],
+    interpolation_order: int,
+):
+    """Leading arguments of the compiled ring kernels for these inputs, or ``None``.
+
+    ``read_ring_stack``, ``joint_ring_iteration`` and ``ring_statistics`` take
+    the same seven leading arguments: the array to read (spline coefficients
+    for a cubic read, pixels otherwise), the pixels, the order, a tuple of
+    masks and how many of them to apply, the variances and whether to use
+    them. Under shared validity a sample is dropped when any band's mask flags
+    it, so the masks are passed as the distinct arrays of ``masks_resolved``
+    (one, when all bands share a mask). ``None`` is returned when numba is
+    missing or a mask is not a C-contiguous float64 array; the caller then uses
+    the separate calls.
+    """
+    if read_ring_stack is None:
+        return None
+    distinct: List[NDArray[np.float64]] = []
+    for mask_b in masks_resolved:
+        if mask_b is None or any(mask_b is seen for seen in distinct):
+            continue
+        if mask_b.dtype != np.float64 or not mask_b.flags.c_contiguous:
+            return None
+        distinct.append(mask_b)
+    cubic = interpolation_order == 3
+    return (
+        sampling_stack if cubic else image_stack,
+        image_stack,
+        3 if cubic else 1,
+        tuple(distinct) if distinct else (image_stack[0],),
+        len(distinct),
+        var_stack if var_stack is not None else image_stack,
+        var_stack is not None,
+    )
+
+
 def _stack_images(images: Sequence[NDArray[np.floating]]) -> NDArray[np.float64]:
     """Validate and stack a list of B same-shape images into ``(B, H, W)`` float64."""
     if len(images) == 0:
@@ -321,32 +361,17 @@ def _sample_along_ellipse(
     x_coords, y_coords, psi, phi = compute_ellipse_coords(n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly)
     angle_full = psi if use_eccentric_anomaly else phi
 
-    # Shared validity with one mask for all bands (or none): the reads and the
-    # bad-sample rule run in one compiled call that returns the arrays of the
-    # separate calls below, bit for bit. Per-band masks, a mask that is not
-    # float64, loose validity and a missing numba keep the separate calls, which
-    # are also what the compiled read is tested against.
-    shared_mask = masks_resolved[0] if masks_resolved else None
-    if (
-        read_ring_stack is not None
-        and not loose_validity
-        and all(mask_b is shared_mask for mask_b in masks_resolved)
-        and (shared_mask is None or shared_mask.dtype == np.float64)
-    ):
-        cubic = interpolation_order == 3
-        angles_kept, phi_kept, intens_kept, var_kept = read_ring_stack(
-            sampling_stack if cubic else image_stack,
-            image_stack,
-            3 if cubic else 1,
-            shared_mask if shared_mask is not None else image_stack[0],
-            shared_mask is not None,
-            var_stack if var_stack is not None else image_stack,
-            var_stack is not None,
-            y_coords,
-            x_coords,
-            angle_full,
-            phi,
-        )
+    # Shared validity: the reads and the bad-sample rule run in one compiled
+    # call that returns the arrays of the separate calls below, bit for bit.
+    # A mask that is not float64, loose validity and a missing numba keep the
+    # separate calls, which are also what the compiled read is tested against.
+    compiled = (
+        None
+        if loose_validity
+        else compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+    )
+    if compiled is not None:
+        angles_kept, phi_kept, intens_kept, var_kept = read_ring_stack(*compiled, y_coords, x_coords, angle_full, phi)
         n_kept = angles_kept.shape[0]
         return MultiIsophoteData(
             angles=angles_kept,

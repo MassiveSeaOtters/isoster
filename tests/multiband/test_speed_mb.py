@@ -121,8 +121,8 @@ def test_compiled_read_returns_the_arrays_of_the_separate_calls(
 
 
 @needs_numba
-def test_compiled_read_is_used_only_for_one_shared_mask(bands, monkeypatch):
-    """Per-band masks and loose validity keep the separate calls and still agree."""
+def test_compiled_read_takes_per_band_masks_and_not_loose_validity(bands, monkeypatch):
+    """Per-band masks are read by the compiled call (a sample is dropped when any band's mask flags it); loose validity is not."""
     images, mask, variances = bands
     calls = []
     original = sampling_mb.read_ring_stack
@@ -142,13 +142,41 @@ def test_compiled_read_is_used_only_for_one_shared_mask(bands, monkeypatch):
     shared = read(mask)
     assert len(calls) == 1
     per_band = read([mask, mask.copy()])
-    read(mask, loose=True)
-    assert len(calls) == 1
+    assert len(calls) == 2
     _assert_same_ring(shared, per_band)
+    # Different masks per band, one band without a mask, and a mask of another dtype.
+    other = np.zeros(SHAPE, dtype=bool)
+    other[95:125, 135:150] = True
+    for masks in ([mask, other], [None, other], [mask | other, None]):
+        calls.clear()
+        compiled = read(masks)
+        assert len(calls) == 1
+        monkeypatch.setattr(sampling_mb, "read_ring_stack", None)
+        separate = read(masks)
+        monkeypatch.setattr(sampling_mb, "read_ring_stack", counting)
+        _assert_same_ring(compiled, separate)
+    assert read([mask, other]).valid_count < min(read(mask).valid_count, read(other).valid_count)
+    calls.clear()
+    read(mask, loose=True)
+    image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, variances)
+    extract_isophote_data_multi_prepared(
+        image_stack, [m.astype(np.float32) for m in masks_resolved], var_stack, 112.3, 98.7, 35.0, 0.3, 0.6
+    )
+    assert not calls
 
 
-def test_fit_is_the_same_with_and_without_the_compiled_read(bands, monkeypatch):
+@pytest.mark.parametrize("per_band_masks", [False, True])
+def test_fit_is_the_same_with_and_without_the_compiled_read(bands, monkeypatch, per_band_masks):
+    """Bit for bit: the compiled read and the compiled ring statistics of the two gradients.
+
+    The compiled iteration is switched off in both fits; it agrees to rounding only.
+    """
     images, mask, variances = bands
+    if per_band_masks:
+        other = np.zeros(SHAPE, dtype=bool)
+        other[95:125, 135:150] = True
+        mask = [mask, other]
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
     config = IsosterConfigMB(bands=["g", "r"], reference_band="r", debug=True, **GEOMETRY)
 
     def fit():
@@ -227,8 +255,8 @@ def _compiled_iteration(stacks, ring, weights, scale, use_eccentric_anomaly, cli
         sampling_stack if order == 3 else image_stack,
         image_stack,
         order,
-        mask if mask is not None else image_stack[0],
-        mask is not None,
+        (mask if mask is not None else image_stack[0],),
+        int(mask is not None),
         var_stack if var_stack is not None else image_stack,
         var_stack is not None,
         *ring,
@@ -371,6 +399,9 @@ def _count_compiled_iterations(monkeypatch):
         {"multiband_higher_harmonics": "shared"},
         {"use_outer_center_regularization": True},
         {"no_variance": True},
+        {"per_band_masks": True},
+        {"linear_growth": True, "astep": 3.0},
+        {"use_lazy_gradient": False},
     ],
     ids=lambda overrides: ",".join(overrides) or "default",
 )
@@ -379,6 +410,10 @@ def test_fit_with_the_compiled_iteration_agrees_with_the_separate_functions(band
     overrides = dict(overrides)
     if overrides.pop("no_variance", False):
         variances = None
+    if overrides.pop("per_band_masks", False):
+        other = np.zeros(SHAPE, dtype=bool)
+        other[95:125, 135:150] = True
+        mask = [mask, other]
     calls = _count_compiled_iterations(monkeypatch)
     compiled = _fit(images, mask, variances, **overrides)
     assert len(calls) == sum(int(iso["niter"]) for iso in compiled if iso["sma"] > 0)
@@ -416,16 +451,13 @@ def _assert_same_fit(compiled, separate):
         {"harmonic_combination": "ref"},
         {"multiband_higher_harmonics": "simultaneous_in_loop"},
         {"fit_per_band_intens_jointly": False},
-        {"per_band_masks": True},
     ],
     ids=lambda overrides: ",".join(overrides),
 )
 def test_other_settings_keep_the_separate_functions(bands, monkeypatch, overrides):
     images, mask, variances = bands
-    overrides = dict(overrides)
-    masks = [mask, mask.copy()] if overrides.pop("per_band_masks", False) else mask
     calls = _count_compiled_iterations(monkeypatch)
-    isophotes = _fit(images, masks, variances, **overrides)
+    isophotes = _fit(images, mask, variances, **overrides)
     assert len(isophotes) > 20 and not calls
 
 

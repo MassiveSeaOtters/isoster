@@ -40,9 +40,11 @@ from .numba_kernels_mb import (
     build_joint_design_matrix_jagged,
     build_joint_design_matrix_jagged_higher,
     joint_ring_iteration,
+    ring_statistics,
 )
 from .sampling_mb import (
     MultiIsophoteData,
+    compiled_read_arguments,
     extract_isophote_data_multi_prepared,
     prepare_inputs,
     prepare_sampling_stack,
@@ -1199,64 +1201,84 @@ def compute_joint_gradient(
     # single fully-masked band collapse the joint gradient to a sentinel.
     loose_validity = bool(config.loose_validity)
 
-    # Sample at the current SMA (reuse cached data when available).
-    if current_data is not None:
-        data_c = current_data
-    else:
-        data_c = extract_isophote_data_multi_prepared(
-            image_stack,
-            masks_resolved,
-            var_stack,
-            x0,
-            y0,
-            sma,
-            eps,
-            pa,
-            use_eccentric_anomaly=config.use_eccentric_anomaly,
-            loose_validity=loose_validity,
-            sampling_stack=sampling_stack,
-            interpolation_order=interpolation_order,
-        )
+    n_bands = image_stack.shape[0]
+    # With numba, shared validity and the mean, each ring is reduced to its
+    # per-band mean and the variance of that mean in one compiled call
+    # (numba_kernels_mb.ring_statistics), bit for bit the numbers the separate
+    # calls below give. Loose validity, the median, an ellipticity outside
+    # [0, 1) and a missing numba keep the separate calls.
+    compiled = None
+    if ring_statistics is not None and not loose_validity and config.integrator != "median" and 0.0 <= eps < 1.0:
+        compiled = compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
 
-    if _ring_is_empty(data_c):
+    def _ring_statistics(ring_sma, data=None):
+        """Per band (mean, variance of the mean, sample count) on one ring; ``None`` for an empty ring."""
+        if data is None and compiled is not None:
+            count, means, mean_variances = ring_statistics(
+                *compiled,
+                float(x0),
+                float(y0),
+                float(ring_sma),
+                float(eps),
+                float(pa),
+                bool(config.use_eccentric_anomaly),
+                0.0,
+                0.0,
+                0,
+            )
+            if count == 0:
+                return None
+            return [(float(means[b]), float(mean_variances[b]), count) for b in range(n_bands)]
+        if data is None:
+            data = extract_isophote_data_multi_prepared(
+                image_stack,
+                masks_resolved,
+                var_stack,
+                x0,
+                y0,
+                ring_sma,
+                eps,
+                pa,
+                use_eccentric_anomaly=config.use_eccentric_anomaly,
+                loose_validity=loose_validity,
+                sampling_stack=sampling_stack,
+                interpolation_order=interpolation_order,
+            )
+        if _ring_is_empty(data):
+            return None
+        statistics = []
+        for b in range(n_bands):
+            intens_b, var_b = _band_ring(data, b)
+            # Each ring's uncertainty comes from the statistic the gradient
+            # actually used, through the same shared helper as single-band
+            # ``compute_gradient``.
+            statistics.append((*_ring_statistic_and_variance(intens_b, var_b, config.integrator), intens_b.size))
+        return statistics
+
+    # The current ring (reusing the caller's samples when it has them).
+    statistics_c = _ring_statistics(sma, current_data)
+    if statistics_c is None:
         if previous_gradient is not None:
             return previous_gradient * 0.8, None, [], []
         return -1.0, None, [], []
 
-    # Sample at sma + step (linear or geometric).
+    # The ring at sma + step (linear or geometric).
     if config.linear_growth:
         gradient_sma = sma + config.astep
     else:
         gradient_sma = sma * (1.0 + config.astep)
 
-    data_g = extract_isophote_data_multi_prepared(
-        image_stack,
-        masks_resolved,
-        var_stack,
-        x0,
-        y0,
-        gradient_sma,
-        eps,
-        pa,
-        use_eccentric_anomaly=config.use_eccentric_anomaly,
-        loose_validity=loose_validity,
-        sampling_stack=sampling_stack,
-        interpolation_order=interpolation_order,
-    )
-
-    if _ring_is_empty(data_g):
+    statistics_g = _ring_statistics(gradient_sma)
+    if statistics_g is None:
         if previous_gradient is not None:
             return previous_gradient * 0.8, None, [], []
         return -1.0, None, [], []
 
     delta_r = config.astep if config.linear_growth else sma * config.astep
-    n_bands = len(data_c.intens_per_band) if data_c.intens_per_band is not None else data_c.intens.shape[0]
 
-    def _per_band_gradient(data_g, delta_r_b):
+    def _per_band_gradient(statistics_outer, delta_r_b):
         """Per-band two-point gradients and errors against the current ring.
 
-        Each ring's uncertainty comes from the statistic the gradient actually
-        used, through the same shared helper as single-band ``compute_gradient``.
         The retired code paired a reported median with the variance of an
         inverse-variance-weighted mean, which describes a different estimator,
         and under OLS it dropped the median's pi/2 penalty. An infinite ring
@@ -1265,11 +1287,9 @@ def compute_joint_gradient(
         grads: List[float] = []
         errs: List[Optional[float]] = []
         for b in range(n_bands):
-            intens_c_b, var_c_b = _band_ring(data_c, b)
-            intens_g_b, var_g_b = _band_ring(data_g, b)
-            mean_c, var_mean_c = _ring_statistic_and_variance(intens_c_b, var_c_b, config.integrator)
-            mean_g, var_mean_g = _ring_statistic_and_variance(intens_g_b, var_g_b, config.integrator)
-            if intens_c_b.size == 0 or intens_g_b.size == 0:
+            mean_c, var_mean_c, size_c = statistics_c[b]
+            mean_g, var_mean_g, size_g = statistics_outer[b]
+            if size_c == 0 or size_g == 0:
                 # This band has no usable ring at one of the two radii, while
                 # others may. Contribute nothing rather than a NaN gradient.
                 grads.append(float("nan"))
@@ -1312,7 +1332,7 @@ def compute_joint_gradient(
         var_joint = float(np.sum((weights**2) * (err_arr**2))) / (w_sum**2)
         return grad, float(np.sqrt(var_joint))
 
-    per_band_grad, per_band_err = _per_band_gradient(data_g, delta_r)
+    per_band_grad, per_band_err = _per_band_gradient(statistics_g, delta_r)
     grad_joint, grad_err_joint = _pool(per_band_grad, per_band_err)
 
     if previous_gradient is None:
@@ -1332,23 +1352,10 @@ def compute_joint_gradient(
             gradient_sma_2 = sma + 2 * config.astep
         else:
             gradient_sma_2 = sma * (1.0 + 2 * config.astep)
-        data_g2 = extract_isophote_data_multi_prepared(
-            image_stack,
-            masks_resolved,
-            var_stack,
-            x0,
-            y0,
-            gradient_sma_2,
-            eps,
-            pa,
-            use_eccentric_anomaly=config.use_eccentric_anomaly,
-            loose_validity=loose_validity,
-            sampling_stack=sampling_stack,
-            interpolation_order=interpolation_order,
-        )
-        if not _ring_is_empty(data_g2):
+        statistics_g2 = _ring_statistics(gradient_sma_2)
+        if statistics_g2 is not None:
             delta_r_2 = 2 * config.astep if config.linear_growth else sma * 2 * config.astep
-            per_band_grad, per_band_err = _per_band_gradient(data_g2, delta_r_2)
+            per_band_grad, per_band_err = _per_band_gradient(statistics_g2, delta_r_2)
             grad_joint, grad_err_joint = _pool(per_band_grad, per_band_err)
 
     # Runaway-gradient decay (single-band parity, review M9).
@@ -1405,8 +1412,34 @@ def compute_harmonic_gradient_mb(
     loose_validity = bool(config.loose_validity)
     n_bands = image_stack.shape[0]
 
+    # As in compute_joint_gradient: one compiled call per ring where it applies,
+    # here with the clipping of the fit.
+    compiled = None
+    if (
+        ring_statistics is not None
+        and not loose_validity
+        and config.integrator != "median"
+        and 0.0 <= geometry["eps"] < 1.0
+    ):
+        compiled = compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+
     ring_values = []
     for ring_sma in (inner_sma, outer_sma):
+        if compiled is not None:
+            _, means, _ = ring_statistics(
+                *compiled,
+                float(geometry["x0"]),
+                float(geometry["y0"]),
+                float(ring_sma),
+                float(geometry["eps"]),
+                float(geometry["pa"]),
+                bool(config.use_eccentric_anomaly),
+                float(config.sclip_low if config.sclip_low is not None else config.sclip),
+                float(config.sclip_high if config.sclip_high is not None else config.sclip),
+                int(config.nclip),
+            )
+            ring_values.append([float(mean) for mean in means])
+            continue
         data = extract_isophote_data_multi_prepared(
             image_stack,
             masks_resolved,
@@ -2099,30 +2132,22 @@ def fit_isophote_mb(
 
     # The read, clipping, joint solve and residual scatter of an iteration run in
     # one compiled call (numba_kernels_mb.joint_ring_iteration) for the joint
-    # solve with co-fitted intercepts under shared validity and one mask for all
-    # bands; every other setting keeps the separate functions below, which are
-    # also the reference the compiled call is tested against.
-    shared_mask = masks_resolved[0] if masks_resolved else None
-    compiled_iteration = (
+    # solve with co-fitted intercepts under shared validity; every other setting
+    # keeps the separate functions below, which are also the reference the
+    # compiled call is tested against.
+    kernel_images = None
+    if (
         joint_ring_iteration is not None
         and not loose_validity
         and not use_ref_only
         and not simul_in_loop
         and config.fit_per_band_intens_jointly
-        and all(mask_b is shared_mask for mask_b in masks_resolved)
-        and (shared_mask is None or shared_mask.dtype == np.float64)
-    )
-    if compiled_iteration:
-        kernel_cubic = interpolation_order == 3
-        kernel_images = (
-            sampling_stack if kernel_cubic else image_stack,
-            image_stack,
-            3 if kernel_cubic else 1,
-            shared_mask if shared_mask is not None else image_stack[0],
-            shared_mask is not None,
-            var_stack if var_stack is not None else image_stack,
-            var_stack is not None,
+    ):
+        kernel_images = compiled_read_arguments(
+            image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
         )
+    compiled_iteration = kernel_images is not None
+    if compiled_iteration:
         kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)
         kernel_clip_high = float(config.sclip_high if config.sclip_high is not None else config.sclip)
         kernel_unit_scale = np.ones(n_bands, dtype=np.float64)

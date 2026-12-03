@@ -152,7 +152,16 @@ def test_harmonics_are_measured_on_the_reported_ellipse(planted_mock, monkeypatc
         final_ellipse[geometry["sma"]] = last_ellipse[geometry["sma"]]
         return original_gradient(image_stack, masks_resolved, var_stack, geometry, config, **kwargs)
 
+    # With numba the iterations read their ring inside the compiled call (1.5.1).
+    original_iteration = fitting_mb.joint_ring_iteration
+
+    def recording_iteration(*args):
+        last_ellipse[args[9]] = (args[7], args[8], args[10], args[11])
+        return original_iteration(*args)
+
     monkeypatch.setattr(fitting_mb, "extract_isophote_data_multi_prepared", recording_extract)
+    if original_iteration is not None:
+        monkeypatch.setattr(fitting_mb, "joint_ring_iteration", recording_iteration)
     monkeypatch.setattr(fitting_mb, "compute_harmonic_gradient_mb", recording_gradient)
     result = _fit(bands)
     monkeypatch.undo()
@@ -507,7 +516,17 @@ def test_per_band_sample_count_belongs_to_the_reported_iteration(planted_mock, m
         counts_seen.setdefault("current", []).append(len(clipped[0]))
         return clipped
 
+    # With numba the iterations clip inside the compiled call (1.5.1).
+    original_iteration = fitting_mb.joint_ring_iteration
+
+    def recording_iteration(*args):
+        fitted = original_iteration(*args)
+        counts_seen.setdefault("current", []).append(len(fitted[0]))
+        return fitted
+
     monkeypatch.setattr(fitting_mb, "_per_band_sigma_clip", recording_clip)
+    if original_iteration is not None:
+        monkeypatch.setattr(fitting_mb, "joint_ring_iteration", recording_iteration)
     result = _fit(bands, nclip=3, sclip=2.0)
     monkeypatch.undo()
 

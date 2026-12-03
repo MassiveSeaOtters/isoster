@@ -383,7 +383,7 @@ cubic_sample_stack = _cubic_sample_stack_numba if NUMBA_AVAILABLE else _cubic_sa
 
 @njit(cache=True)
 def _read_ring_stack_numba(
-    sampling_stack, raw_stack, order, mask, use_mask, var_stack, use_variance, y_coords, x_coords, angle_full, phi_full
+    sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, y_coords, x_coords, angle_full, phi_full
 ):
     """Read a ring in every band and keep the samples that are usable in all of them.
 
@@ -403,9 +403,12 @@ def _read_ring_stack_numba(
         raw_stack: (B, H, W) pixels; read bilinearly when ``order`` is 1, and
             under ``order`` 3 a sample whose bilinear footprint touches a NaN
             pixel is dropped, as ``cubic_sample_stack`` does.
-        mask, use_mask: (H, W) float mask shared by all bands (bad where the
-            value is not below 0.5) and whether to apply it. The nearest pixel
-            is ``int(coordinate + 0.5)``, the rule of
+        masks, n_masks: tuple of (H, W) float masks (bad where the value is
+            not below 0.5) and how many of them to apply; a sample is dropped
+            from every band when any of them flags it, so one mask shared by
+            all bands is a tuple of one and per-band masks are the distinct
+            arrays. With ``n_masks`` 0 the tuple holds a placeholder. The
+            nearest pixel is ``int(coordinate + 0.5)``, the rule of
             ``scipy.ndimage.map_coordinates(order=0)`` inside the image.
         var_stack, use_variance: (B, H, W) variances, unusable entries NaN,
             and whether to read them.
@@ -432,7 +435,12 @@ def _read_ring_stack_numba(
         # Written so that a NaN position is rejected too.
         if not (y >= 0.0 and y <= h_max and x >= 0.0 and x <= w_max):
             continue
-        if use_mask and not (mask[int(y + 0.5), int(x + 0.5)] < 0.5):
+        masked = False
+        for m in range(n_masks):
+            if not (masks[m][int(y + 0.5), int(x + 0.5)] < 0.5):
+                masked = True
+                break
+        if masked:
             continue
         y0 = int(np.floor(y))
         x0 = int(np.floor(x))
@@ -511,12 +519,166 @@ read_ring_stack = _read_ring_stack_numba if NUMBA_AVAILABLE else None
 
 
 @njit(cache=True)
+def _block_sum(values, start, n):
+    """Sum of at most 128 numbers the way NumPy adds them; see :func:`_pairwise_sum`."""
+    if n < 8:
+        total = 0.0
+        for i in range(n):
+            total += values[start + i]
+        return total
+    r0 = values[start]
+    r1 = values[start + 1]
+    r2 = values[start + 2]
+    r3 = values[start + 3]
+    r4 = values[start + 4]
+    r5 = values[start + 5]
+    r6 = values[start + 6]
+    r7 = values[start + 7]
+    i = 8
+    stop = n - (n % 8)
+    while i < stop:
+        r0 += values[start + i]
+        r1 += values[start + i + 1]
+        r2 += values[start + i + 2]
+        r3 += values[start + i + 3]
+        r4 += values[start + i + 4]
+        r5 += values[start + i + 5]
+        r6 += values[start + i + 6]
+        r7 += values[start + i + 7]
+        i += 8
+    total = ((r0 + r1) + (r2 + r3)) + ((r4 + r5) + (r6 + r7))
+    while i < n:
+        total += values[start + i]
+        i += 1
+    return total
+
+
+@njit(cache=True)
+def _pairwise_sum(values, start, n):
+    """Sum of ``values[start:start + n]`` in the order NumPy adds a contiguous float64 array.
+
+    ``numpy.add.reduce`` (hence ``sum``, ``mean``, ``var``, ``std``) adds
+    fewer than 8 numbers in turn, up to 128 numbers with eight running sums
+    that are combined in pairs at the end, and a longer run as the sum of its
+    two halves (the first half rounded down to a multiple of 8), each summed
+    by the same rule. Adding in the same order gives the same last bit, which
+    is what lets the compiled clipping and ring means reproduce the NumPy code
+    exactly instead of to rounding. The halving is done with an explicit stack:
+    a compiled function that calls itself crashed when loaded from numba's
+    cache.
+    """
+    if n <= 128:
+        return _block_sum(values, start, n)
+    # Depth is log2(n / 128) + 1; 64 levels cover any array.
+    pending_start = np.empty(64, dtype=np.int64)
+    pending_n = np.empty(64, dtype=np.int64)
+    halves_done = np.empty(64, dtype=np.bool_)
+    sums = np.empty(64)
+    pending_start[0] = start
+    pending_n[0] = n
+    halves_done[0] = False
+    top = 0
+    n_sums = 0
+    while top >= 0:
+        segment_start = pending_start[top]
+        segment_n = pending_n[top]
+        if segment_n <= 128:
+            sums[n_sums] = _block_sum(values, segment_start, segment_n)
+            n_sums += 1
+            top -= 1
+        elif not halves_done[top]:
+            halves_done[top] = True
+            half = segment_n // 2
+            half -= half % 8
+            # The second half goes on first so that the first half is summed first.
+            pending_start[top + 1] = segment_start + half
+            pending_n[top + 1] = segment_n - half
+            halves_done[top + 1] = False
+            pending_start[top + 2] = segment_start
+            pending_n[top + 2] = half
+            halves_done[top + 2] = False
+            top += 2
+        else:
+            sums[n_sums - 2] = sums[n_sums - 2] + sums[n_sums - 1]
+            n_sums -= 1
+            top -= 1
+    return sums[0]
+
+
+@njit(cache=True)
+def _mean_and_variance(values, n, scratch):
+    """Mean and population variance of ``values[:n]``, bit for bit those of ``_shared._var``."""
+    mean = _pairwise_sum(values, 0, n) / n
+    for i in range(n):
+        deviation = values[i] - mean
+        scratch[i] = deviation * deviation
+    return mean, _pairwise_sum(scratch, 0, n) / n
+
+
+@njit(cache=True)
+def _clip_ring(angles, intens, variances, use_variance, count, clip_low, clip_high, nclip):
+    """Sigma-clip a ring in place and return the number of samples left.
+
+    The rule of ``fitting_mb._per_band_sigma_clip``: each band is clipped on
+    its own samples (``isoster.fitting.sigma_clip``: up to ``nclip`` passes,
+    limits ``mean - clip_low * std`` and ``mean + clip_high * std``, no pass on
+    fewer than 3 samples, stop when a pass drops nothing) and a sample is kept
+    if every band keeps it. Means and scatters are summed as NumPy sums them,
+    so the limits, and with them the kept samples, are those of that code.
+    """
+    n_bands = intens.shape[0]
+    if nclip <= 0 or count == 0:
+        return count
+    keep = np.ones(count, dtype=np.bool_)
+    values = np.empty(count)
+    scratch = np.empty(count)
+    index = np.empty(count, dtype=np.int64)
+    survives = np.empty(count, dtype=np.bool_)
+    for b in range(n_bands):
+        n = count
+        for i in range(count):
+            values[i] = intens[b, i]
+            index[i] = i
+        for _ in range(nclip):
+            if n < 3:
+                break
+            mean, variance = _mean_and_variance(values, n, scratch)
+            scatter = np.sqrt(variance)
+            lower = mean - clip_low * scatter
+            upper = mean + clip_high * scatter
+            kept = 0
+            for i in range(n):
+                if values[i] >= lower and values[i] <= upper:
+                    values[kept] = values[i]
+                    index[kept] = index[i]
+                    kept += 1
+            if kept == n:
+                break
+            n = kept
+        survives[:] = False
+        for i in range(n):
+            survives[index[i]] = True
+        for i in range(count):
+            keep[i] = keep[i] and survives[i]
+    kept = 0
+    for i in range(count):
+        if keep[i]:
+            angles[kept] = angles[i]
+            for b in range(n_bands):
+                intens[b, kept] = intens[b, i]
+                if use_variance:
+                    variances[b, kept] = variances[b, i]
+            kept += 1
+    return kept
+
+
+@njit(cache=True)
 def _joint_ring_iteration_numba(
     sampling_stack,
     raw_stack,
     order,
-    mask,
-    use_mask,
+    masks,
+    n_masks,
     var_stack,
     use_variance,
     x0,
@@ -552,13 +714,12 @@ def _joint_ring_iteration_numba(
     the sums taken in another order, so its results agree with it to rounding,
     not bit for bit: about 1e-12 of the reported errors without variance maps,
     1e-11 with them, and up to 1e-9 when the bands' flux scales differ by
-    several orders of magnitude. The clipping limits are rounded differently
-    too (a running sum here, NumPy's pairwise sum there), which only matters on
-    a ring that is constant to rounding in one band: there the two can keep
-    different samples.
+    several orders of magnitude. The samples are the same, always: the read
+    is that of the separate kernels and the clipping limits are summed as
+    NumPy sums them (:func:`_clip_ring`).
 
     Args:
-        sampling_stack, raw_stack, order, mask, use_mask, var_stack, use_variance:
+        sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance:
             as in :func:`_read_ring_stack_numba`.
         x0, y0, sma, eps, pa: the ellipse. ``eps`` must be in [0, 1).
         use_eccentric_anomaly: sample and fit in eccentric anomaly.
@@ -591,8 +752,8 @@ def _joint_ring_iteration_numba(
         sampling_stack,
         raw_stack,
         order,
-        mask,
-        use_mask,
+        masks,
+        n_masks,
         var_stack,
         use_variance,
         y_coords,
@@ -603,51 +764,7 @@ def _joint_ring_iteration_numba(
     count = angles.shape[0]
     n_valid = count
 
-    # Sigma clipping, the rule of fitting_mb._per_band_sigma_clip: each band is
-    # clipped on its own samples and a sample is kept if every band keeps it.
-    if nclip > 0 and count > 0:
-        keep = np.ones(count, dtype=np.bool_)
-        band_keep = np.empty(count, dtype=np.bool_)
-        for b in range(n_bands):
-            band_keep[:] = True
-            band_count = count
-            for _ in range(nclip):
-                if band_count < 3:
-                    break
-                mean = 0.0
-                for i in range(count):
-                    if band_keep[i]:
-                        mean += intens[b, i]
-                mean /= band_count
-                scatter = 0.0
-                for i in range(count):
-                    if band_keep[i]:
-                        scatter += (intens[b, i] - mean) ** 2
-                scatter = np.sqrt(scatter / band_count)
-                lower = mean - clip_low * scatter
-                upper = mean + clip_high * scatter
-                kept = 0
-                for i in range(count):
-                    if band_keep[i]:
-                        if intens[b, i] >= lower and intens[b, i] <= upper:
-                            kept += 1
-                        else:
-                            band_keep[i] = False
-                if kept == band_count:
-                    break
-                band_count = kept
-            for i in range(count):
-                keep[i] = keep[i] and band_keep[i]
-        kept = 0
-        for i in range(count):
-            if keep[i]:
-                angles[kept] = angles[i]
-                for b in range(n_bands):
-                    intens[b, kept] = intens[b, i]
-                    if use_variance:
-                        variances[b, kept] = variances[b, i]
-                kept += 1
-        count = kept
+    count = _clip_ring(angles, intens, variances, use_variance, count, clip_low, clip_high, nclip)
 
     n_terms = n_bands + 4
     coeffs = np.zeros(n_terms)
@@ -728,6 +845,82 @@ def _joint_ring_iteration_numba(
 joint_ring_iteration = _joint_ring_iteration_numba if NUMBA_AVAILABLE else None
 
 
+@njit(cache=True)
+def _ring_statistics_numba(
+    sampling_stack,
+    raw_stack,
+    order,
+    masks,
+    n_masks,
+    var_stack,
+    use_variance,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    use_eccentric_anomaly,
+    clip_low,
+    clip_high,
+    nclip,
+):
+    """Mean of each band on a ring, and the variance of that mean, in one compiled call.
+
+    What the two gradients need from a ring: ``compute_joint_gradient`` reads
+    the ring unclipped (``nclip`` 0) and ``compute_harmonic_gradient_mb`` clips
+    it as the fit does. The samples are those of :func:`_read_ring_stack_numba`
+    and :func:`_clip_ring`, and the sums are taken as NumPy takes them, so the
+    values are bit for bit those of ``_shared._ring_statistic_and_variance``
+    with the mean integrator: the plain mean, and ``sum(variance) / n**2``
+    with a variance map or ``std**2 / n`` without one.
+
+    Returns:
+        (n_kept, means, mean_variances): ``means`` and ``mean_variances`` are
+        (B,) and NaN when no sample is left.
+    """
+    n_bands = raw_stack.shape[0]
+    n_samples = max(64, int(2.0 * np.pi * sma))
+    x_coords, y_coords, angle_full, phi_full = _compute_ellipse_coords_numba(
+        n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly
+    )
+    angles, _, intens, variances = _read_ring_stack_numba(
+        sampling_stack,
+        raw_stack,
+        order,
+        masks,
+        n_masks,
+        var_stack,
+        use_variance,
+        y_coords,
+        x_coords,
+        angle_full,
+        phi_full,
+    )
+    count = _clip_ring(angles, intens, variances, use_variance, angles.shape[0], clip_low, clip_high, nclip)
+    means = np.full(n_bands, np.nan)
+    mean_variances = np.full(n_bands, np.nan)
+    if count > 0:
+        values = np.empty(count)
+        scratch = np.empty(count)
+        for b in range(n_bands):
+            for i in range(count):
+                values[i] = intens[b, i]
+            mean, variance = _mean_and_variance(values, count, scratch)
+            means[b] = mean
+            if use_variance:
+                for i in range(count):
+                    values[i] = variances[b, i]
+                mean_variances[b] = _pairwise_sum(values, 0, count) / (count * count)
+            else:
+                scatter = np.sqrt(variance)
+                mean_variances[b] = scatter * scatter / count
+    return count, means, mean_variances
+
+
+#: None when numba is not available: the gradients then use the separate functions.
+ring_statistics = _ring_statistics_numba if NUMBA_AVAILABLE else None
+
+
 def warmup_numba_mb() -> None:
     """
     Trigger numba JIT compilation for the multi-band kernels.
@@ -745,13 +938,16 @@ def warmup_numba_mb() -> None:
     _bilinear_sample_stack_numba(stack, ys, xs, out)
     _cubic_sample_stack_numba(stack, stack, ys, xs, out)
     for order in (1, 3):
-        _read_ring_stack_numba(stack, stack, order, stack[0], True, stack, True, ys, xs, ys, xs)
+        _read_ring_stack_numba(stack, stack, order, (stack[0],), 1, stack, True, ys, xs, ys, xs)
+        _ring_statistics_numba(
+            stack, stack, order, (stack[0],), 1, stack, True, 4.0, 4.0, 2.0, 0.2, 0.3, False, 3.0, 3.0, 1
+        )
         _joint_ring_iteration_numba(
             stack,
             stack,
             order,
-            stack[0],
-            True,
+            (stack[0],),
+            1,
             stack,
             True,
             4.0,
