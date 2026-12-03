@@ -33,10 +33,12 @@ from ..driver import fit_image
 from .config_mb import IsosterConfigMB
 from .fitting_mb import (
     _PER_BAND_DEBUG_KEYS,
+    _attach_per_band_harmonics,
+    compute_harmonic_gradient_mb,
     extract_forced_photometry_mb,
     fit_isophote_mb,
 )
-from .sampling_mb import prepare_inputs, prepare_sampling_stack
+from .sampling_mb import prepare_inputs, prepare_sampling_stack, ring_sampling_stack
 
 ACCEPTABLE_STOP_CODES = {0, 1, 2}
 
@@ -639,49 +641,35 @@ def _fit_image_template_forced_mb(
                 ring_data_per_row.append(None)
         isophotes.append(iso)
 
-    # Stage-H.1 second pass: compute per-band gradients via
-    # np.gradient(intens_col, sma_col), then overwrite the zero-filled
-    # harmonic columns with real values via _attach_per_band_harmonics.
-    # Skip rows whose ring_data is None (central pixel or empty
-    # extraction) — those keep the zero-filled defaults.
+    # Stage-H.1 second pass: fill the zero-initialized harmonic columns.
+    # Each band is normalized by the centred gradient measured on the row's
+    # own ellipse (compute_harmonic_gradient_mb), the same one a free fit
+    # uses. A band without a usable gradient keeps zero harmonics. Rows whose
+    # ring_data is None (central pixel or empty extraction) are skipped.
     if do_harmonics:
-        from .fitting_mb import _attach_per_band_harmonics
-
-        sma_col = np.array(
-            [float(iso["sma"]) for iso in isophotes],  # type: ignore[arg-type]
-            dtype=np.float64,
-        )
-        per_band_grad_col: Dict[str, NDArray[np.float64]] = {}
-        for b in bands:
-            intens_col = np.array(
-                [float(iso.get(f"intens_{b}", float("nan"))) for iso in isophotes],
-                dtype=np.float64,
-            )
-            # np.gradient requires at least 2 points and a strictly
-            # monotonic x-axis. The template is sma-sorted by
-            # _resolve_template_mb so monotonicity is fine. Non-finite
-            # values fall through as NaN gradients — _attach_per_band_
-            # harmonics handles that as zero-output.
-            if intens_col.size >= 2 and np.all(np.isfinite(intens_col)):
-                per_band_grad_col[b] = np.gradient(intens_col, sma_col)
-            else:
-                # Fallback: zero gradient → harmonics return zero (the
-                # factor = sma * abs(grad) gate in compute_deviations
-                # short-circuits cleanly).
-                per_band_grad_col[b] = np.zeros_like(intens_col)
-
-        for i, (iso, ring) in enumerate(zip(isophotes, ring_data_per_row)):
+        for iso, ring in zip(isophotes, ring_data_per_row):
             if ring is None:
-                continue  # central pixel or empty ring — keep zeros
-            per_band_grad = [float(per_band_grad_col[b][i]) for b in bands]
-            # Review fix B3: write per-band gradients into the row so
-            # downstream plotting Bender normalization
-            # (A_n_norm = -A_n / (a · dI/da_b)) has a non-NaN denominator.
-            # extract_forced_photometry_mb leaves grad_<b>=NaN by design;
-            # the post-hoc np.gradient over the template column is the
-            # only finite-difference estimate available in forced mode.
-            for b, g_b in zip(bands, per_band_grad):
-                iso[f"grad_{b}"] = g_b
+                continue
+            row_sma = float(iso["sma"])  # type: ignore[arg-type]
+            row_stack, row_order = ring_sampling_stack(
+                config, row_sma, image_stack, sampling_stack, interpolation_order
+            )
+            harmonic_gradients = compute_harmonic_gradient_mb(
+                image_stack,
+                masks_resolved,
+                var_stack,
+                {key: float(iso[key]) for key in ("x0", "y0", "sma", "eps", "pa")},  # type: ignore[arg-type]
+                config,
+                sampling_stack=row_stack,
+                interpolation_order=row_order,
+            )
+            per_band_grad = [gradient if gradient is not None else 0.0 for gradient in harmonic_gradients]
+            # ``grad_<b>`` is what the plot-time normalization reads on forced
+            # rows (review fix B3); NaN where the gradient could not be measured.
+            for b, gradient in zip(bands, harmonic_gradients):
+                iso[f"grad_{b}"] = gradient if gradient is not None else float("nan")
+                if config.debug:
+                    iso[f"grad_harmonic_{b}"] = iso[f"grad_{b}"]
             # Under loose validity each band kept its own samples, so hand the
             # attacher the jagged lists; it accepts either layout. Passing the
             # rectangular intersection view instead would compute each band's

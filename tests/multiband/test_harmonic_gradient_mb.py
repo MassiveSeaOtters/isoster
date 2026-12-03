@@ -1,0 +1,320 @@
+"""Multi-band harmonics since 1.5.0: centred gradient, reported ellipse, noise rule.
+
+Three properties of the stored ``a_n_<b>``, ``b_n_<b>``:
+
+- each band is normalized by a centred gradient measured on the reported ellipse
+  (``compute_harmonic_gradient_mb``), not by the fit's one-sided gradient;
+- they are measured on the samples of the reported (best) iteration, not on those
+  of the last iteration;
+- they are zero on rings whose pooled gradient fails the fit's own ``maxgerr``
+  test and, in ``independent`` mode, in a band whose own gradient fails it.
+"""
+
+from __future__ import annotations
+
+import warnings
+
+import numpy as np
+import pytest
+
+from benchmarks.utils.sersic_model import create_sersic_image_with_harmonics, integrated_harmonic_truth
+from isoster.fitting import compute_deviations, compute_harmonic_gradient
+from isoster.multiband import IsosterConfigMB, fit_image_multiband, fitting_mb
+from isoster.multiband.fitting_mb import _per_band_sigma_clip, compute_harmonic_gradient_mb
+from isoster.multiband.sampling_mb import (
+    extract_isophote_data_multi_prepared,
+    prepare_inputs,
+    prepare_sampling_stack,
+    ring_sampling_stack,
+)
+
+SHAPE = (401, 401)
+EFFECTIVE_RADIUS = 40.0
+ELLIPTICITY = 0.3
+POSITION_ANGLE = 0.5
+PLANTED_B4 = 0.02
+HARMONIC_KEYS = ("a3", "b3", "a4", "b4")
+
+
+@pytest.fixture(scope="module")
+def planted_mock():
+    """Noiseless de Vaucouleurs image with a planted b4, and its description."""
+    return create_sersic_image_with_harmonics(
+        4, EFFECTIVE_RADIUS, 1000.0, ELLIPTICITY, POSITION_ANGLE, SHAPE, {(4, "cos"): PLANTED_B4}
+    )
+
+
+def _config(**overrides):
+    settings = dict(
+        bands=["g", "r"],
+        reference_band="g",
+        x0=SHAPE[1] / 2.0,
+        y0=SHAPE[0] / 2.0,
+        eps=ELLIPTICITY,
+        pa=POSITION_ANGLE,
+        sma0=20.0,
+        minsma=3.0,
+        maxsma=150.0,
+        use_eccentric_anomaly=False,
+        debug=True,
+    )
+    settings.update(overrides)
+    return IsosterConfigMB(**settings)
+
+
+def _noisy_bands(image, sigma_g, sigma_r, seed=3):
+    rng = np.random.default_rng(seed)
+    return [image + rng.normal(0.0, sigma_g, SHAPE), 0.5 * image + rng.normal(0.0, sigma_r, SHAPE)]
+
+
+def _fit(bands, **overrides):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_image_multiband(bands, config=_config(**overrides))
+
+
+def _has_harmonics(iso, band):
+    return any(iso[f"{key}_{band}"] != 0.0 for key in HARMONIC_KEYS)
+
+
+def _relative_gradient_error(gradient, error):
+    if gradient is None or error is None or not np.isfinite(gradient) or not np.isfinite(error) or gradient >= 0:
+        return np.inf
+    return abs(error / gradient)
+
+
+def test_centred_gradient_equals_single_band_function(planted_mock):
+    """Per band, the multi-band gradient is the single-band ``compute_harmonic_gradient``."""
+    image = planted_mock[0]
+    config = _config()
+    image_stack, masks_resolved, var_stack = prepare_inputs([image, 0.5 * image], None, None)
+    geometry = dict(x0=200.3, y0=199.6, sma=35.0, eps=0.28, pa=0.55)
+    gradients = compute_harmonic_gradient_mb(image_stack, masks_resolved, var_stack, geometry, config)
+    single_band_settings = dict(
+        astep=config.astep,
+        linear_growth=False,
+        integrator="mean",
+        use_eccentric_anomaly=False,
+        sclip=config.sclip,
+        nclip=config.nclip,
+    )
+    for band_image, gradient in zip((image, 0.5 * image), gradients):
+        expected = compute_harmonic_gradient(band_image, None, geometry, single_band_settings)
+        assert gradient == pytest.approx(expected, rel=1e-10)
+    assert gradients[1] == pytest.approx(0.5 * gradients[0], rel=1e-12)
+
+
+def test_centred_gradient_is_none_for_a_band_without_a_falling_profile(planted_mock):
+    """A band whose two rings do not give a finite negative slope has no usable gradient."""
+    image = planted_mock[0]
+    image_stack, masks_resolved, var_stack = prepare_inputs([image, np.full(SHAPE, 3.0)], None, None)
+    geometry = dict(x0=200.0, y0=200.0, sma=35.0, eps=ELLIPTICITY, pa=POSITION_ANGLE)
+    gradients = compute_harmonic_gradient_mb(image_stack, masks_resolved, var_stack, geometry, _config())
+    assert gradients[0] is not None and gradients[0] < 0
+    assert gradients[1] is None
+
+
+def test_planted_harmonic_is_recovered_within_one_percent(planted_mock):
+    """Noiseless planted b4: both bands within 1 % of the analytic answer.
+
+    With the one-sided gradient the same rings are 12 to 19 % high.
+    """
+    image, meta = planted_mock
+    isophotes = _fit([image, 0.5 * image])["isophotes"]
+    judged = [iso for iso in isophotes if iso["stop_code"] == 0 and 20.0 <= iso["sma"] <= 100.0]
+    assert len(judged) >= 10
+    for iso in judged:
+        truth = integrated_harmonic_truth(meta, iso["sma"], [4])[4]["b_bender"]
+        for band in ("g", "r"):
+            assert iso[f"b4_{band}"] / truth == pytest.approx(1.0, abs=0.01), (iso["sma"], band)
+            # The fit's own one-sided gradient would have given a value this much larger.
+            assert iso[f"grad_harmonic_{band}"] / iso[f"grad_{band}"] > 1.05
+
+
+def test_harmonics_are_measured_on_the_reported_ellipse(planted_mock, monkeypatch):
+    """Stored harmonics equal a fresh measurement on the reported ellipse, also where the last iteration differs."""
+    image = planted_mock[0]
+    bands = _noisy_bands(image, 20.0, 10.0)
+
+    # Record the ellipse of the last ring read at each sma: the final iteration's.
+    last_ellipse = {}
+    original_extract = fitting_mb.extract_isophote_data_multi_prepared
+
+    def recording_extract(*args, **kwargs):
+        last_ellipse[args[5]] = (args[3], args[4], args[6], args[7])
+        return original_extract(*args, **kwargs)
+
+    final_ellipse = {}
+    original_gradient = fitting_mb.compute_harmonic_gradient_mb
+
+    def recording_gradient(image_stack, masks_resolved, var_stack, geometry, config, **kwargs):
+        # Called once per ring, after the loop and before any of its own ring reads.
+        final_ellipse[geometry["sma"]] = last_ellipse[geometry["sma"]]
+        return original_gradient(image_stack, masks_resolved, var_stack, geometry, config, **kwargs)
+
+    monkeypatch.setattr(fitting_mb, "extract_isophote_data_multi_prepared", recording_extract)
+    monkeypatch.setattr(fitting_mb, "compute_harmonic_gradient_mb", recording_gradient)
+    result = _fit(bands)
+    monkeypatch.undo()
+
+    config = _config()
+    image_stack, masks_resolved, var_stack = prepare_inputs(bands, None, None)
+    prepared_stack, prepared_order = prepare_sampling_stack(image_stack, config.sampling_interpolation)
+    n_checked = n_last_iteration_differs = 0
+    for iso in result["isophotes"]:
+        if iso["sma"] == 0 or not _has_harmonics(iso, "g"):
+            continue
+        reported = (iso["x0"], iso["y0"], iso["eps"], iso["pa"])
+        n_last_iteration_differs += final_ellipse[iso["sma"]] != reported
+        stack, order = ring_sampling_stack(config, iso["sma"], image_stack, prepared_stack, prepared_order)
+        data = extract_isophote_data_multi_prepared(
+            image_stack,
+            masks_resolved,
+            var_stack,
+            iso["x0"],
+            iso["y0"],
+            iso["sma"],
+            iso["eps"],
+            iso["pa"],
+            use_eccentric_anomaly=False,
+            sampling_stack=stack,
+            interpolation_order=order,
+        )
+        angles, _, intens, _, _ = _per_band_sigma_clip(
+            data.angles,
+            data.phi,
+            data.intens,
+            data.variances,
+            config.sclip,
+            config.nclip,
+            config.sclip_low,
+            config.sclip_high,
+        )
+        for band_index, band in enumerate(("g", "r")):
+            if not _has_harmonics(iso, band):
+                continue
+            expected = compute_deviations(angles, intens[band_index], iso["sma"], iso[f"grad_harmonic_{band}"], 4)
+            assert iso[f"a4_{band}"] == pytest.approx(expected[0], rel=1e-9, abs=1e-14)
+            assert iso[f"b4_{band}"] == pytest.approx(expected[1], rel=1e-9, abs=1e-14)
+            n_checked += 1
+    assert n_checked >= 20
+    # The fixture must contain rings where measuring on the last iteration would give another answer.
+    assert n_last_iteration_differs >= 3
+
+
+def test_no_harmonics_where_the_pooled_gradient_fails():
+    """Harmonics are stored only for stop codes 0 and 2 with the pooled gradient within ``maxgerr``.
+
+    A Gaussian profile is flat at the centre, so the inward rings, which skip the
+    fit's gradient test, converge on a gradient that is lost in the noise.
+    """
+    y, x = np.indices(SHAPE)
+    dx, dy = x - SHAPE[1] / 2.0, y - SHAPE[0] / 2.0
+    radius = np.hypot(
+        dx * np.cos(POSITION_ANGLE) + dy * np.sin(POSITION_ANGLE),
+        (-dx * np.sin(POSITION_ANGLE) + dy * np.cos(POSITION_ANGLE)) / (1.0 - ELLIPTICITY),
+    )
+    result = _fit(_noisy_bands(1000.0 * np.exp(-((radius / 30.0) ** 2)), 20.0, 10.0), minsma=1.0, maxsma=80.0)
+    maxgerr = _config().maxgerr
+    n_converged_without = 0
+    for iso in result["isophotes"]:
+        if iso["sma"] == 0:
+            continue
+        pooled_fails = _relative_gradient_error(iso["grad"], iso["grad_error"]) > maxgerr
+        if iso["stop_code"] not in (0, 2) or pooled_fails:
+            for band in ("g", "r"):
+                assert not _has_harmonics(iso, band), (iso["sma"], iso["stop_code"], band)
+                assert all(iso[f"{key}_err_{band}"] == 0.0 for key in HARMONIC_KEYS)
+                assert np.isnan(iso[f"grad_harmonic_{band}"])
+            n_converged_without += iso["stop_code"] in (0, 2)
+    # The rule must act on rings that did converge, or the test shows nothing new.
+    assert n_converged_without >= 1
+
+
+def test_independent_mode_drops_only_the_band_whose_own_gradient_fails(planted_mock):
+    """A faint band loses its harmonics where its own gradient is noise; the bright band keeps them."""
+    image = planted_mock[0]
+    result = _fit(_noisy_bands(image, 2.0, 200.0))
+    maxgerr = _config().maxgerr
+    n_only_bright_band = 0
+    for iso in result["isophotes"]:
+        if iso["sma"] == 0:
+            continue
+        for band in ("g", "r"):
+            if _has_harmonics(iso, band):
+                assert _relative_gradient_error(iso[f"grad_{band}"], iso[f"grad_error_{band}"]) <= maxgerr
+                assert iso[f"grad_harmonic_{band}"] < 0
+        if _has_harmonics(iso, "g") and not _has_harmonics(iso, "r"):
+            assert _relative_gradient_error(iso["grad"], iso["grad_error"]) <= maxgerr
+            n_only_bright_band += 1
+    assert n_only_bright_band >= 2
+
+
+def test_shared_mode_does_not_apply_the_per_band_test(planted_mock):
+    """In ``shared`` mode a faint band keeps the shared shape: one coefficient is fitted for all bands."""
+    image = planted_mock[0]
+    result = _fit(_noisy_bands(image, 2.0, 200.0), multiband_higher_harmonics="shared")
+    maxgerr = _config().maxgerr
+    n_faint_band_kept = 0
+    for iso in result["isophotes"]:
+        if iso["sma"] == 0 or not _has_harmonics(iso, "r"):
+            continue
+        n_faint_band_kept += _relative_gradient_error(iso["grad_r"], iso["grad_error_r"]) > maxgerr
+        # Both bands normalize to the one shared value.
+        normalized = [-iso[f"b4_{band}"] / (iso["sma"] * iso[f"grad_harmonic_{band}"]) for band in ("g", "r")]
+        assert normalized[0] == pytest.approx(normalized[1], rel=1e-9)
+    assert n_faint_band_kept >= 1
+
+
+@pytest.mark.parametrize("mode", ["simultaneous_in_loop", "simultaneous_original"])
+def test_simultaneous_modes_follow_the_pooled_rule(planted_mock, mode):
+    """The experimental modes store harmonics on the same rings as the default and expose the gradient."""
+    image = planted_mock[0]
+    result = _fit(_noisy_bands(image, 20.0, 10.0), multiband_higher_harmonics=mode)
+    maxgerr = _config().maxgerr
+    n_with = 0
+    for iso in result["isophotes"]:
+        if iso["sma"] == 0:
+            continue
+        kept = iso["stop_code"] in (0, 2) and _relative_gradient_error(iso["grad"], iso["grad_error"]) <= maxgerr
+        for band in ("g", "r"):
+            if not kept:
+                assert not _has_harmonics(iso, band)
+            elif _has_harmonics(iso, band):
+                assert iso[f"grad_harmonic_{band}"] < 0
+                n_with += 1
+    assert n_with >= 10
+
+
+def test_forced_photometry_reproduces_the_free_fit_harmonics(planted_mock):
+    """Forced photometry on a free fit's ellipses stores the same harmonics, from the same gradient."""
+    image = planted_mock[0]
+    bands = _noisy_bands(image, 5.0, 2.5)
+    free = _fit(bands)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        forced = fit_image_multiband(bands, config=_config(), template_isophotes=free)
+    forced_by_sma = {iso["sma"]: iso for iso in forced["isophotes"]}
+    n_checked = 0
+    for iso in free["isophotes"]:
+        if iso["sma"] == 0:
+            continue
+        match = forced_by_sma[iso["sma"]]
+        for band in ("g", "r"):
+            if not _has_harmonics(iso, band):
+                continue
+            assert match[f"grad_{band}"] == pytest.approx(iso[f"grad_harmonic_{band}"], rel=1e-12)
+            assert match[f"grad_harmonic_{band}"] == match[f"grad_{band}"]
+            for key in HARMONIC_KEYS:
+                assert match[f"{key}_{band}"] == pytest.approx(iso[f"{key}_{band}"], rel=1e-9, abs=1e-14)
+            n_checked += 1
+    assert n_checked >= 20
+
+
+def test_every_debug_row_carries_the_gradient_column(planted_mock):
+    """``grad_harmonic_<b>`` exists on every row of a debug fit, so the table has uniform columns."""
+    image = planted_mock[0]
+    result = _fit(_noisy_bands(image, 20.0, 10.0), minsma=0.0)
+    for iso in result["isophotes"]:
+        for band in ("g", "r"):
+            assert f"grad_harmonic_{band}" in iso, iso["sma"]

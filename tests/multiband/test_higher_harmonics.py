@@ -179,7 +179,7 @@ def test_shared_mode_shares_the_normalised_shape_not_the_raw_amplitude():
     assert all(r["stop_code"] == 0 for r in iso)
     checked = 0
     for r in iso:
-        grads = {b: float(r.get(f"grad_{b}", float("nan"))) for b in ("g", "r", "i")}
+        grads = {b: float(r.get(f"grad_harmonic_{b}", float("nan"))) for b in ("g", "r", "i")}
         if not all(np.isfinite(g) and g != 0.0 for g in grads.values()):
             continue
         for n_order in (3, 4):
@@ -419,7 +419,7 @@ def test_per_band_normalization_recovers_one_shape_under_shared_mode():
     pick = len(iso) // 2
     normalized = {}
     for band in ("g", "r", "i"):
-        grads = np.asarray([r[f"grad_{band}"] for r in iso], dtype=float)
+        grads = np.asarray([r[f"grad_harmonic_{band}"] for r in iso], dtype=float)
         assert np.isfinite(grads[pick]) and grads[pick] != 0.0, f"{band}: unusable gradient"
         curve = _normalize_harmonic_for_plot(
             np.asarray([r[f"a4_{band}"] for r in iso], dtype=float),
@@ -444,7 +444,7 @@ def test_per_band_normalization_recovers_one_shape_under_shared_mode():
     # abs() would flip every published curve while still normalizing the bands
     # to a common value.
     for band in ("g", "r", "i"):
-        grad = float(iso[pick][f"grad_{band}"])
+        grad = float(iso[pick][f"grad_harmonic_{band}"])
         assert grad < 0.0, f"{band}: fixture expected an outward-declining profile"
         abs_form = -float(iso[pick][f"a4_{band}"]) / (float(iso[pick]["sma"]) * abs(grad))
         assert np.isclose(normalized[band], -abs_form, rtol=1e-9), (
@@ -633,7 +633,8 @@ def test_every_harmonic_dispatch_call_passes_the_reconstruction_factor():
     end_of_fit = module_source.index("\ndef ", module_source.index("return best_geometry", start_of_fit))
     source = module_source[start_of_fit:end_of_fit]
     calls = [m.start() for m in re.finditer(r"_attach_higher_harmonics_dispatch\(", source)]
-    assert len(calls) >= 4, f"expected several dispatch sites, found {len(calls)}"
+    # Since 1.5.0 the harmonics are measured at one point, after the loop.
+    assert len(calls) >= 1, "no dispatch site found"
     for start in calls:
         depth, end = 0, start
         for idx in range(source.index("(", start), len(source)):
