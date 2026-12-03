@@ -379,6 +379,135 @@ def _cubic_sample_stack_numpy(
 cubic_sample_stack = _cubic_sample_stack_numba if NUMBA_AVAILABLE else _cubic_sample_stack_numpy
 
 
+@njit(cache=True)
+def _read_ring_stack_numba(
+    sampling_stack, raw_stack, order, mask, use_mask, var_stack, use_variance, y_coords, x_coords, angle_full, phi_full
+):
+    """Read a ring in every band and keep the samples that are usable in all of them.
+
+    One call does what the shared-validity branch of
+    ``sampling_mb._sample_along_ellipse`` does with separate calls: the image
+    read (``bilinear_sample_stack`` or ``cubic_sample_stack``), the bilinear
+    variance read, the nearest-pixel mask lookup, and the rule that drops a
+    sample from every band when it is off the image, masked, NaN in any band,
+    or without a finite positive variance in any band. The arithmetic of each
+    read is that of the separate kernels, term for term, so the returned
+    arrays are bit-for-bit those of the separate calls. On a ring of a few
+    hundred samples the separate NumPy and SciPy calls cost three times more
+    than the reads themselves, which is what this saves.
+
+    Args:
+        sampling_stack: (B, H, W) cubic spline coefficients; read when ``order`` is 3.
+        raw_stack: (B, H, W) pixels; read bilinearly when ``order`` is 1, and
+            under ``order`` 3 a sample whose bilinear footprint touches a NaN
+            pixel is dropped, as ``cubic_sample_stack`` does.
+        mask, use_mask: (H, W) float mask shared by all bands (bad where the
+            value is not below 0.5) and whether to apply it. The nearest pixel
+            is ``int(coordinate + 0.5)``, the rule of
+            ``scipy.ndimage.map_coordinates(order=0)`` inside the image.
+        var_stack, use_variance: (B, H, W) variances, unusable entries NaN,
+            and whether to read them.
+        y_coords, x_coords: (N,) sample positions on the ellipse.
+        angle_full, phi_full: (N,) the two angle arrays to filter alongside.
+
+    Returns:
+        (angles, phi, intens, variances): the kept samples; ``intens`` and
+        ``variances`` are (B, n_kept), ``variances`` is (B, 0) without a
+        variance map.
+    """
+    n_bands, height, width = raw_stack.shape
+    n_samples = y_coords.shape[0]
+    h_max = height - 1
+    w_max = width - 1
+    angles = np.empty(n_samples)
+    phi = np.empty(n_samples)
+    intens = np.empty((n_bands, n_samples))
+    variances = np.empty((n_bands, n_samples if use_variance else 0))
+    count = 0
+    for n in range(n_samples):
+        y = y_coords[n]
+        x = x_coords[n]
+        # Written so that a NaN position is rejected too.
+        if not (y >= 0.0 and y <= h_max and x >= 0.0 and x <= w_max):
+            continue
+        if use_mask and not (mask[int(y + 0.5), int(x + 0.5)] < 0.5):
+            continue
+        y0 = int(np.floor(y))
+        x0 = int(np.floor(x))
+        y1 = y0 + 1 if y0 < h_max else y0
+        x1 = x0 + 1 if x0 < w_max else x0
+        wy = y - y0
+        wx = x - x0
+        c00 = (1.0 - wy) * (1.0 - wx)
+        c01 = (1.0 - wy) * wx
+        c10 = wy * (1.0 - wx)
+        c11 = wy * wx
+        if order == 3:
+            weights_y = _cubic_weights(wy)
+            weights_x = _cubic_weights(wx)
+            rows = (
+                _mirror_index(y0 - 1, h_max),
+                _mirror_index(y0, h_max),
+                _mirror_index(y0 + 1, h_max),
+                _mirror_index(y0 + 2, h_max),
+            )
+            cols = (
+                _mirror_index(x0 - 1, w_max),
+                _mirror_index(x0, w_max),
+                _mirror_index(x0 + 1, w_max),
+                _mirror_index(x0 + 2, w_max),
+            )
+        usable = True
+        for b in range(n_bands):
+            if order == 3:
+                if (
+                    np.isnan(raw_stack[b, y0, x0])
+                    or np.isnan(raw_stack[b, y0, x1])
+                    or np.isnan(raw_stack[b, y1, x0])
+                    or np.isnan(raw_stack[b, y1, x1])
+                ):
+                    usable = False
+                    break
+                value = 0.0
+                for j in range(4):
+                    row_sum = 0.0
+                    for i in range(4):
+                        row_sum += weights_x[i] * sampling_stack[b, rows[j], cols[i]]
+                    value += weights_y[j] * row_sum
+            else:
+                value = (
+                    c00 * raw_stack[b, y0, x0]
+                    + c01 * raw_stack[b, y0, x1]
+                    + c10 * raw_stack[b, y1, x0]
+                    + c11 * raw_stack[b, y1, x1]
+                )
+            if np.isnan(value):
+                usable = False
+                break
+            intens[b, count] = value
+            if use_variance:
+                variance = (
+                    c00 * var_stack[b, y0, x0]
+                    + c01 * var_stack[b, y0, x1]
+                    + c10 * var_stack[b, y1, x0]
+                    + c11 * var_stack[b, y1, x1]
+                )
+                if not (np.isfinite(variance) and variance > 0.0):
+                    usable = False
+                    break
+                variances[b, count] = variance
+        if not usable:
+            continue
+        angles[count] = angle_full[n]
+        phi[count] = phi_full[n]
+        count += 1
+    return angles[:count].copy(), phi[:count].copy(), intens[:, :count].copy(), variances[:, :count].copy()
+
+
+#: None when numba is not available: the sampler then uses the separate calls.
+read_ring_stack = _read_ring_stack_numba if NUMBA_AVAILABLE else None
+
+
 def warmup_numba_mb() -> None:
     """
     Trigger numba JIT compilation for the multi-band kernels.
@@ -395,6 +524,8 @@ def warmup_numba_mb() -> None:
     out = np.empty((2, 5), dtype=np.float64)
     _bilinear_sample_stack_numba(stack, ys, xs, out)
     _cubic_sample_stack_numba(stack, stack, ys, xs, out)
+    for order in (1, 3):
+        _read_ring_stack_numba(stack, stack, order, stack[0], True, stack, True, ys, xs, ys, xs)
 
     phi = np.linspace(0.0, 2.0 * np.pi, 64)
     _ = _build_joint_design_matrix_numba(phi, 2)
