@@ -176,7 +176,7 @@ def test_harmonic_panel_normalizes_raw_shared_coefficients():
     assert len(lines) == len(bands)
     for b_idx, b in enumerate(bands):
         raw = _stored_column(isophotes, f"a4_{b}")
-        grad = _stored_column(isophotes, f"grad_{b}")
+        grad = _stored_column(isophotes, f"grad_harmonic_{b}")
         with np.errstate(divide="ignore", invalid="ignore"):
             expected = np.where((sma * grad) != 0, -raw / (sma * grad), np.nan)
         m = valid & np.isfinite(expected) & (sma > 0)

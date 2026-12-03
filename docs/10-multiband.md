@@ -141,8 +141,8 @@ pre-merge review pass.
    helpers pick the right branch from `result['harmonics_shared']`
    (see `CLAUDE.md`). Forced photometry always stores per-band,
    already-normalized harmonics, so it returns `harmonics_shared=False`
-   in every mode. The per-band gradient `grad_<b>` is stored only with
-   `debug=True`; without it the plotting helper falls back to a finite
+   in every mode. The gradient of the normalization, `grad_harmonic_<b>`,
+   is stored only with `debug=True`; without it the plotting helper falls back to a finite
    difference of `intens_<b>` against `sma`, so the "all bands normalize
    to one value" check of `shared` mode is exact only with `debug=True`.
    When `harmonics_shared` is true the QA figure draws its residual
@@ -377,6 +377,24 @@ with a NumPy fallback (``isoster/multiband/numba_kernels_mb.py``);
 fit and threads them through every per-iteration sampler call instead
 of re-allocating per call. See decision D19 in the plan doc.
 
+### Joint fit against separate single-band fits (2026-12-03, 1.5.0)
+
+Measured with `benchmarks/multiband_harmonics/timing_joint_vs_separate.py` on
+40 SGA-2020 cutouts (median side 297 px), variance maps on, default
+settings, fastest of three runs per galaxy:
+
+| Bands | Joint fit, median | Separate single-band fits, median | Joint / separate |
+|---|---:|---:|---:|
+| g, r | 113.5 ms | 62.9 ms | 1.82 |
+| g, r, z | 136.3 ms | 85.6 ms | 1.55 |
+
+A joint fit is slower than fitting its bands one after the other. It needs
+fewer iterations (17,422 for g + r against 47,232 for the two separate
+fits), but each one costs 278 µs against 57 µs: the single-band iteration
+has been one compiled routine since 1.4.1 and the multi-band iteration is
+not. With 1.4.1 the two-band ratio was 1.69; the two extra ring reads of
+the harmonic gradient account for the difference.
+
 ## Public API
 
 ```python
@@ -521,6 +539,9 @@ Each isophote row carries shared columns and per-band-suffixed columns:
 - Per band `<b>`: `intens_<b>, intens_err_<b>, rms_<b>,
   n_valid_<b>` (the last is the per-band surviving-sample count after
   sigma clipping; under shared validity it equals the shared `ndata`).
+  Since 1.5.0 it is the count of the best iteration, like every other
+  number on the row; up to 1.4.1 it was the count of the last iteration,
+  which differed from `ndata` on 17 % of the rings of 96 SGA-2020 galaxies.
 - Per band per order `<n>`: `a<n>_<b>, b<n>_<b>, a<n>_err_<b>,
   b<n>_err_<b>` for each `n` in ``harmonic_orders`` (default `[3, 4]`,
   extensible to `[3, 4, 5, 6]` etc.). **The stored units differ by
@@ -549,17 +570,26 @@ Each isophote row carries shared columns and per-band-suffixed columns:
   the single-band storage convention, which divides by the *absolute*
   gradient; the two agree wherever the gradient is negative.
 
-  The multi-band fitter has no equivalent of the single-band 1.2.0 rule
-  that stores zero harmonics on a ring whose relative gradient error is
-  above `maxgerr` or undefined. A ring that stops with code -1, 1 or 3
-  keeps the zeros it was initialized with, because the harmonic step
-  never runs for it; a ring that reaches stop 0 or 2 keeps its measured
-  harmonics whatever its gradient error (one exceedance is tolerated,
-  inward rings skip the test, and `permissive_geometry` accepts an
-  undefined error). The harmonics are measured on the samples of the
-  final iteration, while the geometry and intensities are those of the
-  best iteration.
+  **Which rings carry harmonics (1.5.0).** As in single-band, harmonics are
+  stored only on rings that stopped with code 0 or 2 and whose pooled
+  gradient passes the fit's own test (relative error defined and at most
+  `maxgerr`). Inward rings, the one tolerated exceedance and
+  `permissive_geometry` let a ring converge without passing it; such a ring,
+  and any ring with another stop code, stores 0.0 with zero errors. In
+  `independent` mode each band is divided by its own gradient, so the
+  band's own one-sided gradient must pass the same test, and a band that
+  fails it stores zeros while the other bands keep their values. A band
+  whose centred gradient is not a finite negative number stores zeros in
+  every mode. NaN keeps its meaning: the band was dropped at that ring
+  (in the best iteration; up to 1.4.1 a band dropped in the best iteration
+  but present in the last one stored harmonics next to a NaN intensity, and
+  forced photometry under loose validity stored zeros for an empty band).
+  The harmonics are measured on the samples of the best iteration, the one
+  whose geometry and intensities the ring reports. Up to 1.4.1 there was no
+  such rule and the samples were those of the last iteration.
 - Debug-only per band: `grad_<b>, grad_error_<b>, grad_r_error_<b>`
+  (the fit's one-sided gradient) and `grad_harmonic_<b>` (the centred
+  gradient that normalizes the harmonics; NaN where they are not measured)
   when `debug=True`, plus the shared joint-gradient columns `grad` and
   `grad_error`.
 
@@ -725,17 +755,44 @@ Bands whose gradient is non-finite are skipped rather than allowed to
 poison the sum.
 
 As in photutils, each band's gradient is a one-sided (outward) difference
-between `sma` and the next radius step. On a profile that flattens outward it
-underestimates `|dI/da|`, so the normalized harmonic amplitudes are too
-large: 13 % at the effective radius of a de Vaucouleurs profile for the
-default `astep=0.1`, more further out (measured in single-band). Single-band
-fits stopped using this gradient for the harmonics in 1.4.0 (they divide by
-a centred difference on the reported ellipse); the multi-band fitter has not
-been changed yet, so its `a_n`, `b_n` are larger than single-band values of
-the same band by the ratio of the two gradients. A multi-band call with a
-single band is handed to the single-band fitter and therefore already uses
-the centred gradient: on a de Vaucouleurs mock one band gives `b4` within
-1 % of the planted value and two identical bands give it 11 to 16 % high.
+between `sma` and the next radius step. It drives the geometry steps, the
+`maxgerr` test, the geometry errors and the LSB lock. It does not normalize
+the harmonics (next section).
+
+### Gradient of the harmonic normalization (1.5.0)
+
+On a profile that flattens outward the one-sided difference underestimates
+`|dI/da|`, so harmonics divided by it are too large. Since 1.5.0 each band's
+harmonics are divided by a gradient measured for that purpose,
+`compute_harmonic_gradient_mb`: a centred difference between the rings at
+`sma / (1 + r)` and `sma * (1 + r)` on the reported ellipse (`r = astep`, or
+`astep / sma` for linear steps), read for all bands at once in the validity
+mode of the fit, clipped like the fitted ring and reduced with a plain mean
+or median. It is the single-band definition
+(`docs/03-algorithm.md`, "Gradient of the harmonic normalization") applied
+per band, and it is stored as `grad_harmonic_<b>` with `debug=True`.
+
+Measured with `benchmarks/multiband_harmonics/` (record:
+`docs/publication/reference/2026-12-03-multiband-harmonics.md`):
+
+- Two-band Sersic mocks with a planted harmonic, noiseless: with the
+  one-sided gradient the stored value was 4 to 19 % too large where the
+  logarithmic slope is below 3 and 17 to 29 % for slopes 3 to 5. With the
+  centred gradient it is within 0.9 % below slope 3 and within 2.4 % for
+  slopes 3 to 5, in `independent` and `shared` mode, also when the two bands
+  have different effective radii. These are the single-band numbers.
+- 96 SGA-2020 galaxies fitted jointly in g, r, z: the amplitude `|(a4, b4)|`
+  of rings that keep their harmonics is unchanged inside 0.1 reference radii
+  (median ratio 1.00 to 1.01) and smaller by a median factor 0.89 to 0.90
+  between 0.1 and 0.5, and 0.83 to 0.84 between 0.5 and 1 reference radii.
+- No other stored column changes: geometry, intensities, errors, stop codes
+  and iteration counts are identical to 1.4.1.
+- Cost: two extra ring reads on each ring that keeps harmonics; a joint
+  g + r fit goes from 103.9 to 113.5 ms at the median (9 %).
+
+`shared` scales its columns with the same gradient, and the plot-time
+normalization of `shared` and `simultaneous_*` reads `grad_harmonic_<b>`,
+so the invariant "all bands normalize to one value" is unchanged.
 
 See "Joint gradient weighting" below for why the bare `w_b` is wrong and
 where `W_b` is itself an approximation.
@@ -848,8 +905,8 @@ in any of the three non-``'independent'`` modes.
 
 Stage-1 behavior: at convergence, the fitter calls
 ``_attach_per_band_harmonics`` which runs an independent
-``compute_deviations`` per band per order. Each band's a_n / b_n
-reflects its own ring's intensity, gradient, and noise. Per-band
+``compute_deviations`` per band per order, once, after the loop. Each
+band's a_n / b_n reflects its own ring's intensity, centred gradient, and noise. Per-band
 ``a_n_<b>`` and ``b_n_<b>`` typically differ across bands.
 
 #### `shared`
@@ -863,7 +920,8 @@ residuals subtract that frozen geometric model band by band (with the
 possible: ``(B·N, 2·L)`` where ``L = len(harmonic_orders)``.
 
 **What is shared is the dimensionless shape, not the raw amplitude.**
-Each band's higher-order columns are scaled by ``-sma·grad_b``, so the
+Each band's higher-order columns are scaled by ``-sma·grad_b`` (the
+centred ``grad_harmonic_<b>`` since 1.5.0), so the
 fitted coefficient *is* the Bender-normalised amplitude; Schema 1 then
 stores each band's own raw value ``shared_norm · (-sma·grad_b)``. The
 per-band ``a_n_<b>`` columns therefore **differ** across bands, and
@@ -1275,20 +1333,21 @@ Per-band ``intens_<b>`` / ``intens_err_<b>`` come from
 When ``compute_deviations=True`` (the default), the orchestrator
 runs a second pass after the per-row sampling to fill the per-band
 harmonic columns ``a<n>_<b>`` / ``b<n>_<b>`` (and their error
-variants) for every order in ``harmonic_orders``. The per-band
-gradient required by the Bender normalization comes from
-``np.gradient(intens_<b>_col, sma_col)`` over the full template —
-neighbor-derived per-band gradients, the same fallback the audit
-pipeline uses on tools that ship no usable ``grad`` column. Ring
-data is captured during the first pass via the helper's
-``return_ring_data=True`` flag, so harmonic computation does not
-re-sample the rings. A band's gradient column is computed only when
-its ``intens_<b>`` is finite on every template row; otherwise that
-band's gradient is set to zero and its harmonics stay zero on all rows.
-No gradient-quality rule is applied to forced harmonics. Set ``compute_deviations=False`` to skip the
-harmonic-fill pass and keep the columns zero (the original
-Stage-H behavior, matching single-band's forced-photometry
-convention).
+variants) for every order in ``harmonic_orders``. Since 1.5.0 each band is
+normalized by ``compute_harmonic_gradient_mb`` on the row's own ellipse,
+the gradient a free fit uses, so forced photometry on a free fit's
+ellipses reproduces that fit's harmonics. Up to 1.4.1 the gradient was
+``np.gradient`` of ``intens_<b>`` against ``sma`` over the template rows,
+which mixed rings with different ellipses and set a whole band's harmonics
+to zero when one row had a non-finite intensity. Ring data is captured
+during the first pass via the helper's ``return_ring_data=True`` flag, so
+the fitted ring is not sampled twice. A band whose gradient is not a finite
+negative number keeps zero harmonics on that row; ``grad_<b>`` holds the
+gradient used (NaN where it could not be measured) and, with
+``debug=True``, ``grad_harmonic_<b>`` holds the same value. Forced
+photometry does not apply the ``maxgerr`` rule: no gradient error is
+measured without a fit. Set ``compute_deviations=False`` to skip the
+harmonic-fill pass and keep the columns zero.
 
 ### Per-band curve-of-growth (Stage-3 Stage-D)
 
@@ -1456,8 +1515,8 @@ under changes to any other band.
 
 ## Testing
 
-Multi-band tests live under `tests/multiband/` (454 collected as of
-2026-11-30). The per-module counts below are the collected counts on
+Multi-band tests live under `tests/multiband/` (473 collected as of
+2026-12-03). The per-module counts below are the collected counts on
 that date. Seven further files are not in the table:
 `test_b1_parity_harness.py` (35), `test_geometry_parameterised_solve.py`
 (17), `test_joint_gradient_weighting.py` (14),
@@ -1473,6 +1532,7 @@ that date. Seven further files are not in the table:
 | `test_gradient_error_mb.py` | 10 | Per-band gradient error matches the reported ring statistic under both integrators; heteroscedastic mean error exceeds the retired inverse-variance form; uniform variance reproduces it; OLS median carries the √(π/2) penalty; B=1 gradient and error equal single-band's exactly. |
 | `test_intercept_error_mb.py` | 17 | `_per_band_intercept_variance` against each reported statistic (IVW mean, plain mean, median); WLS median wrong by √(π/2) even for uniform variance under the retired pairing; OLS uses residual not raw scatter; empty band contributes 0.0; all four decoupled solvers write the matching `cov[b, b]`. |
 | `test_residual_variance_mb.py` | 26 | Noiseless simultaneous model gives exactly zero residual variance (rectangular + jagged), and the truncated form is shown to charge the harmonics to the noise; noise-only residual recovered; `simultaneous_in_loop` geometry, harmonic and intensity errors share one scale end-to-end; `sigma_bg**2` floor applied inside the helper and reaching both geometry and per-band intensity errors; floor is a lower bound, not a rescale; exactly- and under-determined solves report `0.0` (not `None`) and still take the floor; harmonic attachers publish zero rather than an unscaled `(AᵀA)⁻¹` diagonal; reference-mode scale comes from the reference band alone (bit-identical across a 1000× noise change in an excluded band) and its fitted intercept shares that scale; non-reference bands report the inverse-variance-weighted mean matching their error, on a bimodal variance map where it cannot coincide with the plain mean. |
+| `test_harmonic_gradient_mb.py` | 22 | 1.5.0 harmonics: the per-band centred gradient equals the single-band function, also with linear steps, the median and eccentric-anomaly sampling, and its rings are clipped; a band dropped under loose validity keeps NaN harmonics and a NaN gradient in a free fit and in forced photometry; the gradient column survives a FITS round trip; a ring that fails (stop -1) after a best iteration with a good gradient stores none; a `simultaneous_*` band without a gradient stores zeros; `n_valid_<b>` equals `ndata` on every ring; a planted b4 recovered within 1 %; stored values equal a fresh measurement on the reported ellipse where the last iteration differs; zeros where the pooled gradient fails `maxgerr`; `independent` drops only the band whose own gradient fails, `shared` does not; forced photometry reproduces the free fit's harmonics; `grad_harmonic_<b>` on every debug row. |
 | `test_fitting_mb.py` | 94 | joint solver recovery, B=1 single-band parity, WLS exact covariance, band-weight scaling, per-band sigma clip + AND, planted-galaxy recovery, ref-mode fallback, forced photometry, ring-mean intercept mode, loose-validity (band drop / n_valid columns / normalization), Stage-3 features (median intercept, outer-reg damping, lsb_auto_lock state machine, compute_cog wiring, central-reg penalty, forced-mode end-to-end + warn-list), **review-pass regressions** (B1 OLS rescale, B2 forced warn-list extensions, B3 forced-mode `grad_<b>`, H1 config immutability, H3 central-pixel WLS error, H4 SEM scaling). |
 | `test_higher_harmonics.py` | 24 | All four enum values; per-band-equality of shared higher orders; planted-m=4 recovery (shared + simultaneous_*); loose-validity × simultaneous (jagged kernel); simultaneous_original ≈ shared within tolerance; experimental UserWarning; FITS round-trip; harmonic_orders=[3,4,5,6] writes 16 expected per-band columns; D16 normalization separates curves under sharing; direct solver-level fit_simultaneous_joint{,_loose} planted-recovery. |
 | `test_driver_mb.py` | 23 | B=1 → single-band delegation, B=2 end-to-end recovery, WLS variance-mode tagging, band_weights passthrough, ref-mode end-to-end, error paths. |

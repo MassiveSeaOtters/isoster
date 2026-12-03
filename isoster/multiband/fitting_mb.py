@@ -53,7 +53,7 @@ from .sampling_mb import (
 # helper all agree on which columns exist; Schema-1 readers rely on
 # the exact suffix layout.
 _PER_BAND_INTENSITY_KEYS: Tuple[str, ...] = ("intens", "intens_err", "rms")
-_PER_BAND_DEBUG_KEYS: Tuple[str, ...] = ("grad", "grad_error", "grad_r_error")
+_PER_BAND_DEBUG_KEYS: Tuple[str, ...] = ("grad", "grad_error", "grad_r_error", "grad_harmonic")
 
 
 def _per_band_harmonic_keys_for_orders(orders: Sequence[int]) -> Tuple[str, ...]:
@@ -1358,6 +1358,86 @@ def compute_joint_gradient(
     return grad_joint, grad_err_joint, per_band_grad, per_band_err
 
 
+def compute_harmonic_gradient_mb(
+    image_stack: NDArray[np.float64],
+    masks_resolved: List[Optional[NDArray[np.float64]]],
+    var_stack: Optional[NDArray[np.float64]],
+    geometry: Dict[str, float],
+    config: IsosterConfigMB,
+    *,
+    sampling_stack: Optional[NDArray[np.float64]] = None,
+    interpolation_order: int = 1,
+) -> List[Optional[float]]:
+    """Per-band radial gradient at ``sma`` used to normalize a_n and b_n.
+
+    Multi-band counterpart of :func:`isoster.fitting.compute_harmonic_gradient`,
+    with the same definition: a centred difference between the rings just inside
+    and just outside ``sma`` on the same ellipse, symmetric in log radius::
+
+        (I_b(sma * (1 + r)) - I_b(sma / (1 + r))) / (sma * (1 + r) - sma / (1 + r))
+
+    with ``r = astep`` for geometric steps and ``r = astep / sma`` for linear
+    ones. It is the gradient of the harmonic normalization and of nothing else:
+    the geometry steps, the ``maxgerr`` test, the geometry errors and the LSB
+    lock keep the pooled one-sided gradient of :func:`compute_joint_gradient`,
+    which is shallower than the slope at ``sma`` on any profile that flattens
+    outward and made the harmonics too large.
+
+    Both rings are read for all bands at once, in the validity mode of the fit
+    (shared or loose), clipped as the fitted ring is, and reduced with a plain
+    mean or median (``config.integrator``), as in single-band.
+
+    Args:
+        geometry: dict with keys {x0, y0, sma, eps, pa}; the reported ellipse.
+        sampling_stack, interpolation_order: the ring-read kernel of the ring at
+            ``sma`` (after :func:`ring_sampling_stack`); both rings use it.
+
+    Returns:
+        One entry per band: the gradient, or ``None`` when it is not a usable
+        denominator (the band has no samples on one of the rings, or the result
+        is not a finite negative number). The caller must then report that
+        band's harmonics as not measured rather than fall back on another slope.
+    """
+    sma = geometry["sma"]
+    relative_step = config.astep / sma if config.linear_growth else config.astep
+    inner_sma, outer_sma = sma / (1.0 + relative_step), sma * (1.0 + relative_step)
+    loose_validity = bool(config.loose_validity)
+    n_bands = image_stack.shape[0]
+
+    ring_values = []
+    for ring_sma in (inner_sma, outer_sma):
+        data = extract_isophote_data_multi_prepared(
+            image_stack,
+            masks_resolved,
+            var_stack,
+            geometry["x0"],
+            geometry["y0"],
+            ring_sma,
+            geometry["eps"],
+            geometry["pa"],
+            use_eccentric_anomaly=config.use_eccentric_anomaly,
+            loose_validity=loose_validity,
+            sampling_stack=sampling_stack,
+            interpolation_order=interpolation_order,
+        )
+        clip = (config.sclip, config.nclip, config.sclip_low, config.sclip_high)
+        if loose_validity:
+            intens = _per_band_sigma_clip_loose(
+                data.phi_per_band, data.intens_per_band, data.variances_per_band, *clip
+            )[1]
+        else:
+            intens = _per_band_sigma_clip(data.angles, data.phi, data.intens, data.variances, *clip)[2]
+        ring_values.append(
+            [
+                _ring_statistic_and_variance(intens[b], None, config.integrator)[0] if np.size(intens[b]) else np.nan
+                for b in range(n_bands)
+            ]
+        )
+
+    gradients = (np.array(ring_values[1]) - np.array(ring_values[0])) / (outer_sma - inner_sma)
+    return [float(g) if np.isfinite(g) and g < 0 else None for g in gradients]
+
+
 # ---------------------------------------------------------------------------
 # Parameter errors from the joint covariance matrix
 # ---------------------------------------------------------------------------
@@ -1633,6 +1713,7 @@ def fit_isophote_mb(
     stop_code = 0
     niter = 0
     best_geometry: Optional[Dict[str, object]] = None
+    best_harmonic_inputs: Optional[Dict[str, object]] = None
     converged = False
     min_amplitude = float("inf")
     previous_gradient: Optional[float] = None
@@ -1656,7 +1737,6 @@ def fit_isophote_mb(
     cached_per_band_grad_err: List[Optional[float]] = []
     no_improvement_count = 0
 
-    last_data: Optional[MultiIsophoteData] = None
     last_per_band_grad: List[float] = []
     # Captures the most recent iteration's joint-solve coefficient vector
     # ``[I0_0, ..., I0_{B-1}, A1, B1, A2, B2]`` so the shared-mode post-hoc
@@ -1694,6 +1774,10 @@ def fit_isophote_mb(
     # they reflect each band's own surviving count after the per-band
     # sigma clip.
     last_n_valid_per_band = np.zeros(n_bands, dtype=np.int64)
+    # The same counts for the best iteration, the one the row reports. ``None``
+    # until an iteration has been recorded; the last attempt's counts are
+    # written then.
+    best_n_valid_per_band: Optional[NDArray[np.int64]] = None
     # Bands dropped at the most recent isophote because they fell
     # below the per-band thresholds.  Empty under shared validity.
     last_dropped_band_indices: List[int] = []
@@ -1764,7 +1848,6 @@ def fit_isophote_mb(
             sampling_stack=sampling_stack,
             interpolation_order=interpolation_order,
         )
-        last_data = data
         total_points = data.valid_count
 
         if loose_validity:
@@ -1810,7 +1893,11 @@ def fit_isophote_mb(
                     best_geometry["niter"] = niter
                     # M13: the end-of-fit n_valid_<b> stamping is bypassed
                     # on this early return.
-                    _stamp_n_valid_per_band(best_geometry, bands, last_n_valid_per_band)
+                    _stamp_n_valid_per_band(
+                        best_geometry,
+                        bands,
+                        last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band,
+                    )
                     return best_geometry
                 stop_code = 3
                 break
@@ -1857,7 +1944,11 @@ def fit_isophote_mb(
                 best_geometry["niter"] = niter
                 # M13: the end-of-fit n_valid_<b> stamping is bypassed on
                 # this early return.
-                _stamp_n_valid_per_band(best_geometry, bands, last_n_valid_per_band)
+                _stamp_n_valid_per_band(
+                    best_geometry,
+                    bands,
+                    last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band,
+                )
                 return best_geometry
             stop_code = 1
             break
@@ -2600,6 +2691,7 @@ def fit_isophote_mb(
                     best_geometry[f"grad_{b}"] = float(grad_b)
                     best_geometry[f"grad_error_{b}"] = float(err_b) if err_b is not None else float("nan")
                     best_geometry[f"grad_r_error_{b}"] = float(grad_r_err_b)
+                    best_geometry[f"grad_harmonic_{b}"] = float("nan")
             best_geometry["ndata"] = actual_points
             best_geometry["nflag"] = total_points - actual_points
             if debug:
@@ -2610,6 +2702,25 @@ def fit_isophote_mb(
                 # that consumes ``iso['grad']`` works on multi-band too.
                 best_geometry["grad"] = float(grad_joint) if grad_joint is not None else float("nan")
                 best_geometry["grad_error"] = float(grad_err_joint) if grad_err_joint is not None else float("nan")
+            # The samples and the solve of this iteration. The harmonics of the
+            # reported ellipse are measured from them after the loop, so they
+            # belong to the same iteration as the geometry and the intensities.
+            best_n_valid_per_band = last_n_valid_per_band
+            best_jagged = loose_validity and last_intens_per_band_loose is not None
+            best_harmonic_inputs = dict(
+                coeffs=last_joint_coeffs,
+                angles=(last_phi_per_band_loose or []) if best_jagged else angles,
+                intens=last_intens_per_band_loose if best_jagged else intens_per_band,
+                variances=last_variances_per_band_loose if best_jagged else variances_per_band,
+                jagged=best_jagged,
+                cov=last_joint_cov,
+                wls_mode=last_joint_wls_mode,
+                band_scale=band_geometry_scale,
+                dropped=set(last_dropped_band_indices),
+                gradient_relative_error=gradient_relative_error,
+                per_band_grad=per_band_grad,
+                per_band_err=per_band_err,
+            )
         else:
             no_improvement_count += 1
 
@@ -2629,42 +2740,6 @@ def fit_isophote_mb(
         if abs(max_amp) < config.conver * convergence_scale * effective_rms and i >= config.minit:
             stop_code = 0
             converged = True
-            if config.compute_deviations and best_geometry is not None:
-                if loose_validity and last_intens_per_band_loose is not None:
-                    _attach_higher_harmonics_dispatch(
-                        best_geometry,
-                        bands,
-                        config,
-                        last_joint_coeffs,
-                        last_phi_per_band_loose or [],
-                        last_intens_per_band_loose,
-                        last_variances_per_band_loose,
-                        sma,
-                        per_band_grad,
-                        band_weights_arr,
-                        jagged=True,
-                        last_cov=last_joint_cov,
-                        last_wls_mode=last_joint_wls_mode,
-                        band_scale=band_geometry_scale,
-                        dropped_band_indices=set(last_dropped_band_indices),
-                    )
-                else:
-                    _attach_higher_harmonics_dispatch(
-                        best_geometry,
-                        bands,
-                        config,
-                        last_joint_coeffs,
-                        angles,
-                        intens_per_band,
-                        variances_per_band,
-                        sma,
-                        per_band_grad,
-                        band_weights_arr,
-                        jagged=False,
-                        last_cov=last_joint_cov,
-                        last_wls_mode=last_joint_wls_mode,
-                        band_scale=band_geometry_scale,
-                    )
             break
 
         # Geometry update (Jedrzejewski-1987, joint gradient denominator).
@@ -2793,42 +2868,6 @@ def fit_isophote_mb(
             if stable_count >= config.geometry_stable_iters:
                 stop_code = 0
                 converged = True
-                if config.compute_deviations and best_geometry is not None:
-                    if loose_validity and last_intens_per_band_loose is not None:
-                        _attach_higher_harmonics_dispatch(
-                            best_geometry,
-                            bands,
-                            config,
-                            last_joint_coeffs,
-                            last_phi_per_band_loose or [],
-                            last_intens_per_band_loose,
-                            last_variances_per_band_loose,
-                            sma,
-                            per_band_grad,
-                            band_weights_arr,
-                            jagged=True,
-                            last_cov=last_joint_cov,
-                            last_wls_mode=last_joint_wls_mode,
-                            band_scale=band_geometry_scale,
-                            dropped_band_indices=set(last_dropped_band_indices),
-                        )
-                    else:
-                        _attach_higher_harmonics_dispatch(
-                            best_geometry,
-                            bands,
-                            config,
-                            last_joint_coeffs,
-                            angles,
-                            intens_per_band,
-                            variances_per_band,
-                            sma,
-                            per_band_grad,
-                            band_weights_arr,
-                            jagged=False,
-                            last_cov=last_joint_cov,
-                            last_wls_mode=last_joint_wls_mode,
-                            band_scale=band_geometry_scale,
-                        )
                 break
 
         prev_geom = (x0, y0, eps, pa)
@@ -2851,48 +2890,78 @@ def fit_isophote_mb(
 
     if niter >= config.maxit and stop_code == 0 and not converged:
         stop_code = 2
-        # Best-effort post-hoc harmonics from the final iteration's data.
-        if config.compute_deviations and last_data is not None and last_data.valid_count > 6:
-            if loose_validity and last_intens_per_band_loose is not None:
-                _attach_higher_harmonics_dispatch(
-                    best_geometry,
-                    bands,
-                    config,
-                    last_joint_coeffs,
-                    last_phi_per_band_loose or [],
-                    last_intens_per_band_loose,
-                    last_variances_per_band_loose,
-                    sma,
-                    last_per_band_grad if last_per_band_grad else [0.0] * n_bands,
-                    band_weights_arr,
-                    jagged=True,
-                    last_cov=last_joint_cov,
-                    last_wls_mode=last_joint_wls_mode,
-                    band_scale=band_geometry_scale,
-                    dropped_band_indices=set(last_dropped_band_indices),
-                )
-            else:
-                # M7: use the last iteration's post-clip arrays (the same
-                # data last_joint_coeffs was fit on). last_data is the raw
-                # sampler output; sigma clipping returns new arrays and
-                # never mutates it, so last_data.* are pre-clip and would
-                # put the removed outliers back into the harmonics.
-                _attach_higher_harmonics_dispatch(
-                    best_geometry,
-                    bands,
-                    config,
-                    last_joint_coeffs,
-                    angles,
-                    intens_per_band,
-                    variances_per_band,
-                    sma,
-                    last_per_band_grad if last_per_band_grad else [0.0] * n_bands,
-                    band_weights_arr,
-                    jagged=False,
-                    last_cov=last_joint_cov,
-                    last_wls_mode=last_joint_wls_mode,
-                    band_scale=band_geometry_scale,
-                )
+
+    # Harmonics of the reported ellipse, measured once, from the best iteration's
+    # samples. They are kept only on rings that stopped with code 0 or 2 and
+    # whose pooled gradient passes the fitter's own test (inward rings, the one
+    # tolerated exceedance and permissive geometry let a ring converge without
+    # it); every other ring keeps the zeros it was initialized with, as in
+    # single-band. Each band is normalized by a gradient measured for that
+    # purpose on the reported ellipse (compute_harmonic_gradient_mb); a band
+    # without a usable one has zero harmonics too.
+    if config.compute_deviations and best_harmonic_inputs is not None:
+        kept = best_harmonic_inputs
+        harmonic_gradients: List[Optional[float]] = [None] * n_bands
+        relative_error = kept["gradient_relative_error"]
+        if stop_code in (0, 2) and relative_error is not None and relative_error <= config.maxgerr:
+            harmonic_gradients = compute_harmonic_gradient_mb(
+                image_stack,
+                masks_resolved,
+                var_stack,
+                {key: float(best_geometry[key]) for key in ("x0", "y0", "sma", "eps", "pa")},
+                config,
+                sampling_stack=sampling_stack,
+                interpolation_order=interpolation_order,
+            )
+            if config.multiband_higher_harmonics == "independent":
+                # Each band is divided by its own gradient, so each band must
+                # pass the test on its own: the pooled gradient can be well
+                # measured while one faint band's is noise.
+                for b_idx in range(n_bands):
+                    grad_b = kept["per_band_grad"][b_idx] if b_idx < len(kept["per_band_grad"]) else None
+                    err_b = kept["per_band_err"][b_idx] if b_idx < len(kept["per_band_err"]) else None
+                    band_measured = (
+                        grad_b is not None
+                        and err_b is not None
+                        and grad_b < 0.0
+                        and abs(err_b / grad_b) <= config.maxgerr
+                    )
+                    if not band_measured:
+                        harmonic_gradients[b_idx] = None
+        if any(gradient is not None for gradient in harmonic_gradients):
+            _attach_higher_harmonics_dispatch(
+                best_geometry,
+                bands,
+                config,
+                kept["coeffs"],
+                kept["angles"],
+                kept["intens"],
+                kept["variances"],
+                sma,
+                [gradient if gradient is not None else 0.0 for gradient in harmonic_gradients],
+                band_weights_arr,
+                jagged=kept["jagged"],
+                last_cov=kept["cov"],
+                last_wls_mode=kept["wls_mode"],
+                band_scale=kept["band_scale"],
+                dropped_band_indices=kept["dropped"],
+            )
+            # The simultaneous modes write one raw amplitude into every band; a
+            # band that has no gradient to normalize it by reports zero instead.
+            unmeasured = [
+                b_idx for b_idx in range(n_bands) if harmonic_gradients[b_idx] is None and b_idx not in kept["dropped"]
+            ]
+            _zero_init_per_band_higher_harmonics(
+                best_geometry,
+                [bands[b_idx] for b_idx in unmeasured],
+                list(config.harmonic_orders),
+                None,
+            )
+        if debug:
+            for b_idx, b in enumerate(bands):
+                # A band dropped at this ring has no harmonics, hence no gradient either.
+                gradient = None if b_idx in kept["dropped"] else harmonic_gradients[b_idx]
+                best_geometry[f"grad_harmonic_{b}"] = gradient if gradient is not None else float("nan")
 
     if config.full_photometry:
         # Per-band aperture totals: same elliptical aperture, B independent
@@ -2923,7 +2992,9 @@ def fit_isophote_mb(
     # D9 backport: stamp per-band surviving-sample counts. Under shared
     # validity these all equal ``ndata``; under loose validity they
     # reflect each band's own kept count after sigma clipping.
-    _stamp_n_valid_per_band(best_geometry, bands, last_n_valid_per_band)
+    _stamp_n_valid_per_band(
+        best_geometry, bands, last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band
+    )
     return best_geometry
 
 
@@ -3866,6 +3937,7 @@ def extract_forced_photometry_mb(
                 geom[f"grad_{b}"] = float("nan")
                 geom[f"grad_error_{b}"] = float("nan")
                 geom[f"grad_r_error_{b}"] = float("nan")
+                geom[f"grad_harmonic_{b}"] = float("nan")
             continue
         if variances_c is not None:
             v_b = variances_c[b_idx]
@@ -3912,6 +3984,7 @@ def extract_forced_photometry_mb(
             geom[f"grad_{b}"] = float("nan")
             geom[f"grad_error_{b}"] = float("nan")
             geom[f"grad_r_error_{b}"] = float("nan")
+            geom[f"grad_harmonic_{b}"] = float("nan")
     if return_ring_data:
         # Return the clipped ring so the orchestrator's post-hoc harmonics
         # are computed on the same outlier-free samples as the statistics.

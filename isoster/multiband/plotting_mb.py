@@ -414,7 +414,13 @@ def _plot_harmonic(
     all_y_for_ylim: List[NDArray[np.float64]] = []
     for b_idx, b in enumerate(bands):
         intens = np.array([float(iso.get(f"intens_{b}", np.nan)) for iso in isophotes])
+        # The raw shared amplitudes are normalized by the gradient measured for
+        # that purpose (``grad_harmonic_<b>``, debug rows of a free fit); rows
+        # without it use ``grad_<b>``, which forced photometry fills with the
+        # same centred gradient.
         grad = np.array([float(iso.get(f"grad_{b}", np.nan)) for iso in isophotes])
+        grad_harmonic = np.array([float(iso.get(f"grad_harmonic_{b}", np.nan)) for iso in isophotes])
+        grad = np.where(np.isfinite(grad_harmonic), grad_harmonic, grad)
         harm = np.array([float(iso.get(f"{harm_key}_{b}", np.nan)) for iso in isophotes])
         # normalize=True only for raw shared coefficients (D16: the joint
         # modes store one raw value per order; per-band normalization by
