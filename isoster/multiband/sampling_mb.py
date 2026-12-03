@@ -323,9 +323,9 @@ def _sample_along_ellipse(
 
     # Shared validity with one mask for all bands (or none): the reads and the
     # bad-sample rule run in one compiled call that returns the arrays of the
-    # separate calls below, bit for bit. Per-band masks, loose validity and a
-    # missing numba keep the separate calls, which are also what the compiled
-    # read is tested against.
+    # separate calls below, bit for bit. Per-band masks, a mask that is not
+    # float64, loose validity and a missing numba keep the separate calls, which
+    # are also what the compiled read is tested against.
     shared_mask = masks_resolved[0] if masks_resolved else None
     if (
         read_ring_stack is not None

@@ -97,7 +97,8 @@ outside the public docs tree.
   joint multi-band free fit. Sibling of the core modules, never edits
   them. Contains `sampling_mb.py`, `fitting_mb.py`, `driver_mb.py`,
   `config_mb.py`, `utils_mb.py`, `plotting_mb.py`, and a multi-band
-  numba kernel. Imports shared low-level helpers from the core modules
+  numba kernel module (since 1.5.1 with a compiled ring read and a compiled
+  iteration; see "Compiled multi-band iteration"). Imports shared low-level helpers from the core modules
   (`compute_ellipse_coords`, `_prepare_mask_float`, etc.) but provides
   its own joint-design-matrix solver, joint gradient combiner, and
   iteration loop. Stage-2 backports landed as new fields on
@@ -335,6 +336,51 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
   free fit's own rings reproduces its harmonics to rounding for the same reason. Without
   numba the results are those of 1.4.0, bit for bit.
 - **Evidence and limits**: `docs/publication/reference/2026-12-02-speed-review.md`.
+
+### Compiled multi-band iteration
+
+Since 1.5.1 the multi-band fit has two compiled routines in
+`isoster/multiband/numba_kernels_mb.py`.
+
+- **`read_ring_stack`** reads a ring in every band (cubic or bilinear), reads the variances,
+  looks the mask up at the nearest pixel and drops a sample from all bands when it is off
+  the image, masked, NaN in any band or without a finite positive variance in any band.
+  The arithmetic is that of the separate kernels term for term, so the arrays it returns are
+  bit for bit those of the separate calls. `sampling_mb._sample_along_ellipse` uses it under
+  shared validity when every band has the same mask array (or none): for the fitted ring,
+  the gradient rings, the harmonic-gradient rings and forced photometry. Per-band masks,
+  loose validity and a missing numba keep the separate calls.
+- **`joint_ring_iteration`** does one iteration: the coordinates, the read above, the
+  per-band sigma clipping (a sample is kept if every band keeps it), the joint fit of `B`
+  intercepts and four shared terms, and the two residual scatters (plain, and weighted as
+  the fit weights the data, which the convergence test uses). The shared terms of band `b`
+  are multiplied by a factor `s_b`: 1 for the amplitude form, the band's radial gradient
+  for the geometry-step form (`geometry_parameterized_solve`, the default), 0 for a band
+  whose gradient is not finite. `fit_isophote_mb` uses it for
+  `harmonic_combination='joint'` with `fit_per_band_intens_jointly=True`, shared validity,
+  one mask for all bands, and any `multiband_higher_harmonics` mode except
+  `simultaneous_in_loop`. Reference mode, loose validity, the in-loop harmonic solve,
+  decoupled intercepts, per-band masks, an ellipticity outside [0, 1), a singular or
+  non-finite fit (the routine raises `LinAlgError`) and a missing numba keep the separate
+  functions (`extract_isophote_data_multi_prepared`, `_per_band_sigma_clip`,
+  `fit_first_and_second_harmonics_joint`, `evaluate_joint_model`), which are also the
+  reference the routine is tested against.
+- **No conditioning guard.** The separate joint fit already solves the normal equations
+  (`numpy.linalg.solve` on `A^T W A`), so the compiled routine changes the order of the sums
+  and not the method; unlike single-band there is no SVD path to fall back to.
+- **What stays in Python.** The pooled gradient (it reads the current ring again, same
+  samples, on the iterations that recompute it), the geometry step, the convergence test,
+  the harmonics and their gradient. The model of the fit is not returned; it is evaluated
+  once per ring for the output row.
+- **Output row.** `fit_isophote_mb` keeps the inputs of the best iteration so far and calls
+  `_best_iteration_row` once, wherever the ring ends (including the early returns with stop
+  codes 1 and 3). Before 1.5.1 the row was rebuilt at every improvement.
+- **Agreement.** The first two items of this list change nothing: every column of the 96 SGA
+  three-band fits is identical to 1.5.0. With `joint_ring_iteration` a fit agrees with 1.5.0 to
+  rounding (median 5e-14 of the reported errors, largest 3.9e-4 on those galaxies), which is
+  less than 1.5.0 itself moves when the images are changed by 1e-13. Without numba the
+  results are those of 1.5.0, bit for bit.
+- **Evidence and limits**: `docs/publication/reference/2026-12-03-multiband-speed.md`.
 
 ### Invalid-variance policy
 

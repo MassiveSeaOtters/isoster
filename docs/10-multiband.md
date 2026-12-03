@@ -377,23 +377,45 @@ with a NumPy fallback (``isoster/multiband/numba_kernels_mb.py``);
 fit and threads them through every per-iteration sampler call instead
 of re-allocating per call. See decision D19 in the plan doc.
 
-### Joint fit against separate single-band fits (2026-12-03, 1.5.0)
+### Joint fit against separate single-band fits (2026-12-03, 1.5.1)
 
 Measured with `benchmarks/multiband_harmonics/timing_joint_vs_separate.py` on
 40 SGA-2020 cutouts (median side 297 px), variance maps on, default
 settings, fastest of three runs per galaxy:
 
-| Bands | Joint fit, median | Separate single-band fits, median | Joint / separate |
-|---|---:|---:|---:|
-| g, r | 113.5 ms | 62.9 ms | 1.82 |
-| g, r, z | 136.3 ms | 85.6 ms | 1.55 |
+| Bands | Version | Joint fit, median | Separate single-band fits, median | Joint / separate |
+|---|---|---:|---:|---:|
+| g, r | 1.5.0 | 115.4 ms | 61.7 ms | 1.89 |
+| g, r | 1.5.1 | 46.7 ms | 63.0 ms | 0.76 |
+| g, r, z | 1.5.0 | 137.4 ms | 88.5 ms | 1.56 |
+| g, r, z | 1.5.1 | 57.3 ms | 87.5 ms | 0.65 |
 
-A joint fit is slower than fitting its bands one after the other. It needs
-fewer iterations (17,422 for g + r against 47,232 for the two separate
-fits), but each one costs 278 µs against 57 µs: the single-band iteration
-has been one compiled routine since 1.4.1 and the multi-band iteration is
-not. With 1.4.1 the two-band ratio was 1.69; the two extra ring reads of
-the harmonic gradient account for the difference.
+Since 1.5.1 a joint fit is faster than fitting its bands one after the
+other. It needs fewer iterations (17,422 for g + r against 47,232 for the
+two separate fits), and since 1.5.1 each one is one compiled call
+(`numba_kernels_mb.joint_ring_iteration`), as in single-band since 1.4.1:
+117 µs per iteration, everything included, against 283 µs in 1.5.0 and
+57 µs for a single-band iteration.
+
+**When the compiled paths are used.** numba can be imported and is not
+disabled with `NUMBA_DISABLE_JIT=1`, the fit uses shared validity (the
+default) and all bands have the same mask (one array, or none). Passing a
+list of per-band masks, or `loose_validity=True`, keeps the 1.5.0 code
+and speed. The compiled iteration needs in addition
+`harmonic_combination="joint"`, `fit_per_band_intens_jointly=True` and a
+`multiband_higher_harmonics` mode other than `simultaneous_in_loop` (all
+defaults). Everything else, and a fit without numba, runs the separate
+functions and gives the 1.5.0 results bit for bit.
+
+**Results.** The compiled ring read returns the same samples, bit for bit.
+The compiled iteration solves the same normal equations with the sums in
+another order, so results agree with 1.5.0 to rounding: on 96 SGA
+galaxies in g, r, z no stop code or sample count changes and the largest
+shift is 3.9e-4 of an error, less than what 1.5.0 itself does when the
+images are changed in their 13th digit. A fit therefore depends at that
+level on whether numba is installed. Evidence:
+`docs/publication/reference/2026-12-03-multiband-speed.md`; design:
+`docs/04-architecture.md`, "Compiled multi-band iteration".
 
 ## Public API
 
@@ -1533,6 +1555,7 @@ that date. Seven further files are not in the table:
 | `test_intercept_error_mb.py` | 17 | `_per_band_intercept_variance` against each reported statistic (IVW mean, plain mean, median); WLS median wrong by √(π/2) even for uniform variance under the retired pairing; OLS uses residual not raw scatter; empty band contributes 0.0; all four decoupled solvers write the matching `cov[b, b]`. |
 | `test_residual_variance_mb.py` | 26 | Noiseless simultaneous model gives exactly zero residual variance (rectangular + jagged), and the truncated form is shown to charge the harmonics to the noise; noise-only residual recovered; `simultaneous_in_loop` geometry, harmonic and intensity errors share one scale end-to-end; `sigma_bg**2` floor applied inside the helper and reaching both geometry and per-band intensity errors; floor is a lower bound, not a rescale; exactly- and under-determined solves report `0.0` (not `None`) and still take the floor; harmonic attachers publish zero rather than an unscaled `(AᵀA)⁻¹` diagonal; reference-mode scale comes from the reference band alone (bit-identical across a 1000× noise change in an excluded band) and its fitted intercept shares that scale; non-reference bands report the inverse-variance-weighted mean matching their error, on a bimodal variance map where it cannot coincide with the plain mean. |
 | `test_harmonic_gradient_mb.py` | 22 | 1.5.0 harmonics: the per-band centred gradient equals the single-band function, also with linear steps, the median and eccentric-anomaly sampling, and its rings are clipped; a band dropped under loose validity keeps NaN harmonics and a NaN gradient in a free fit and in forced photometry; the gradient column survives a FITS round trip; a ring that fails (stop -1) after a best iteration with a good gradient stores none; a `simultaneous_*` band without a gradient stores zeros; `n_valid_<b>` equals `ndata` on every ring; a planted b4 recovered within 1 %; stored values equal a fresh measurement on the reported ellipse where the last iteration differs; zeros where the pooled gradient fails `maxgerr`; `independent` drops only the band whose own gradient fails, `shared` does not; forced photometry reproduces the free fit's harmonics; `grad_harmonic_<b>` on every debug row. |
+| `test_speed_mb.py` | 64 | 1.5.1 speed changes: the compiled ring read returns the arrays of the separate calls bit for bit (cubic, bilinear, mask, NaN pixels, unusable variances, image edge) and is used only with one shared mask; the output row is built once per ring; the compiled iteration agrees with the separate functions ring by ring and over whole fits in nine settings; reference mode, loose validity, in-loop harmonics, decoupled intercepts and per-band masks never call it; a singular compiled fit falls back. |
 | `test_fitting_mb.py` | 94 | joint solver recovery, B=1 single-band parity, WLS exact covariance, band-weight scaling, per-band sigma clip + AND, planted-galaxy recovery, ref-mode fallback, forced photometry, ring-mean intercept mode, loose-validity (band drop / n_valid columns / normalization), Stage-3 features (median intercept, outer-reg damping, lsb_auto_lock state machine, compute_cog wiring, central-reg penalty, forced-mode end-to-end + warn-list), **review-pass regressions** (B1 OLS rescale, B2 forced warn-list extensions, B3 forced-mode `grad_<b>`, H1 config immutability, H3 central-pixel WLS error, H4 SEM scaling). |
 | `test_higher_harmonics.py` | 24 | All four enum values; per-band-equality of shared higher orders; planted-m=4 recovery (shared + simultaneous_*); loose-validity × simultaneous (jagged kernel); simultaneous_original ≈ shared within tolerance; experimental UserWarning; FITS round-trip; harmonic_orders=[3,4,5,6] writes 16 expected per-band columns; D16 normalization separates curves under sharing; direct solver-level fit_simultaneous_joint{,_loose} planted-recovery. |
 | `test_driver_mb.py` | 23 | B=1 → single-band delegation, B=2 end-to-end recovery, WLS variance-mode tagging, band_weights passthrough, ref-mode end-to-end, error paths. |

@@ -3,6 +3,8 @@
 - The compiled ring read (``numba_kernels_mb.read_ring_stack``) returns, bit for
   bit, the arrays of the separate calls it replaces.
 - The output row is built once per ring, from the best iteration.
+- The compiled iteration (``numba_kernels_mb.joint_ring_iteration``) agrees with
+  the separate functions to rounding, and only the settings it supports use it.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter
 
-from isoster.multiband import IsosterConfigMB, fit_image_multiband, fitting_mb, sampling_mb
+from isoster.multiband import IsosterConfigMB, driver_mb, fit_image_multiband, fitting_mb, sampling_mb
 from isoster.multiband.numba_kernels_mb import NUMBA_AVAILABLE
 from isoster.multiband.sampling_mb import extract_isophote_data_multi_prepared, prepare_inputs, prepare_sampling_stack
 
@@ -90,6 +92,7 @@ def test_compiled_read_returns_the_arrays_of_the_separate_calls(
         # Zero and negative variances that were not marked NaN beforehand: the read drops them itself.
         var_stack[0, 100:104, 140:146] = -1.0
         var_stack[1, 120:123, 125:131] = 0.0
+        var_stack[1, 117:120, 139:144] = np.inf
     # Small, crossing the mask and the holes, and partly off the image.
     rings = [(110.0, 100.0, 1.5, 0.1, 0.2), (112.3, 98.7, 35.0, 0.3, 0.6), (140.0, 60.0, 90.0, 0.55, 2.1)]
 
@@ -283,21 +286,40 @@ def test_compiled_iteration_agrees_with_the_separate_functions(
 
 @needs_numba
 def test_compiled_iteration_clips_each_band_and_keeps_the_common_samples(bands):
+    """Heavy-tailed noise puts many samples near every limit, so each part of the rule decides something."""
     images, mask, variances = bands
-    spiked = [image.copy() for image in images]
-    # One outlier per band on the ring of radius 35, at different angles.
-    spiked[0][98, 147] += 500.0
-    spiked[1][134, 113] += 500.0
-    image_stack, masks_resolved, var_stack = prepare_inputs(spiked, mask, variances)
+    random = np.random.default_rng(5)
+    noisy = [image + 20.0 * random.standard_t(2, SHAPE) for image in images]
+    image_stack, masks_resolved, var_stack = prepare_inputs(noisy, mask, variances)
     stacks = (image_stack, masks_resolved, var_stack, *prepare_sampling_stack(image_stack, "cubic"))
     ring = (112.3, 98.7, 35.0, 0.0, 0.0)
-    for clip_new, clip_old in [((3.0, 3.0, 1), (3.0, 1, None, None)), ((2.0, 2.5, 3), (9.0, 3, 2.0, 2.5))]:
-        old = _separate_iteration(stacks, ring, np.ones(2), None, False, clip=clip_old)
-        new = _compiled_iteration(stacks, ring, np.ones(2), None, False, clip=clip_new)
-        assert np.array_equal(new[0], old[0])
-        assert len(new[0]) < new[3] - 1  # at least the two spikes went
-    unclipped = _compiled_iteration(stacks, ring, np.ones(2), None, False, clip=(3.0, 3.0, 0))
-    assert len(unclipped[0]) == unclipped[3]
+    kept = {}
+    for low, high, passes in [(3.0, 3.0, 1), (1.2, 2.5, 1), (2.5, 1.2, 1), (2.0, 2.0, 1), (2.0, 2.0, 4), (9.0, 9.0, 0)]:
+        old = _separate_iteration(stacks, ring, np.ones(2), None, False, clip=(7.0, passes, low, high))
+        new = _compiled_iteration(stacks, ring, np.ones(2), None, False, clip=(low, high, passes))
+        assert np.array_equal(new[0], old[0]), (low, high, passes)
+        kept[(low, high, passes)] = set(new[0])
+        n_valid = new[3]
+    assert len(kept[(9.0, 9.0, 0)]) == n_valid  # no clipping
+    assert kept[(1.2, 2.5, 1)] != kept[(2.5, 1.2, 1)]  # the two limits are not interchangeable
+    assert len(kept[(2.0, 2.0, 4)]) < len(kept[(2.0, 2.0, 1)]) < n_valid  # later passes clip more
+    # A sample is dropped as soon as one band drops it.
+    for band in range(2):
+        alone = _compiled_iteration(
+            (
+                image_stack[band : band + 1],
+                masks_resolved[:1],
+                var_stack[band : band + 1],
+                stacks[3][band : band + 1],
+                3,
+            ),
+            ring,
+            np.ones(1),
+            None,
+            False,
+            clip=(2.0, 2.0, 1),
+        )
+        assert kept[(2.0, 2.0, 1)] < set(alone[0])
 
 
 @needs_numba
@@ -378,7 +400,8 @@ def _assert_same_fit(compiled, separate):
         ), a["sma"]
         for key in a:
             value, reference = np.asarray(a[key], dtype=float), np.asarray(b[key], dtype=float)
-            error = b.get(f"{key}_err", b.get(key.replace("intens_", "intens_err_") if "intens_" in key else "", 0.0))
+            name, _, band = key.rpartition("_")  # a3_g -> a3_err_g, intens_g -> intens_err_g
+            error = b.get(f"{key}_err", b.get(f"{name}_err_{band}", 0.0))
             tolerance = 1e-6 * error if error and np.isfinite(error) else 1e-7 * abs(reference)
             assert np.isnan(value) == np.isnan(reference), (a["sma"], key)
             if not np.isnan(reference):
@@ -458,3 +481,73 @@ def test_compiled_iteration_follows_the_separate_functions_on_a_failed_gradient(
     separate = _fit(images, mask, variances, **settings)
     assert len(compiled) == len(separate) > 20
     _assert_same_fit(compiled, separate)
+
+
+@pytest.mark.parametrize("compiled", [True, False])
+def test_output_row_is_that_of_the_best_iteration(bands, monkeypatch, compiled):
+    """The row built when the ring ends carries the geometry of the iteration with the smallest harmonic.
+
+    The geometry of every iteration is taken from its ring read and its largest
+    geometry harmonic from the model evaluation (separate path) or from the
+    arguments recorded for the row (compiled path).
+    """
+    if compiled and not NUMBA_AVAILABLE:
+        pytest.skip("the compiled paths need numba")
+    images, mask, variances = bands
+    if not compiled:
+        monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
+    state = {"ring_sma": None, "geometry": None, "iterations": []}
+    checked = []
+
+    sampler = fitting_mb.extract_isophote_data_multi_prepared
+    kernel = fitting_mb.joint_ring_iteration
+    evaluate = fitting_mb.evaluate_joint_model
+    record_row = fitting_mb._best_iteration_row
+    ring_fit = driver_mb.fit_isophote_mb
+
+    def watching_sampler(image_stack, masks_resolved, var_stack, x0, y0, sma, eps, pa, **kwargs):
+        if sma == state["ring_sma"]:
+            state["geometry"] = (x0, y0, eps, pa)
+        return sampler(image_stack, masks_resolved, var_stack, x0, y0, sma, eps, pa, **kwargs)
+
+    def watching_kernel(*args):
+        state["geometry"] = args[7:9] + args[10:12]  # x0, y0, eps, pa
+        return kernel(*args)
+
+    def watching_evaluate(angles, coeffs, n_bands, **kwargs):
+        state["iterations"].append((float(np.max(np.abs(coeffs[n_bands : n_bands + 4]))), state["geometry"]))
+        return evaluate(angles, coeffs, n_bands, **kwargs)
+
+    def watching_row(**inputs):
+        # On the compiled path the model is evaluated here only; the amplitudes of
+        # the earlier iterations are not visible, so check the geometry handed over.
+        geometry = (inputs["x0"], inputs["y0"], inputs["eps"], inputs["pa"])
+        state["row_geometry"] = geometry
+        return record_row(**inputs)
+
+    def watching_ring_fit(images_, masks_, sma, *args, **kwargs):
+        state.update(ring_sma=sma, geometry=None, iterations=[], row_geometry=None)
+        row = ring_fit(images_, masks_, sma, *args, **kwargs)
+        reported = (row["x0"], row["y0"], row["eps"], row["pa"])
+        if state["row_geometry"] is not None:
+            assert reported == state["row_geometry"]
+        if not compiled and state["iterations"] and row["stop_code"] in (0, 2) and row["niter"] > 1:
+            amplitudes = [amplitude for amplitude, _ in state["iterations"]]
+            best = state["iterations"][int(np.argmin(amplitudes))][1]
+            assert reported == best, (sma, amplitudes)
+            checked.append(int(np.argmin(amplitudes)) != len(amplitudes) - 1)
+        return row
+
+    monkeypatch.setattr(fitting_mb, "extract_isophote_data_multi_prepared", watching_sampler)
+    if compiled:
+        monkeypatch.setattr(fitting_mb, "joint_ring_iteration", watching_kernel)
+    monkeypatch.setattr(fitting_mb, "evaluate_joint_model", watching_evaluate)
+    monkeypatch.setattr(fitting_mb, "_best_iteration_row", watching_row)
+    monkeypatch.setattr(driver_mb, "fit_isophote_mb", watching_ring_fit)
+    # Noisy enough that on several rings the harmonic of the last iteration is not the smallest.
+    images = [_sersic(1.0, 1, noise=20.0), _sersic(1.6, 2, noise=20.0)]
+    variances = [np.full(SHAPE, 400.0)] * 2
+    isophotes = _fit(images, mask, variances)
+    assert len(isophotes) > 20
+    if not compiled:
+        assert len(checked) > 20 and sum(checked) >= 3  # on some rings the best iteration is not the last

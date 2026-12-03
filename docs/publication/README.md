@@ -74,6 +74,11 @@ Supporting documents, in order of events:
   with a known answer, 96 SGA-2020 galaxies in g, r, z); run time of a joint fit against
   separate single-band fits. Multi-band harmonic amplitudes in every earlier record were
   measured with the one-sided gradient.
+- [Speed of the multi-band fit](reference/2026-12-03-multiband-speed.md): isoster 1.5.1.
+  Where a joint fit spent its time, the compiled ring read and compiled iteration that
+  make it faster than separate single-band fits (joint / separate 1.89 to 0.76 for g + r),
+  and how far results move, measured against a control (1.5.0 on images perturbed by
+  1e-13). Supersedes the run-time section of the multi-band harmonics record.
 - [Harmonic normalization by a centred gradient](reference/2026-12-02-harmonic-gradient.md):
   isoster 1.4.0. The one-sided gradient made stored harmonics 10 to 25 % too large
   (mocks with a known answer, 200 SGA-2020 galaxies, photutils on the same mocks); the

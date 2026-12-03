@@ -549,8 +549,13 @@ def _joint_ring_iteration_numba(
     arithmetic, which is what this saves.
 
     The fit solves the same normal equations as the separate function, with
-    the sums taken in another order, so its results agree with it to rounding
-    (about 1e-12 of the reported errors), not bit for bit.
+    the sums taken in another order, so its results agree with it to rounding,
+    not bit for bit: about 1e-12 of the reported errors without variance maps,
+    1e-11 with them, and up to 1e-9 when the bands' flux scales differ by
+    several orders of magnitude. The clipping limits are rounded differently
+    too (a running sum here, NumPy's pairwise sum there), which only matters on
+    a ring that is constant to rounding in one band: there the two can keep
+    different samples.
 
     Args:
         sampling_stack, raw_stack, order, mask, use_mask, var_stack, use_variance:
@@ -572,8 +577,10 @@ def _joint_ring_iteration_numba(
         ``weighted_rms`` is ``sqrt(sum(w r^2) / sum(w))`` with the weights of
         the fit (NaN without a variance map). With fewer than ``6 + B``
         samples left nothing is fitted: ``coeffs`` and ``covariance`` are
-        zero and both scatters NaN. A singular matrix raises
-        ``numpy.linalg.LinAlgError``.
+        zero and both scatters NaN. A singular matrix, or one with a
+        non-finite entry (an infinite pixel, a NaN factor), raises
+        ``numpy.linalg.LinAlgError``; the caller then redoes the iteration
+        with the separate functions.
     """
     n_bands = raw_stack.shape[0]
     n_samples = max(64, int(2.0 * np.pi * sma))

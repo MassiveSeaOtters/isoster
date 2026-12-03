@@ -123,6 +123,9 @@ Script: `sga_check_mb.py` (`sga_compare.txt`).
 
 ## Run time
 
+Superseded for 1.5.1 by [the speed record](2026-12-03-multiband-speed.md): a joint fit is
+now faster than separate fits (0.76 for two bands, 0.65 for three).
+
 Script: `timing_joint_vs_separate.py`, 40 SGA galaxies (median side 297 px), variance maps
 on, default settings, fastest of three runs, one process.
 
@@ -189,4 +192,4 @@ changed (`sga_n_valid_check.txt`).
   and a band with a weak gradient gets little weight in it.
 - `simultaneous_*` still store one raw amplitude for all bands (experimental, unchanged).
 - SGA was run in `independent` mode only; `shared` is covered by the mocks and unit tests.
-- The multi-band iteration is not compiled; see the run-time table.
+- The multi-band iteration was not compiled in 1.5.0; see the run-time table. Done in 1.5.1.
