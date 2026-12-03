@@ -39,6 +39,7 @@ from .numba_kernels_mb import (
     build_joint_design_matrix_higher,
     build_joint_design_matrix_jagged,
     build_joint_design_matrix_jagged_higher,
+    harmonic_deviations,
     joint_ring_iteration,
     ring_statistics,
 )
@@ -1214,7 +1215,7 @@ def compute_joint_gradient(
     def _ring_statistics(ring_sma, data=None):
         """Per band (mean, variance of the mean, sample count) on one ring; ``None`` for an empty ring."""
         if data is None and compiled is not None:
-            count, means, mean_variances = ring_statistics(
+            count, means, mean_variances, scatters = ring_statistics(
                 *compiled,
                 float(x0),
                 float(y0),
@@ -1228,7 +1229,10 @@ def compute_joint_gradient(
             )
             if count == 0:
                 return None
-            return [(float(means[b]), float(mean_variances[b]), count) for b in range(n_bands)]
+            if var_stack is not None:
+                return [(float(means[b]), float(mean_variances[b]), count) for b in range(n_bands)]
+            # Squared here, as _ring_statistic_and_variance squares it (see ring_statistics).
+            return [(float(means[b]), float(scatters[b] ** 2 / count), count) for b in range(n_bands)]
         if data is None:
             data = extract_isophote_data_multi_prepared(
                 image_stack,
@@ -1426,7 +1430,7 @@ def compute_harmonic_gradient_mb(
     ring_values = []
     for ring_sma in (inner_sma, outer_sma):
         if compiled is not None:
-            _, means, _ = ring_statistics(
+            _, means, _, _ = ring_statistics(
                 *compiled,
                 float(geometry["x0"]),
                 float(geometry["y0"]),
@@ -3252,6 +3256,33 @@ def _attach_per_band_harmonics(
     angles_is_list = isinstance(angles, list)
     orders_list = [int(n) for n in harmonic_orders]
     dropped = dropped_band_indices or set()
+    # With numba and one sample set for all bands, every band and order is fitted
+    # in one compiled call (numba_kernels_mb.harmonic_deviations); the fits it
+    # flags, jagged samples and a missing numba use compute_deviations below.
+    compiled_values = compiled_usable = None
+    if (
+        harmonic_deviations is not None
+        and not angles_is_list
+        and isinstance(intens_per_band, np.ndarray)
+        and intens_per_band.ndim == 2
+        and intens_per_band.shape[1] == np.size(angles)
+        and orders_list
+    ):
+        gradients = np.array(
+            [float(per_band_grad[b_idx]) if b_idx < len(per_band_grad) else 0.0 for b_idx in range(len(bands))]
+        )
+        try:
+            compiled_values, compiled_usable = harmonic_deviations(
+                angles,
+                intens_per_band,
+                variances_per_band if variances_per_band is not None else intens_per_band,
+                variances_per_band is not None,
+                np.array(orders_list, dtype=np.int64),
+                float(sma),
+                gradients,
+            )
+        except np.linalg.LinAlgError:
+            compiled_values = None  # singular fit: compute_deviations warns and writes zeros
     for b_idx, b in enumerate(bands):
         if b_idx in dropped:
             continue  # keep the caller's NaN drop marker (M5)
@@ -3269,15 +3300,18 @@ def _attach_per_band_harmonics(
                 geom[f"a{n_order}_err_{b}"] = 0.0
                 geom[f"b{n_order}_err_{b}"] = 0.0
             continue
-        for n_order in orders_list:
-            a, c, a_err, b_err = compute_deviations(
-                ang_b,
-                intens_b,
-                sma,
-                grad_b,
-                n_order,
-                variances=var_b,
-            )
+        for order_index, n_order in enumerate(orders_list):
+            if compiled_values is not None and compiled_usable[b_idx, order_index]:
+                a, c, a_err, b_err = compiled_values[b_idx, order_index]
+            else:
+                a, c, a_err, b_err = compute_deviations(
+                    ang_b,
+                    intens_b,
+                    sma,
+                    grad_b,
+                    n_order,
+                    variances=var_b,
+                )
             geom[f"a{n_order}_{b}"] = float(a)
             geom[f"b{n_order}_{b}"] = float(c)
             geom[f"a{n_order}_err_{b}"] = float(a_err)

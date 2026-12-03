@@ -30,6 +30,9 @@ import numpy as np
 CAMPAIGN_YAML = "config/campaign/campaign_demo_pilot.yaml"
 # The bands of the joint fit; SGA_CHECK_BANDS=g,r selects another set (the second band is the reference).
 BANDS = tuple(os.environ.get("SGA_CHECK_BANDS", "g,r,z").split(","))
+# SGA_CHECK_LOOSE=1 fits with loose validity; SGA_CHECK_PER_BAND_MASKS=1 passes one copy of the mask per band.
+LOOSE_VALIDITY = os.environ.get("SGA_CHECK_LOOSE", "0") == "1"
+PER_BAND_MASKS = os.environ.get("SGA_CHECK_PER_BAND_MASKS", "0") == "1"
 HARMONIC_KEYS = ("a3", "b3", "a4", "b4")
 NULL_THRESHOLDS = dict(inner=0.043, mid=0.032, outer=0.008)
 ZONES = [("< 0.1", 0.0, 0.1), ("0.1-0.5", 0.1, 0.5), ("0.5-1", 0.5, 1.0), ("> 1", 1.0, np.inf)]
@@ -73,10 +76,16 @@ def fit_one_galaxy(job):
     )
     reference_radius = float(resolve_reference_radius_pix(bundles[1]) or np.nan)
     config = IsosterConfigMB(
-        bands=list(BANDS), reference_band="r", debug=True, multiband_higher_harmonics=mode, **geometry
+        bands=list(BANDS),
+        reference_band="r",
+        debug=True,
+        multiband_higher_harmonics=mode,
+        loose_validity=LOOSE_VALIDITY,
+        **geometry,
     )
     started = time.perf_counter()
-    result = fit_image_multiband(images, masks=mask, variance_maps=variances, config=config)
+    fit_masks = [mask.copy() for _ in BANDS] if PER_BAND_MASKS else mask
+    result = fit_image_multiband(images, masks=fit_masks, variance_maps=variances, config=config)
     fit_seconds = time.perf_counter() - started
     isophotes = result["isophotes"]
 
