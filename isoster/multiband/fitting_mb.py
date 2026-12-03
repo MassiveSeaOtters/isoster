@@ -1774,6 +1774,10 @@ def fit_isophote_mb(
     # they reflect each band's own surviving count after the per-band
     # sigma clip.
     last_n_valid_per_band = np.zeros(n_bands, dtype=np.int64)
+    # The same counts for the best iteration, the one the row reports. ``None``
+    # until an iteration has been recorded; the last attempt's counts are
+    # written then.
+    best_n_valid_per_band: Optional[NDArray[np.int64]] = None
     # Bands dropped at the most recent isophote because they fell
     # below the per-band thresholds.  Empty under shared validity.
     last_dropped_band_indices: List[int] = []
@@ -1889,7 +1893,11 @@ def fit_isophote_mb(
                     best_geometry["niter"] = niter
                     # M13: the end-of-fit n_valid_<b> stamping is bypassed
                     # on this early return.
-                    _stamp_n_valid_per_band(best_geometry, bands, last_n_valid_per_band)
+                    _stamp_n_valid_per_band(
+                        best_geometry,
+                        bands,
+                        last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band,
+                    )
                     return best_geometry
                 stop_code = 3
                 break
@@ -1936,7 +1944,11 @@ def fit_isophote_mb(
                 best_geometry["niter"] = niter
                 # M13: the end-of-fit n_valid_<b> stamping is bypassed on
                 # this early return.
-                _stamp_n_valid_per_band(best_geometry, bands, last_n_valid_per_band)
+                _stamp_n_valid_per_band(
+                    best_geometry,
+                    bands,
+                    last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band,
+                )
                 return best_geometry
             stop_code = 1
             break
@@ -2693,6 +2705,7 @@ def fit_isophote_mb(
             # The samples and the solve of this iteration. The harmonics of the
             # reported ellipse are measured from them after the loop, so they
             # belong to the same iteration as the geometry and the intensities.
+            best_n_valid_per_band = last_n_valid_per_band
             best_jagged = loose_validity and last_intens_per_band_loose is not None
             best_harmonic_inputs = dict(
                 coeffs=last_joint_coeffs,
@@ -2979,7 +2992,9 @@ def fit_isophote_mb(
     # D9 backport: stamp per-band surviving-sample counts. Under shared
     # validity these all equal ``ndata``; under loose validity they
     # reflect each band's own kept count after sigma clipping.
-    _stamp_n_valid_per_band(best_geometry, bands, last_n_valid_per_band)
+    _stamp_n_valid_per_band(
+        best_geometry, bands, last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band
+    )
     return best_geometry
 
 

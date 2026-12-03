@@ -490,3 +490,31 @@ def test_simultaneous_band_without_a_gradient_stores_zeros(planted_mock, mode):
             assert iso["b4_r"] == iso["b4_g"]
             n_with_gradient += 1
     assert n_without_gradient >= 5 and n_with_gradient >= 5
+
+
+def test_per_band_sample_count_belongs_to_the_reported_iteration(planted_mock, monkeypatch):
+    """``n_valid_<b>`` is the count of the best iteration, like ``ndata``, not of the last one.
+
+    Sigma clipping makes the number of surviving samples vary from one iteration to the
+    next; the test replays the fit to make sure the fixture has rings where it did.
+    """
+    bands = _noisy_bands(planted_mock[0], 20.0, 10.0)
+    counts_seen = {}
+    original_clip = fitting_mb._per_band_sigma_clip
+
+    def recording_clip(*args, **kwargs):
+        clipped = original_clip(*args, **kwargs)
+        counts_seen.setdefault("current", []).append(len(clipped[0]))
+        return clipped
+
+    monkeypatch.setattr(fitting_mb, "_per_band_sigma_clip", recording_clip)
+    result = _fit(bands, nclip=3, sclip=2.0)
+    monkeypatch.undo()
+
+    rings = [iso for iso in result["isophotes"] if iso["sma"] > 0 and iso["stop_code"] in (0, 2)]
+    assert len(rings) >= 30
+    for iso in rings:
+        for band in ("g", "r"):
+            assert iso[f"n_valid_{band}"] == iso["ndata"], iso["sma"]
+    # Counts did change between ring reads, so the last iteration's count is not always the reported one.
+    assert len(set(counts_seen["current"])) > len(rings)
