@@ -69,17 +69,22 @@ Files: `timing_1_5_1_*.txt`, `timing_final_*.txt`.
 | g + r + z, 1.5.1 | 57.0 ms | 89.4 ms | 0.64 |
 | g + r + z, 1.5.2 | 42.2 ms | 89.2 ms | 0.49 |
 
-After the first commit alone the joint fits took 41.3 and 48.4 ms (`timing_step1_*.txt`;
-1.5.1 in that run: 46.0 and 56.1 ms).
+After the first commit alone the joint fits took 41.3 and 48.4 ms (`timing_step1_*.txt`).
+An earlier version of this record added "1.5.1 in that run: 46.0 and 56.1 ms"; no kept
+file prints those two numbers (pre-drafting review, 2026-12-03, item N7), so they are
+withdrawn.
 
 Other settings, the 40 g + r fits together (`step_times.py 40 g,r <setting>`, without
 timers; files `step_times_1_5_1_gr_*.txt`, `step_times_final_gr_*.txt`):
 
 | | 1.5.1 | 1.5.2 |
 |---|---:|---:|
-| default | 2.03 s | 1.67 s |
+| default | 2.05 s | 1.67 s |
 | one mask array per band | 4.77 s | 1.67 s |
 | `loose_validity=True` | 5.55 s | 4.80 s |
+
+(The 1.5.1 default was written 2.03 s here before 2026-12-04; the file prints "joint fits
+without timers 2.052 s".)
 
 Where 1.5.2 spends the 1.67 s of the default fits (`step_times_final_gr_default.txt`):
 compiled iterations 0.43 s, cubic-spline coefficients 0.24 s, pooled gradient 0.19 s (of
