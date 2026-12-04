@@ -104,6 +104,8 @@ def extract_forced_photometry(
     variance_map_prepared=False,
     sampling_image=None,
     interpolation_order=1,
+    sclip_low=None,
+    sclip_high=None,
 ):
     """
     Extract forced photometry at a single SMA without fitting.
@@ -124,6 +126,8 @@ def extract_forced_photometry(
         integrator (str): 'mean' or 'median'.
         sclip (float): Sigma clipping threshold.
         nclip (int): Number of sigma clipping iterations.
+        sclip_low, sclip_high (float, optional): Lower / upper thresholds that replace
+            ``sclip`` on that side, as in a free fit (ignored before 1.6.0).
         use_eccentric_anomaly (bool): Whether to use eccentric anomaly sampling mode.
         config (IsosterConfig, optional): Configuration object. When provided,
             harmonic keys are only included if compute_deviations or
@@ -211,9 +215,11 @@ def extract_forced_photometry(
     # Sigma clipping (clip variances in lockstep when present)
     if nclip > 0:
         if variances is not None:
-            phi, intens, _, variances = sigma_clip(phi, intens, sclip, nclip, extra_arrays=[variances])
+            phi, intens, _, variances = sigma_clip(
+                phi, intens, sclip, nclip, sclip_low, sclip_high, extra_arrays=[variances]
+            )
         else:
-            phi, intens, _ = sigma_clip(phi, intens, sclip, nclip)
+            phi, intens, _ = sigma_clip(phi, intens, sclip, nclip, sclip_low, sclip_high)
 
     # The same average of the clipped samples as a free fit reports (1.6.0: with a
     # variance map and the median integrator the median, as in a free fit; the
@@ -291,9 +297,12 @@ def extract_forced_photometry(
         "linear_growth": getattr(config, "linear_growth", _DEFAULT_GRADIENT_CONFIG.linear_growth),
         "integrator": integrator,
         "use_eccentric_anomaly": use_eccentric_anomaly,
-        # Read by compute_harmonic_gradient only: its rings are clipped as this ring was.
+        # Read by compute_gradient and compute_harmonic_gradient: their rings are clipped
+        # as this ring was.
         "sclip": sclip,
         "nclip": nclip,
+        "sclip_low": sclip_low,
+        "sclip_high": sclip_high,
     }
     if debug:
         # The one-sided gradient a free fit would use here, for the diagnostic

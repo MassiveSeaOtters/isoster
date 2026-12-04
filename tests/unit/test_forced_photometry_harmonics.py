@@ -288,3 +288,27 @@ class TestForcedPhotometryHonoursWhatTheCallerAsked:
 
         with pytest.warns(UserWarning, match="simultaneous_harmonics"):
             fit_image(image, config=config, template=template)
+
+    @pytest.mark.parametrize("with_variance_map", [False, True])
+    def test_uses_the_asymmetric_clip_thresholds_of_a_free_fit(self, with_variance_map):
+        """sclip_low / sclip_high were ignored in forced mode: 18.1 error bars from the free fit (U7)."""
+        size = 121
+        centre = (size - 1) / 2.0
+        yy, xx = np.mgrid[:size, :size].astype(float)
+        image = 100.0 * np.exp(-np.hypot(xx - centre, (yy - centre) / 0.7) / 10.0)
+        image += np.random.default_rng(1).normal(0.0, 0.5, image.shape)
+        image[30:33, 70:73] += 300.0
+        mask = np.zeros(image.shape, bool)
+        mask[:, :25] = True
+        variance_map = np.full(image.shape, 0.25) if with_variance_map else None
+        config = IsosterConfig(sma0=10.0, maxsma=50.0, sclip_low=2.0, sclip_high=4.0, nclip=3, compute_deviations=True)
+        free = fit_image(image, mask, config, variance_map=variance_map)
+        forced = fit_image(image, mask, config, template=free, variance_map=variance_map)
+        compared = 0
+        for free_row, forced_row in zip(free["isophotes"], forced["isophotes"]):
+            if free_row["sma"] == 0 or free_row["stop_code"] not in (0, 1, 2):
+                continue
+            compared += 1
+            assert forced_row["intens"] == pytest.approx(free_row["intens"], rel=1e-10, abs=1e-12)
+            assert forced_row["usable_fraction"] == free_row["usable_fraction"]
+        assert compared > 20

@@ -997,6 +997,8 @@ def _fit_image_template_forced(image, mask, config, template_isophotes, variance
                 integrator=config.integrator,
                 sclip=config.sclip,
                 nclip=config.nclip,
+                sclip_low=config.sclip_low,
+                sclip_high=config.sclip_high,
                 use_eccentric_anomaly=config.use_eccentric_anomaly,
                 config=config,
                 variance_map=variance_map,
