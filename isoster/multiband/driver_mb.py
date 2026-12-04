@@ -430,8 +430,10 @@ def _first_isophote_perturbations(
     eps: float,
     pa: float,
     max_retries: int,
+    fix_eps: bool = False,
+    fix_pa: bool = False,
 ) -> List[tuple]:
-    """Mirror :func:`isoster.driver._first_isophote_perturbations`."""
+    """Mirror :func:`isoster.driver._first_isophote_perturbations` (fixed eps / pa held)."""
     schedule = [
         (0.8, eps, pa),
         (1.3, eps, pa),
@@ -448,7 +450,8 @@ def _first_isophote_perturbations(
     for i in range(min(max_retries, len(schedule))):
         sma_factor, eps_new, pa_new = schedule[i]
         sma_new = max(1.0, sma0 * sma_factor)
-        eps_new = min(max(0.0, eps_new), 0.99)
+        eps_new = eps if fix_eps else min(max(0.0, eps_new), 0.99)
+        pa_new = pa if fix_pa else pa_new
         out.append((sma_new, eps_new, pa_new))
     return out
 
@@ -1008,6 +1011,8 @@ def fit_image_multiband(
             config.eps,
             config.pa,
             config.max_retry_first_isophote,
+            fix_eps=config.fix_eps,
+            fix_pa=config.fix_pa,
         )
         for attempt_idx, (sma0_try, eps_try, pa_try) in enumerate(perturbations, start=1):
             retry_geom = {"x0": x0, "y0": y0, "eps": eps_try, "pa": pa_try}
@@ -1099,6 +1104,8 @@ def fit_image_multiband(
                 fit_rescue_ring,
                 _is_acceptable,
                 retry_log,
+                fixed_eps=config.eps if config.fix_eps else None,
+                fixed_pa=config.pa if config.fix_pa else None,
             )
             if rescue is not None:
                 anchor_iso, sma0, rescue_eps, rescue_pa = rescue

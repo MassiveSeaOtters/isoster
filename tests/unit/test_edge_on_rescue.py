@@ -298,3 +298,70 @@ def test_multiband_thin_ring_flag_in_forced_photometry():
     config = IsosterConfigMB(bands=["g", "r"], reference_band="g")
     forced, _ = fit_mb_quietly([image, 2.0 * image], config, template_isophotes=template)
     assert_flag_matches_geometry(forced["isophotes"])
+
+
+# ---------------------------------------------------------------------------
+# Fixed eps / pa are held by the retries and the rescue (U7)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "perturbations", [driver_module._first_isophote_perturbations, driver_mb_module._first_isophote_perturbations]
+)
+def test_retries_never_perturb_a_fixed_eps_or_pa(perturbations):
+    """Before U7 retry 3 set eps to 0.05 and retry 4 rotated pa under fix_eps / fix_pa."""
+    free = perturbations(10.0, 0.4, 0.3, 10)
+    assert {eps for _, eps, _ in free} == {0.4, 0.05} and len({pa for _, _, pa in free}) > 1
+    held = perturbations(10.0, 0.4, 0.3, 10, fix_eps=True, fix_pa=True)
+    assert [sma for sma, _, _ in held] == [sma for sma, _, _ in free]
+    assert all(eps == 0.4 and pa == 0.3 for _, eps, pa in held)
+    eps_only = perturbations(10.0, 0.4, 0.3, 10, fix_eps=True)
+    assert all(eps == 0.4 for _, eps, _ in eps_only)
+    assert [pa for _, _, pa in eps_only] == [pa for _, _, pa in free]
+
+
+def test_rescue_takes_only_the_free_parameter_from_the_moments():
+    image = thin_galaxy(0.8, 0.3, noise=0.0)
+    calls = []
+
+    def fit_ring(sma, geometry):
+        calls.append(geometry)
+        return {"stop_code": 0}
+
+    log = []
+    _first_isophote_moment_rescue(image, None, CENTRE, CENTRE, 6.0, 40.0, fit_ring, lambda iso: True, log, fixed_pa=0.6)
+    assert calls[-1]["pa"] == 0.6 and calls[-1]["eps"] == pytest.approx(0.8, abs=0.03)
+    assert log[-1]["pa"] == 0.6
+    _first_isophote_moment_rescue(image, None, CENTRE, CENTRE, 6.0, 40.0, fit_ring, lambda iso: True, [], fixed_eps=0.2)
+    assert calls[-1]["eps"] == 0.2 and calls[-1]["pa"] == pytest.approx(0.3, abs=0.03)
+    log = []
+    rescue = _first_isophote_moment_rescue(
+        image, None, CENTRE, CENTRE, 6.0, 40.0, lambda s, g: 1 / 0, lambda iso: True, log, fixed_eps=0.2, fixed_pa=0.6
+    )
+    assert rescue is None and log == []
+
+
+@pytest.mark.parametrize("fixed_pa", [0.3, 0.6])
+def test_fixed_pa_is_held_on_every_ring_of_a_rescued_fit(fixed_pa):
+    """Before U7 the rescue replaced the fixed pa by the moment estimate (0.287) on every ring."""
+    config = IsosterConfig(sma0=6.0, maxsma=35.0, fix_pa=True, pa=fixed_pa)
+    result, _ = fit_quietly(thin_galaxy(0.8, 0.3), config)
+    rows = [iso for iso in result["isophotes"] if iso["sma"] > 0]
+    assert all(iso["pa"] == fixed_pa for iso in rows)
+    for entry in result.get("first_isophote_retry_log", []):
+        assert entry["pa"] == fixed_pa
+
+
+def test_fixed_eps_is_held_on_every_ring_of_a_rescued_fit():
+    config = IsosterConfig(sma0=6.0, maxsma=35.0, fix_eps=True, eps=0.2)
+    result, _ = fit_quietly(thin_galaxy(0.8, 0.3), config)
+    assert all(iso["eps"] == 0.2 for iso in result["isophotes"] if iso["sma"] > 0)
+    assert all(entry["eps"] == 0.2 for entry in result["first_isophote_retry_log"])
+
+
+def test_multiband_fixed_pa_is_held_on_every_ring_of_a_rescued_fit():
+    image = thin_galaxy(0.8, 0.3)
+    config = IsosterConfigMB(bands=["g", "r"], reference_band="g", sma0=6.0, maxsma=35.0, fix_pa=True, pa=0.6)
+    result, _ = fit_mb_quietly([image, 2.0 * image], config)
+    assert all(iso["pa"] == 0.6 for iso in result["isophotes"] if iso["sma"] > 0)
+    assert all(entry["pa"] == 0.6 for entry in result["first_isophote_retry_log"])

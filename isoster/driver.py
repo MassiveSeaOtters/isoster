@@ -23,18 +23,21 @@ def _is_acceptable_stop_code(stop_code):
     return stop_code in ACCEPTABLE_STOP_CODES
 
 
-def _first_isophote_perturbations(sma0, eps, pa, max_retries):
+def _first_isophote_perturbations(sma0, eps, pa, max_retries, fix_eps=False, fix_pa=False):
     """Generate perturbed (sma0, eps, pa) tuples for first-isophote retry.
 
     The schedule alternates between smaller/larger sma0 and progressively
     introduces geometry perturbations (near-circular eps, rotated PA).
-    All sma0 values are clamped to >= 1.0 pixel.
+    All sma0 values are clamped to >= 1.0 pixel. A fixed ellipticity or
+    position angle is never perturbed: the fit would hold the perturbed value
+    on every ring.
 
     Args:
         sma0: Original starting semi-major axis.
         eps: Original ellipticity.
         pa: Original position angle in radians.
         max_retries: Number of perturbations to generate.
+        fix_eps, fix_pa: Keep eps / pa at the original value in every retry.
 
     Returns:
         List of (sma0_new, eps_new, pa_new) tuples.
@@ -59,7 +62,8 @@ def _first_isophote_perturbations(sma0, eps, pa, max_retries):
     for i in range(min(max_retries, len(schedule))):
         sma_factor, eps_new, pa_new = schedule[i]
         sma_new = max(1.0, sma0 * sma_factor)
-        eps_new = min(max(0.0, eps_new), 0.99)
+        eps_new = eps if fix_eps else min(max(0.0, eps_new), 0.99)
+        pa_new = pa if fix_pa else pa_new
         result.append((sma_new, eps_new, pa_new))
 
     return result
@@ -574,7 +578,9 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # Retry with perturbed parameters if first isophote failed
     retry_log = []
     if not _is_acceptable_stop_code(first_iso["stop_code"]) and cfg.max_retry_first_isophote > 0:
-        perturbations = _first_isophote_perturbations(sma0, cfg.eps, cfg.pa, cfg.max_retry_first_isophote)
+        perturbations = _first_isophote_perturbations(
+            sma0, cfg.eps, cfg.pa, cfg.max_retry_first_isophote, fix_eps=cfg.fix_eps, fix_pa=cfg.fix_pa
+        )
         for attempt_idx, (sma0_try, eps_try, pa_try) in enumerate(perturbations, start=1):
             retry_geometry = {"x0": x0, "y0": y0, "eps": eps_try, "pa": pa_try}
             candidate = fit_isophote(
@@ -665,6 +671,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
                 fit_rescue_ring,
                 lambda iso: _is_acceptable_stop_code(iso["stop_code"]),
                 retry_log,
+                fixed_eps=cfg.eps if cfg.fix_eps else None,
+                fixed_pa=cfg.pa if cfg.fix_pa else None,
             )
             if rescue is not None:
                 anchor_iso, sma0, rescue_eps, rescue_pa = rescue

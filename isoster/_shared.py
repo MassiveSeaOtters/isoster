@@ -532,7 +532,9 @@ def _second_moment_shape(image, mask, x0, y0, sma):
     return eps, pa
 
 
-def _first_isophote_moment_rescue(image, mask, x0, y0, sma0, maxsma, fit_ring, is_acceptable, retry_log):
+def _first_isophote_moment_rescue(
+    image, mask, x0, y0, sma0, maxsma, fit_ring, is_acceptable, retry_log, fixed_eps=None, fixed_pa=None
+):
     """Last resort for a first isophote that failed from the start and from every retry.
 
     Very flat galaxies fail there because the gradient-error test stops a ring whose trial
@@ -544,6 +546,10 @@ def _first_isophote_moment_rescue(image, mask, x0, y0, sma0, maxsma, fit_ring, i
     ``method="second_moments"``; an attempt whose moments are undefined has ``eps``, ``pa``
     and ``stop_code`` None.
 
+    A fixed ellipticity or position angle (``fix_eps`` / ``fix_pa``) is held: the fit keeps
+    the start value of a fixed parameter on every ring, so the moments may only set the free
+    one. With both fixed the moments have nothing to set and the rescue does not run.
+
     Args:
         image, mask: The image the moments are taken from (the reference band in multi-band).
         x0, y0: Starting centre.
@@ -552,10 +558,14 @@ def _first_isophote_moment_rescue(image, mask, x0, y0, sma0, maxsma, fit_ring, i
         fit_ring: ``fit_ring(sma, geometry) -> isophote dict``; geometry has x0, y0, eps, pa.
         is_acceptable: ``is_acceptable(isophote) -> bool``.
         retry_log: List the attempts are appended to.
+        fixed_eps, fixed_pa: The configured value of a parameter the fit holds fixed, which
+            replaces the moment estimate; None for a free parameter.
 
     Returns:
         ``(isophote, sma, eps, pa)`` of the first acceptable ring, or None.
     """
+    if fixed_eps is not None and fixed_pa is not None:
+        return None
     for factor in MOMENT_RESCUE_SMA_FACTORS:
         sma = max(1.0, float(sma0) * factor)
         if factor > 1.0 and sma > maxsma:
@@ -565,7 +575,8 @@ def _first_isophote_moment_rescue(image, mask, x0, y0, sma0, maxsma, fit_ring, i
         if shape is None:
             retry_log.append(dict(entry, eps=None, pa=None, stop_code=None))
             continue
-        eps, pa = shape
+        eps = shape[0] if fixed_eps is None else float(fixed_eps)
+        pa = shape[1] if fixed_pa is None else float(fixed_pa)
         candidate = fit_ring(sma, {"x0": x0, "y0": y0, "eps": eps, "pa": pa})
         retry_log.append(dict(entry, eps=eps, pa=pa, stop_code=int(candidate["stop_code"])))
         if is_acceptable(candidate):
