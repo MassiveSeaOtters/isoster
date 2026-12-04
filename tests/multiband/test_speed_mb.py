@@ -369,7 +369,9 @@ def test_compiled_iteration_clips_each_band_and_keeps_the_common_samples(bands):
 def test_compiled_iteration_does_not_fit_a_ring_with_too_few_samples(bands):
     images, _, variances = bands
     mask = np.ones(SHAPE, dtype=bool)
-    mask[96:101, 112:125] = False  # leaves 7 of the 64 samples of this ring: one short of 6 + 2 bands
+    # Leaves 7 of the 64 samples of this ring, one short of 6 + 2 bands (1.6.0: a sample
+    # whose 2 x 2 neighbours touch the mask is dropped, so the window is a row wider).
+    mask[95:101, 112:125] = False
     image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, variances)
     stacks = (image_stack, masks_resolved, var_stack, *prepare_sampling_stack(image_stack, "cubic"))
     angles, intens, _, n_valid, coeffs, covariance, rms, weighted_rms = _compiled_iteration(
@@ -675,7 +677,7 @@ def test_ring_statistics_are_those_of_the_separate_calls(bands, interpolation, u
             assert scatters[band] == np.std(intens[band])
     # Two samples left: no clipping pass runs on fewer than three, however tight the limits.
     few_mask = np.ones(SHAPE, dtype=bool)
-    few_mask[99:101, 112:125] = False
+    few_mask[98:101, 112:125] = False  # 1.6.0: samples touching the mask are dropped
     few_stack, few_masks, few_var = prepare_inputs(images, few_mask, variances if use_variance else None)
     few_arguments = compiled_read_arguments(
         few_stack, few_masks, few_var, *prepare_sampling_stack(few_stack, interpolation)

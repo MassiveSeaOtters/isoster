@@ -136,9 +136,10 @@ def mask_non_finite_pixels(image, mask, interpolation="bilinear"):
 
     A bilinear read returns NaN for any sample that touches a non-finite pixel, so
     such pixels exclude themselves. The cubic coefficients are built with those
-    pixels zeroed (see :func:`prepare_sampling_image`), which would read a hole as
-    flux; flagging the pixels in the mask, which is read at the nearest pixel,
-    restores the exclusion. ``None`` stays ``None`` when the image is finite.
+    pixels filled (see :func:`prepare_sampling_image`), which would read a hole as
+    flux; flagging the pixels in the mask, which drops every sample whose 2 x 2
+    footprint touches one (:func:`_footprint_touches_mask`), restores the
+    exclusion, as a bilinear read and the multi-band cubic read exclude them. ``None`` stays ``None`` when the image is finite.
     """
     if interpolation == "bilinear":
         return mask
@@ -185,25 +186,37 @@ def fill_non_finite_pixels(image):
     return image[tuple(nearest)]
 
 
-def _nearest_pixel_is_masked(mask, x, y):
-    """Return True for every sample whose nearest pixel is masked.
+def _footprint_touches_mask(mask, x, y):
+    """Return True for every sample whose bilinear footprint holds a masked pixel.
 
-    The nearest pixel is ``floor(coordinate + 0.5)``, the rule of
-    ``scipy.ndimage.map_coordinates(order=0)``, which this lookup replaces: it
-    gives the same answer inside the image, needs no float copy of the mask, and
-    costs about half the time. Outside the image the returned value is
-    arbitrary (indices are clipped); the caller must reject those samples
-    itself, which :func:`extract_isophote_data` does through the NaN the image
-    read returns there.
+    The footprint is the 2 x 2 pixels a bilinear read blends, laid out as
+    ``map_coordinates(order=1)`` lays it out (on the last row or column it
+    shifts to the last two cells; see :func:`_bilinear_support_is_valid`). A
+    sample is masked when any of them is, which is also how a NaN pixel drops
+    the samples around it, in a bilinear read and in the multi-band cubic read.
+    Until 1.6.0 only the nearest pixel was tested, so a bilinear sample could
+    blend a masked value with up to half its weight. Outside the image the
+    returned value is arbitrary (indices are clipped); the caller must reject
+    those samples itself, which :func:`extract_isophote_data` does through the
+    NaN the image read returns there.
 
     A boolean mask is used as it is. In any other dtype every non-zero value is
     masked, NaN included: the rule of the command line (``astype(bool)``) and of
     :func:`isoster.driver.fit_image`, which converts such masks to boolean once.
     """
-    # Truncation equals floor for every coordinate above -0.5, i.e. inside the image.
-    flat_index = (y + 0.5).astype(np.intp) * mask.shape[1] + (x + 0.5).astype(np.intp)
-    values = mask.reshape(-1).take(flat_index, mode="clip")
-    return values if values.dtype == np.bool_ else values != 0
+    height, width = mask.shape
+    # Truncation equals floor for every coordinate inside the image.
+    row0 = np.minimum(y.astype(np.intp), max(height - 2, 0))
+    col0 = np.minimum(x.astype(np.intp), max(width - 2, 0))
+    row1 = np.minimum(row0 + 1, height - 1)
+    col1 = np.minimum(col0 + 1, width - 1)
+    flat = mask.reshape(-1)
+    touched = np.zeros(x.shape, dtype=bool)
+    for rows in (row0, row1):
+        for cols in (col0, col1):
+            values = flat.take(rows * width + cols, mode="clip")
+            touched |= values if values.dtype == np.bool_ else values != 0
+    return touched
 
 
 def ring_sample_count(sma):
@@ -295,7 +308,7 @@ def extract_isophote_data(
     # removes it whatever the mask lookup returns there.
     valid = np.isfinite(intens)
     if mask is not None:
-        valid &= ~_nearest_pixel_is_masked(mask, x, y)
+        valid &= ~_footprint_touches_mask(mask, x, y)
 
     # Sample variance map if provided.
     # A variance that is not finite or not strictly positive carries no usable

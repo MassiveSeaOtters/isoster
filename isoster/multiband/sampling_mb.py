@@ -20,7 +20,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.ndimage import map_coordinates, spline_filter
 
-from .._shared import _prepare_mask_float
+from .._shared import _fill_masked_variance, _prepare_mask_float
 from ..numba_kernels import compute_ellipse_coords
 from ..sampling import fill_non_finite_pixels
 from .numba_kernels_mb import (
@@ -322,6 +322,7 @@ def _resolve_variance_maps(
     n_bands: int,
     h: int,
     w: int,
+    masks_resolved: Optional[List[Optional[NDArray[np.float64]]]] = None,
 ) -> Optional[List[NDArray[np.float64]]]:
     """
     Normalize variance_maps input into a list of length B (or None).
@@ -336,17 +337,34 @@ def _resolve_variance_maps(
     the stacks handed to the sampler are always pre-marked, and NaN
     propagates through interpolation on its own.
 
+    With ``masks_resolved`` (1.6.0), the entries under each band's mask first take
+    the nearest unmasked ones (:func:`isoster._shared._fill_masked_variance`), so
+    a value under a mask neither enters a read nor raises a warning.
+
     Returns ``None`` when the user passed ``None`` (OLS mode signal).
     Otherwise returns a list of B ``(H, W)`` float64 arrays.
     """
     if variance_maps is None:
         return None
+    if masks_resolved is None:
+        masks_resolved = [None] * n_bands
+
+    def under_masks_filled(v: NDArray[np.floating], mask_b: Optional[NDArray[np.float64]]) -> NDArray[np.floating]:
+        return v if mask_b is None else _fill_masked_variance(np.asarray(v, dtype=np.float64), mask_b != 0)
 
     if isinstance(variance_maps, np.ndarray):
         if variance_maps.shape != (h, w):
             raise ValueError(f"variance_maps ndarray shape {variance_maps.shape} does not match images shape {(h, w)}")
-        v_f = _mark_invalid_variance(variance_maps, "variance_maps (broadcast)")
-        return [v_f] * n_bands
+        if all(mask_b is masks_resolved[0] for mask_b in masks_resolved):
+            v_f = _mark_invalid_variance(
+                under_masks_filled(variance_maps, masks_resolved[0]), "variance_maps (broadcast)"
+            )
+            return [v_f] * n_bands
+        # One map for bands with different masks: one filled copy per band.
+        return [
+            _mark_invalid_variance(under_masks_filled(variance_maps, mask_b), "variance_maps (broadcast)")
+            for mask_b in masks_resolved
+        ]
 
     if len(variance_maps) != n_bands:
         raise ValueError(f"variance_maps list length must equal n_bands ({n_bands}); got {len(variance_maps)}")
@@ -363,7 +381,7 @@ def _resolve_variance_maps(
             raise TypeError(f"variance_maps[{i}] must be a numpy ndarray, got {type(v).__name__}")
         if v.shape != (h, w):
             raise ValueError(f"variance_maps[{i}] shape {v.shape} does not match images shape {(h, w)}")
-        out.append(_mark_invalid_variance(v, f"variance_maps[{i}]"))
+        out.append(_mark_invalid_variance(under_masks_filled(v, masks_resolved[i]), f"variance_maps[{i}]"))
     return out
 
 
@@ -640,7 +658,12 @@ def prepare_inputs(
     image_stack = _stack_images(images)
     n_bands, h, w = image_stack.shape
     masks_resolved = _resolve_masks(masks, n_bands, h, w)
-    var_list = _resolve_variance_maps(variance_maps, n_bands, h, w)
+    # The values under a band's mask enter no read (1.6.0): a masked pixel becomes
+    # a NaN pixel (see isoster._shared._blank_masked_pixels). image_stack is a copy.
+    for band_index, mask_b in enumerate(masks_resolved):
+        if mask_b is not None:
+            image_stack[band_index][mask_b != 0] = np.nan
+    var_list = _resolve_variance_maps(variance_maps, n_bands, h, w, masks_resolved)
     var_stack: Optional[NDArray[np.float64]] = None
     if var_list is not None:
         var_stack = np.stack(var_list, axis=0)

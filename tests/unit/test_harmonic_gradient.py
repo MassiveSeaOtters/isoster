@@ -270,10 +270,10 @@ def test_ring_stopped_for_too_many_clipped_samples_keeps_its_errors_and_columns(
 
 
 def test_nan_in_a_float_mask_counts_as_masked():
-    from isoster.sampling import _nearest_pixel_is_masked
+    from isoster.sampling import _footprint_touches_mask
 
     mask = np.zeros((5, 5))
     mask[2, 3] = np.nan
     mask[1, 1] = 0.7
-    x, y = np.array([3.2, 1.0, 0.0]), np.array([1.9, 1.4, 0.0])
-    assert _nearest_pixel_is_masked(mask, x, y).tolist() == [True, True, False]
+    x, y = np.array([3.2, 1.0, 0.0]), np.array([1.9, 1.4, 3.0])
+    assert _footprint_touches_mask(mask, x, y).tolist() == [True, True, False]

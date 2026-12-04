@@ -4,6 +4,8 @@ from pathlib import Path
 import numpy as np
 
 from ._shared import (
+    _blank_masked_pixels,
+    _fill_masked_variance,
     _first_isophote_moment_rescue,
     _flag_minor_axis_below_one_pixel,
     _prepare_input_image,
@@ -421,6 +423,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # array's mask joins the mask, and a mask of the wrong shape is an error.
     image, masked_pixels = _prepare_input_image(image)
     mask = _prepare_input_mask(mask, image.shape, masked_pixels)
+    # The values under the mask enter no read: a masked pixel becomes a NaN pixel.
+    image = _blank_masked_pixels(image, mask)
 
     # The LSB auto-lock detector needs grad / grad_error populated on each
     # outward isophote dict, which only happens when debug=True. The config
@@ -460,8 +464,10 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
         if variance_map.shape != image.shape:
             raise ValueError(f"variance_map shape {variance_map.shape} does not match image shape {image.shape}")
 
-        # Work on a copy to avoid mutating the caller's array
-        variance_map = variance_map.astype(np.float64, copy=True)
+        # Work on a copy to avoid mutating the caller's array. The entries under the
+        # mask take the nearest unmasked ones before the checks below, so a value
+        # under the mask neither enters a read nor raises a warning.
+        variance_map = _fill_masked_variance(variance_map.astype(np.float64, copy=True), mask)
 
         non_finite = ~np.isfinite(variance_map)
         n_non_finite = int(np.sum(non_finite))

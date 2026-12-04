@@ -554,8 +554,14 @@ def _ring_iteration_numba(
         # Written so that a NaN position is rejected too.
         if not (x >= 0.0 and x <= width - 1 and y >= 0.0 and y <= height - 1):
             continue
-        if use_mask and mask[int(y + 0.5), int(x + 0.5)]:
-            continue
+        if use_mask:
+            # The 2 x 2 footprint of a bilinear read, as sampling._footprint_touches_mask.
+            row0 = min(int(y), max(height - 2, 0))
+            col0 = min(int(x), max(width - 2, 0))
+            row1 = min(row0 + 1, height - 1)
+            col1 = min(col0 + 1, width - 1)
+            if mask[row0, col0] or mask[row0, col1] or mask[row1, col0] or mask[row1, col1]:
+                continue
         value = _interpolate_pixel(image, y, x, order, weights_y, weights_x)
         if not np.isfinite(value):
             continue

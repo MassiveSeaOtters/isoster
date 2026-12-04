@@ -255,7 +255,7 @@ def test_forced_photometry_of_one_sample_has_no_error_bar():
     """One sample has no scatter: its intens_err was 0.0, which reads as exact (C15)."""
     image = _galaxy()
     mask = np.ones(image.shape, dtype=bool)
-    mask[50, 70] = False
+    mask[50:52, 70:72] = False  # the 2 x 2 footprint of the sample at (70, 50)
     result = extract_forced_photometry(image, mask, 50.0, 50.0, sma=20.0, eps=0.0, pa=0.0)
     assert np.isfinite(result["intens"])
     assert np.isnan(result["intens_err"])

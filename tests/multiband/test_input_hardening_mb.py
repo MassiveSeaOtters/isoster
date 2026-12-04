@@ -227,7 +227,7 @@ def _wedge_ring_image():
     image += np.random.default_rng(0).normal(0.0, 0.5, image.shape)
     radius = np.hypot(xx - centre, yy - centre)
     angle = np.arctan2(yy - centre, xx - centre)
-    mask = ~((np.abs(angle) < 0.06) & (radius > 15)) & (radius > 12)
+    mask = ~((np.abs(angle) < 0.12) & (radius > 15)) & (radius > 12)
     template = [{"sma": sma, "x0": centre, "y0": centre, "eps": 0.0, "pa": 0.0} for sma in (5.0, 10.0, 20.0)]
     return image, mask, template
 

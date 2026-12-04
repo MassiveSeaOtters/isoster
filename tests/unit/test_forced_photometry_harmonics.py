@@ -212,17 +212,19 @@ class TestForcedPhotometryRefusesToNormalizeByAFallback:
     def test_a_ring_with_too_few_samples_is_stop_code_3_not_a_measurement(self):
         """Fewer than six usable samples: flagged like a free fit, and no solve attempted.
 
-        Before 1.6.0 this sliver (three samples) came back with stop code 0 and
+        Before 1.6.0 such a sliver (three samples then; five since samples whose
+        2 x 2 footprint touches the mask are dropped) came back with stop code 0 and
         valid True, its harmonics from a singular solve (review C15). The
         singular solve itself is covered by test_compute_deviations_singular_matrix.
         """
         image, centre = _planted_harmonic_image()
         yy, xx = np.mgrid[: image.shape[0], : image.shape[1]]
         theta = np.arctan2(yy - centre, xx - centre)
-        mask = np.abs(((theta + np.pi) % (2.0 * np.pi)) - np.pi) > 0.02
+        mask = np.abs(((theta + np.pi) % (2.0 * np.pi)) - np.pi) > 0.07
         config = _config(centre)
 
         result = extract_forced_photometry(image, mask, centre, centre, sma=30.0, eps=0.3, pa=0.0, config=config)
+        assert 0 < round(result["usable_fraction"] * 188) < 6
 
         assert result["stop_code"] == 3
         assert result["valid"] is False

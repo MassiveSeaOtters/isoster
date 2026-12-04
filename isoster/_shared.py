@@ -186,6 +186,48 @@ def _prepare_input_mask(mask, image_shape, masked_pixels=None, label="mask"):
     return mask
 
 
+def _blank_masked_pixels(image, mask):
+    """Return ``image`` with NaN under ``mask`` (True = bad), so a masked pixel is read as a NaN pixel.
+
+    Every read then excludes the values under the mask by the rule it already applies
+    to NaN pixels (1.6.0). Without this the mask was only tested at a sample's nearest
+    pixel, while the reads use more: a bilinear sample blends its 2 x 2 neighbours, and
+    the cubic spline was built over the whole image, so the values under a mask (a
+    saturated star, a sentinel such as -999 or the 1e20 fill of a masked array) reached
+    samples up to about 8 px away. As NaN, they drop the bilinear samples that touch
+    them, and the cubic spline is built with them replaced by the nearest unmasked
+    value (:func:`isoster.sampling.fill_non_finite_pixels`). The image is copied only
+    when the mask hides a finite pixel; without a mask it is returned as is.
+    """
+    if mask is None:
+        return image
+    hidden = mask & np.isfinite(image)
+    if not hidden.any():
+        return image
+    image = image.copy()
+    image[hidden] = np.nan
+    return image
+
+
+def _fill_masked_variance(variance_map, mask):
+    """Return ``variance_map`` with each entry under ``mask`` replaced by the nearest unmasked one (1.6.0).
+
+    The variance map is read bilinearly, so a sample next to a mask blended the
+    variance under it, whatever it was (a saturated star's, or an invalid one that then
+    dropped the sample). The cubic read gives such a sample the nearest unmasked pixel
+    values (:func:`_blank_masked_pixels`); their variances are the nearest unmasked
+    variances, which is what this puts under the mask. Bilinear samples that touch the
+    mask are dropped by the image read anyway. Returned as is without a mask, or when
+    every pixel is masked.
+    """
+    if mask is None or not mask.any() or mask.all():
+        return variance_map
+    from scipy.ndimage import distance_transform_edt
+
+    nearest = distance_transform_edt(mask, return_distances=False, return_indices=True)
+    return variance_map[tuple(nearest)]
+
+
 # ---------------------------------------------------------------------------
 # Mask / Tikhonov helpers (originally in isoster.fitting)
 # ---------------------------------------------------------------------------
