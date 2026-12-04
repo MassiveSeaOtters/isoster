@@ -15,6 +15,7 @@ from ._shared import (  # noqa: F401
     _weighted_mean_variance,
 )
 from .config import IsosterConfig
+from .intensity_error import intensity_error_with_geometry
 
 # Import numba-accelerated kernels (with numpy fallback)
 from .numba_kernels import build_harmonic_matrix, clip_ring_values, harmonic_model, ring_iteration
@@ -189,6 +190,7 @@ def extract_forced_photometry(
             "intens": np.nan,
             "rms": np.nan,
             "intens_err": np.nan,
+            "intens_err_with_geometry": np.nan,
             "usable_fraction": 0.0,
             "x0_err": 0.0,
             "y0_err": 0.0,
@@ -223,6 +225,21 @@ def extract_forced_photometry(
     if variances is None and len(intens) < 2:
         # One sample has no scatter to measure; 0.0 would read as certainty.
         intens_err = np.nan
+    # The geometry is given, not fitted: only the samples' shared pixels enter
+    # (intensity_error_with_geometry with nothing free), on the same clipped samples.
+    intens_err_fixed, intens_err_geometry = intensity_error_with_geometry(
+        sampling_image.shape,
+        interpolation_order,
+        {"x0": x0, "y0": y0, "sma": sma, "eps": eps, "pa": pa},
+        phi,
+        intens,
+        variances=variances,
+        variance_map=variance_map,
+        use_eccentric_anomaly=use_eccentric_anomaly,
+        integrator=integrator,
+        free=(False, False, False),
+        noise_floor=config.sigma_bg if config is not None else None,
+    )
 
     # Like a free fit, a ring needs MIN_RING_SAMPLES usable samples after clipping
     # (stop code 3 otherwise). Its statistic is still reported, from the samples
@@ -238,6 +255,7 @@ def extract_forced_photometry(
         "intens": intensity,
         "rms": rms,
         "intens_err": intens_err,
+        "intens_err_with_geometry": intens_err_geometry,
         "usable_fraction": len(intens) / ring_sample_count(sma),
         "x0_err": 0.0,
         "y0_err": 0.0,
@@ -334,6 +352,7 @@ def extract_forced_photometry(
             {
                 "ndata": len(intens),
                 "nflag": 0,
+                "intens_err_fixed_geometry": intens_err_fixed,
                 "intens_fit_intercept": np.nan,  # no harmonic fit of the intensity here
                 "grad": gradient if gradient is not None else np.nan,
                 "grad_error": gradient_error if gradient_error is not None else np.nan,
@@ -1402,6 +1421,36 @@ def _store_ring_average(best_geometry, intens, variances, integrator, noise_floo
         )
 
 
+def _store_intensity_error_with_geometry(best_geometry, angles, intens, variances, integrator, design_orders, ring):
+    """Store ``intens_err_with_geometry`` (and, in debug, ``intens_err_fixed_geometry``).
+
+    Computed once per ring, like :func:`_store_ring_average`, for the iteration the ring
+    reports: its ellipse, its samples after clipping, and the design of its harmonic fit
+    (``design_orders``: the extra orders of an ISOFIT ``in_loop`` fit). ``ring`` holds
+    what does not change between iterations (see :func:`fit_isophote`). See
+    :mod:`isoster.intensity_error`. ``intens`` is None when no iteration became the best.
+    """
+    if intens is None:
+        return
+    error_fixed, error_with_geometry = intensity_error_with_geometry(
+        ring["shape"],
+        ring["order"],
+        best_geometry,
+        angles,
+        intens,
+        variances=variances,
+        variance_map=ring["variance_map"],
+        use_eccentric_anomaly=ring["use_eccentric_anomaly"],
+        extra_orders=design_orders,
+        integrator=integrator,
+        free=ring["free"],
+        noise_floor=ring["noise_floor"],
+    )
+    best_geometry["intens_err_with_geometry"] = error_with_geometry
+    if ring["debug"]:
+        best_geometry["intens_err_fixed_geometry"] = error_fixed
+
+
 def _store_geometry_errors(best_geometry, best_error_inputs):
     """Compute the geometry errors of the best iteration and store them in best_geometry.
 
@@ -1470,6 +1519,17 @@ def fit_isophote(
     # (sampling_cubic_max_sma) may fall back to bilinear reads.
     if interpolation_order != 1 and (sma < cfg.sampling_cubic_min_sma or 0 < cfg.sampling_cubic_max_sma < sma):
         sampling_image, interpolation_order = image, 1
+    # What intens_err_with_geometry needs besides the best iteration's samples: how the
+    # ring is read, and which geometry parameters the fit moves.
+    error_ring = {
+        "shape": sampling_image.shape,
+        "order": interpolation_order,
+        "variance_map": variance_map,
+        "use_eccentric_anomaly": cfg.use_eccentric_anomaly,
+        "free": (not cfg.fix_center, not cfg.fix_eps, not cfg.fix_pa),
+        "noise_floor": cfg.sigma_bg,
+        "debug": cfg.debug,
+    }
 
     maxit = cfg.maxit
     conver = cfg.conver
@@ -1532,6 +1592,7 @@ def fit_isophote(
     best_integrator = integrator
     best_gradient_relative_error = None
     best_variances = None
+    best_design_orders = ()
 
     # Geometry convergence tracking
     prev_geom = (x0, y0, eps, pa)
@@ -1685,6 +1746,15 @@ def fit_isophote(
                 # are filled in here.
                 _store_geometry_errors(best_geometry, best_error_inputs)
                 _store_ring_average(best_geometry, best_intens, best_variances, best_integrator, cfg.sigma_bg)
+                _store_intensity_error_with_geometry(
+                    best_geometry,
+                    best_angles,
+                    best_intens,
+                    best_variances,
+                    best_integrator,
+                    best_design_orders,
+                    error_ring,
+                )
                 if debug:
                     best_geometry["grad_harmonic"] = np.nan
                 best_geometry["stop_code"], best_geometry["niter"] = 1, niter  # STOP_CODE 1: Too many flagged pixels
@@ -1699,6 +1769,7 @@ def fit_isophote(
                     "intens": np.nan,
                     "rms": np.nan,
                     "intens_err": np.nan,
+                    "intens_err_with_geometry": np.nan,
                     "usable_fraction": actual_points / n_samples,
                     "stop_code": 1,
                     "niter": niter,  # STOP_CODE 1: Too many flagged pixels
@@ -1712,6 +1783,7 @@ def fit_isophote(
                         {
                             "ndata": actual_points,
                             "nflag": total_points - actual_points,
+                            "intens_err_fixed_geometry": np.nan,
                             "intens_fit_intercept": np.nan,
                             "grad": np.nan,
                             "grad_error": np.nan,
@@ -1937,6 +2009,7 @@ def fit_isophote(
                 "intens": np.nan,  # filled by _store_ring_average
                 "rms": rms,
                 "intens_err": np.nan,
+                "intens_err_with_geometry": np.nan,  # filled by _store_intensity_error_with_geometry
                 "usable_fraction": actual_points / n_samples,
                 "x0_err": x0_err,
                 "y0_err": y0_err,
@@ -1957,6 +2030,7 @@ def fit_isophote(
             best_integrator = eff_integrator
             best_gradient_relative_error = gradient_relative_error
             best_variances = variances.copy() if variances is not None else None
+            best_design_orders = tuple(harmonic_orders) if use_isofit_in_loop else ()
             # ISOFIT in_loop: keep the raw higher-order amplitudes of the joint fit
             # (image flux units). They are divided by sma * |harmonic gradient|
             # once, after the loop.
@@ -1980,6 +2054,7 @@ def fit_isophote(
                     {
                         "ndata": actual_points,
                         "nflag": total_points - actual_points,
+                        "intens_err_fixed_geometry": np.nan,
                         "intens_fit_intercept": y0_fit,
                         "grad": gradient,
                         "grad_error": gradient_error if gradient_error is not None else np.nan,
@@ -2162,6 +2237,7 @@ def fit_isophote(
             "intens": np.nan,
             "rms": np.nan,
             "intens_err": np.nan,
+            "intens_err_with_geometry": np.nan,
             "usable_fraction": actual_points / n_samples,
             "x0_err": 0.0,
             "y0_err": 0.0,
@@ -2181,6 +2257,7 @@ def fit_isophote(
                 {
                     "ndata": 0,
                     "nflag": 0,
+                    "intens_err_fixed_geometry": np.nan,
                     "intens_fit_intercept": np.nan,
                     "grad": np.nan,
                     "grad_error": np.nan,
@@ -2195,6 +2272,9 @@ def fit_isophote(
 
     _store_geometry_errors(best_geometry, best_error_inputs)
     _store_ring_average(best_geometry, best_intens, best_variances, best_integrator, cfg.sigma_bg)
+    _store_intensity_error_with_geometry(
+        best_geometry, best_angles, best_intens, best_variances, best_integrator, best_design_orders, error_ring
+    )
 
     # Harmonics are kept only on converged rings (stop 0, 2) whose gradient passes the
     # fitter's own test. Permissive geometry, the one tolerated exceedance and inward

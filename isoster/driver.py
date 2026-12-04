@@ -295,10 +295,14 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
     # parity, review M12). OLS: 0.0 (a single sample admits no internal
     # error estimate).
     intens_err = 0.0
+    # One pixel read as it is: the map's error is exact, and without a map there is
+    # nothing to estimate the noise from (NaN, where intens_err keeps its 0.0).
+    intens_err_with_geometry = np.nan
     if valid and variance_map is not None:
         v = float(np.asarray(variance_map)[iy, ix])
         if np.isfinite(v) and v > 0.0:
             intens_err = float(np.sqrt(v))
+            intens_err_with_geometry = intens_err
 
     result = {
         "x0": x0,
@@ -309,6 +313,7 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
         "intens": val if valid else np.nan,
         "rms": 0.0,
         "intens_err": intens_err,
+        "intens_err_with_geometry": intens_err_with_geometry,
         # One pixel, not a ring: usable or not.
         "usable_fraction": 1.0 if valid else 0.0,
         "x0_err": 0.0,
@@ -333,6 +338,7 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
             {
                 "ndata": 1 if valid else 0,
                 "nflag": 0,
+                "intens_err_fixed_geometry": intens_err_with_geometry,
                 "intens_fit_intercept": np.nan,
                 "grad": np.nan,
                 "grad_error": np.nan,
