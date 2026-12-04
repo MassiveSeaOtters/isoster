@@ -98,6 +98,15 @@ Supporting documents, in order of events:
   with it. Harmonic amplitudes in every earlier record were measured with the one-sided
   gradient.
 
+- [Isophotes of flat (edge-on) galaxies](reference/2026-12-04-edge-on-isophotes.md):
+  study on 1.5.3 of why the first ring of a galaxy with ellipticity 0.7 or more fails
+  (the gradient-error test measures the trial ring's shape error, not the noise; one-ring
+  clipping at 0.9 and above), the options tested on 288 flat and 240 normal synthetic
+  galaxies, 8 real edge-on disks and 20 flat SGA-2020 galaxies, and accuracy limits
+  (sampling weights, thin rings, PSF, axis cuts). Its first section records what 1.6.0
+  adopted (two-ring clipping, the moment rescue, the thin-ring flag; the noise-based
+  gradient error declined) and the numbers measured again on 1.6.0.
+
 Round-1 reports are kept in [`reference/round1-no-psf/`](reference/round1-no-psf/README.md)
 with a note on what carries over (the timing benchmark, the AutoProf setup corrections,
 the evaluation definitions). The round-1 campaign data stay on the external disk; whether

@@ -283,6 +283,27 @@ pre-merge review pass.
     and forced multi-band rows would need only the per-band fixed-geometry part.
     Recorded as future work.
 
+16. **Very flat galaxies: the moment rescue (1.6.0).** Without variance maps
+    the joint first ring of a very flat galaxy fails from the default start
+    for the same reason as single-band (the gradient error is the scatter of
+    the ring's samples, which on a trial ring much rounder than the galaxy is
+    the galaxy, not noise; `docs/03-algorithm.md`, "First isophote of very
+    flat galaxies"). After the retries and probes have failed, and only when
+    `max_retry_first_isophote > 0`, the driver refits the joint first ring
+    from the second moments of the **reference band**
+    (`config.reference_band`, with its resolved mask) at `sma0` and
+    `2 * sma0`. A success sets `result['first_isophote_moment_rescue']`
+    and warns `FIRST_ISOPHOTE_MOMENT_RESCUE (multiband)`; attempts are logged
+    in `first_isophote_retry_log` with `method="second_moments"`. On a
+    two-band version of the synthetic flat suite (288 galaxies, ellipticity
+    0.6–0.95, no variance maps) first-ring failures fell from 165 to 0 and good
+    fits rose from 120 to 285; the 240 normal galaxies and every flat galaxy
+    that already worked are identical ring for ring
+    (`outputs/benchmark_prepaper_fixes/u5/suite_summary_flat_mb.log`). The
+    moments come from one band; a reference band that is much shallower or
+    differently shaped than the others gives a worse start, which the joint
+    fit then has to correct.
+
 ## What it does
 
 `isoster.multiband.fit_image_multiband` fits elliptical isophotes
@@ -610,7 +631,11 @@ Each isophote row carries shared columns and per-band-suffixed columns:
 
 - Shared: `sma, x0, y0, eps, pa, x0_err, y0_err, eps_err, pa_err,
   stop_code, niter, rms, valid, use_eccentric_anomaly, ndata, nflag,
-  tflux_e, tflux_c, npix_e, npix_c`. Under shared validity `ndata` is
+  tflux_e, tflux_c, npix_e, npix_c, minor_axis_below_one_pixel`
+  (the last, 1.6.0: `sma * (1 - eps) < 1` px, a ring too thin to resolve
+  the light across its minor axis, whose eps is biased low; one column,
+  since the geometry is shared; on every row, forced photometry and the
+  central pixel included). Under shared validity `ndata` is
   the per-ring kept-sample count and `nflag` the sigma-clipped count.
   Under loose validity the per-band kept sets differ, so both are sums
   over bands: `ndata` is the total kept samples used by the joint solve

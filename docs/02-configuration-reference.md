@@ -235,7 +235,7 @@ Sampling mode for high-ellipticity isophotes.
 
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
-| `use_eccentric_anomaly` | `False` | `bool` | Step the eccentric anomaly (psi) uniformly instead of the position angle, distributing samples more evenly around an elongated ellipse. |
+| `use_eccentric_anomaly` | `False` | `bool` | Step the eccentric anomaly (psi) uniformly instead of the position angle, distributing samples more evenly around an elongated ellipse. Recommended for edge-on and other very flat galaxies: on 8 real edge-on disks the median \|eps − catalogue\| was 0.096 with polar-angle sampling and 0.025 with this (user guide, "Very flat (edge-on) galaxies"). |
 | `sampling_interpolation` | `"cubic"` | `str` | How ring samples are read from the image. `cubic` (default since 1.1.0): a prefiltered cubic B-spline computed once per image, exact at pixel centres and close to the profile between them. `bilinear` (default before 1.1.0): the four surrounding pixels, which overestimates a steep convex profile between pixel centres. On PSF-convolved mocks (harmonic-off log-linear models, isoster 1.2.2 renderer) the cubic read halves the truth error of single-Sersic ellipticals (1.268 → 0.620 %) and lowers that of barred disks by 25 % (1.462 → 1.098 %), with no failures; it is more than 20 % worse on 4 of 2,637 inputs, all on the noisiest images, where a cubic read being about 20 % noisier than a bilinear one outweighs its smaller bias. Cost: about twice the per-ring read time, which is 1 to 3 % of a whole fit at the campaign medians (harmonics on) and up to about 50 % on a bare fit of a small image where the ring reads dominate, plus a one-time spline prefilter of the whole image at about 20 ms per megapixel (4 ms for a 500 px cutout, 0.37 s for a 4000 px frame), so fit cutouts rather than full mosaics. See `docs/publication/reference/2026-10-11-round2-combined-summary.md` and the 2026-11-29 rescore (`2026-11-29-round2-rescore-1-2-2.md`). Multi-band fits read with the same kernel through `IsosterConfigMB.sampling_interpolation`. Non-finite pixels are excluded from the rings through the mask and replaced by their nearest finite neighbour before the prefilter, so a hole disturbs nearby rings no more than under a bilinear read (0.03 % against 0.15 % if it were zeroed). |
 | `sampling_cubic_min_sma` | `0.0` | `float` | In `cubic` mode, rings with sma below this value (pixels) are still read bilinearly, which avoids spline ringing around a core sharper than the pixel grid. `0` uses cubic everywhere. |
 | `sampling_cubic_max_sma` | `0.0` | `float` | In `cubic` mode, rings with sma above this value (pixels) are read bilinearly. A bilinear read averages the four surrounding pixels and carries about 20 % less noise than a cubic read (`benchmarks/exhausted/analysis/ring_noise_response.py`), with no bias where the profile is flat on the pixel scale. `0` keeps cubic out to the last ring. Needs a size prior; prefer the two self-contained triggers below. |
@@ -518,7 +518,7 @@ the driver retry with perturbed starting conditions before declaring failure.
 
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
-| `max_retry_first_isophote` | `3` | `int` (0-20) | Maximum retry attempts for the first isophote when it fails (stop code not in `{0, 1, 2}`). Each attempt perturbs `sma0` and/or the initial geometry (`eps`, `pa`). `0` disables retry. The schedule holds 10 entries, so values above 10 add nothing. |
+| `max_retry_first_isophote` | `3` | `int` (0-20) | Maximum retry attempts for the first isophote when it fails (stop code not in `{0, 1, 2}`). Each attempt perturbs `sma0` and/or the initial geometry (`eps`, `pa`). The schedule holds 10 entries, so values above 10 add nothing. `0` disables the retries and the moment rescue (1.6.0) alike. |
 | `first_isophote_fail_count` | `3` | `int` (1-10) | Number of consecutive initial isophotes that must all fail before declaring `FIRST_FEW_ISOPHOTE_FAILURE`. Default 3 means the first isophote at `sma0` plus the next 2 growth steps must all have unacceptable stop codes. |
 
 **Interaction notes:**
@@ -531,9 +531,23 @@ the driver retry with perturbed starting conditions before declaring failure.
 - The probe loop runs only when the anchor and all retries failed: the driver tries
   `first_isophote_fail_count - 1` further growth steps, and the first acceptable probe
   becomes the anchor. `result["first_isophote_failure"]` is set to `True` (with a
-  `FIRST_FEW_ISOPHOTE_FAILURE` warning) only when the anchor and every retry/probe
-  attempt failed.
-- Each retry attempt is logged in `result["first_isophote_retry_log"]`.
+  `FIRST_FEW_ISOPHOTE_FAILURE` warning) only when the anchor, every retry/probe attempt
+  and the moment rescue below failed.
+- **Moment rescue** (1.6.0): when the anchor, the retries and the probes have all failed,
+  and `max_retry_first_isophote > 0`, the first ring is refitted from the ellipticity and PA
+  of the image's second moments about the starting centre, at `sma0` and then at `2 * sma0`
+  (skipped beyond `maxsma`). The moments are those of the connected region above the level
+  of the brightest tenth of a circle of radius `sma0` (masked and non-finite pixels excluded).
+  It is the last resort for very flat galaxies, whose first ring fails from a round start.
+  When it supplies the first ring, `result["first_isophote_moment_rescue"]` is `True` and a
+  `FIRST_ISOPHOTE_MOMENT_RESCUE` warning gives the starting shape. It does not count towards
+  `max_retry_first_isophote`. Multi-band takes the moments from the reference band.
+  The rescue shares the retries' switch rather than having its own: it is a retry (a new
+  start for the same ring), it runs only where the fit would otherwise return nothing, and
+  `0` keeps its documented meaning of "no retries" without an exception.
+- Each retry attempt is logged in `result["first_isophote_retry_log"]`; moment-rescue
+  attempts carry `method="second_moments"` (with `eps`, `pa` and `stop_code` `None` where the
+  moments were undefined).
 
 ---
 

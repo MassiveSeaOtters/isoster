@@ -716,6 +716,10 @@ Canonical user-facing stop-code documentation lives in `docs/01-user-guide.md`.
 - `results['isophotes']`: list of dict rows, one per sampled/fitted SMA.
 - `results['config']`: the resolved `IsosterConfig` object.
 
+First isophote (1.6.0): the driver tries the anchor at `sma0`, the `max_retry_first_isophote` perturbed starts (`_first_isophote_perturbations`), the `first_isophote_fail_count - 1` probes and, last and only when `max_retry_first_isophote > 0`, the moment rescue (`_shared._first_isophote_moment_rescue` with `_shared._second_moment_shape`; multi-band passes the reference band's image and resolved mask and a closure over `fit_isophote_mb`). The rescue appends its attempts to `first_isophote_retry_log` (`method="second_moments"`) and sets `first_isophote_moment_rescue=True` when it supplies the anchor; a fit that succeeds earlier never reaches it. Algorithm and evidence: `docs/03-algorithm.md`, "First isophote of very flat galaxies".
+
+Every row of every path (free, forced, central pixel; single-band through `_build_fit_result`, multi-band at both result assemblies) carries `minor_axis_below_one_pixel = sma * (1 - eps) < 1`, stamped by `_shared._flag_minor_axis_below_one_pixel` (one shared column in multi-band, whose geometry is common to the bands). It is a flag only: nothing reads it back.
+
 ### FITS Output Layout
 
 `isophote_results_to_fits` writes a 4-HDU FITS file:

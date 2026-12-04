@@ -311,7 +311,7 @@ Compatibility:
 
 ### Sampling and Stability
 
-- `use_eccentric_anomaly=True`: harmonics are fitted in `psi`, and the geometry update consumes those `psi`-basis coefficients **directly** — there is no conversion back to `phi`. That is correct rather than approximate, because the Jedrzejewski corrections are themselves derived from an eccentric-anomaly parametrisation (see [`03-algorithm.md`](03-algorithm.md)).
+- `use_eccentric_anomaly=True`: harmonics are fitted in `psi`, and the geometry update consumes those `psi`-basis coefficients **directly** — there is no conversion back to `phi`. That is correct rather than approximate, because the Jedrzejewski corrections are themselves derived from an eccentric-anomaly parametrisation (see [`03-algorithm.md`](03-algorithm.md)). **Recommended for edge-on and other very flat galaxies** (see [Very flat (edge-on) galaxies](#very-flat-edge-on-galaxies)).
 - `permissive_geometry=True`: allows geometry propagation through weaker gradient diagnostics.
 - `maxgerr`: controls tolerance for gradient relative error checks.
 
@@ -324,19 +324,32 @@ Compatibility:
 ### First Isophote Robustness
 
 When the first isophote at `sma0` fails and cannot be recovered, the fit returns only the central
-pixel, with a `FIRST_FEW_ISOPHOTE_FAILURE` `RuntimeWarning`. Two config options make this less likely:
+pixel, with a `FIRST_FEW_ISOPHOTE_FAILURE` `RuntimeWarning`. Three steps make this less likely,
+in this order:
 
 - `max_retry_first_isophote` (default `3`; `0` disables; at most 10 are used): number of retry attempts with
   perturbed `sma0` and initial geometry (`eps`, `pa`). Each attempt tries a different
   combination from a fixed schedule to find an acceptable starting isophote. Because
   retries only run when the first isophote fails, the default adds near-zero overhead
   when it already succeeds. Set to `5` for robust batch processing.
-- `first_isophote_fail_count` (default `3`): how many consecutive initial isophotes must
-  all fail before a `FIRST_FEW_ISOPHOTE_FAILURE` warning is emitted.
+- `first_isophote_fail_count` (default `3`): the first isophote and the next
+  `first_isophote_fail_count - 1` growth steps are tried from the starting geometry; all of
+  them must fail before the fit is declared a failure.
+- **Moment rescue** (1.6.0): when all of the above failed, the first ring is refitted from the
+  shape of the image's second moments around the starting centre, at `sma0` and then at
+  `2 * sma0` (not beyond `maxsma`). It recovers very flat galaxies, whose first ring fails
+  from a round start (next section). It runs only after every other attempt has failed, so a
+  fit that succeeds without it is unchanged, bit for bit. It is part of the retries:
+  `max_retry_first_isophote = 0` turns it off too. When it supplies the first ring, a
+  `FIRST_ISOPHOTE_MOMENT_RESCUE` `RuntimeWarning` gives the shape it started from, and
+  `result["first_isophote_moment_rescue"]` is `True`.
 
-When a failure is detected, the result dict contains:
-- `result["first_isophote_failure"]` = `True`
-- `result["first_isophote_retry_log"]` (list of attempt dicts, only when retries were attempted)
+The result dict records what happened:
+- `result["first_isophote_failure"]` = `True` when every attempt failed
+- `result["first_isophote_moment_rescue"]` = `True` when the moment rescue supplied the first ring
+- `result["first_isophote_retry_log"]` (list of attempt dicts, only when retries were
+  attempted; moment-rescue attempts carry `method="second_moments"`, and `eps`, `pa` and
+  `stop_code` are `None` where the moments were undefined)
 
 ```python
 config = IsosterConfig(sma0=10.0, max_retry_first_isophote=5)
@@ -344,7 +357,51 @@ result = fit_image(image, mask=None, config=config)
 
 if result.get("first_isophote_failure"):
     print("First isophote fitting failed — check sma0 and initial geometry")
+elif result.get("first_isophote_moment_rescue"):
+    print("First isophote found from the image moments — check the inner profile")
 ```
+
+### Very flat (edge-on) galaxies
+
+**Why the first ring failed.** With the default start (`eps=0.2`, `pa=0`), the first ring of a
+galaxy with ellipticity 0.7 or more usually ended with stop code −1 after two iterations,
+before the geometry update could walk to the right shape. The gradient error is estimated from
+the scatter of the ring's own samples; on a trial ellipse much rounder than the galaxy that
+scatter is the galaxy crossing the ring, not noise, so the test measures how wrong the trial
+shape is. A variance map replaces the scatter with the pixel noise and largely removes the
+failure; so does a starting `eps` and `pa` close to the galaxy's. Since 1.6.0 the moment
+rescue does it without either. On 288 synthetic flat galaxies (ellipticity 0.6–0.95, four
+profile types) fitted without a variance map, first-ring failures fell from 208 to 0 and good
+fits rose from 77 to 284; on 8 real edge-on disks failures fell from 4 to 0, and on the 20
+flattest SGA-2020 galaxies in the local sample from 3 to 0. Fits of 240 normal galaxies are
+identical ring for ring. The study and the numbers are in
+`docs/publication/reference/2026-12-04-edge-on-isophotes.md`.
+
+**Use eccentric-anomaly sampling** (`use_eccentric_anomaly=True`). Real edge-on isophotes are
+not ellipses (a round bulge plus a thin disk), and the ellipticity reported for them depends on
+how the samples are spread around the ring. Uniform in polar angle (the default), the samples
+crowd onto the minor axis, so the fit follows the rounder inner light. On 8 real edge-on disks
+(SGA-2020 catalogue ellipticity 0.79–0.88) the median |eps − catalogue| at 0.3–0.7 of the
+catalogue radius is 0.096 with the default sampling and 0.025 with eccentric anomaly. It is
+not the default because it also changes the fits of normal galaxies, which are fine as they
+are.
+
+**Rings thinner than a pixel.** A ring whose minor axis `sma * (1 - eps)` is below 1 pixel
+cannot resolve the light across the disk: its samples near the minor axis average disk and
+sky, and the fit is pulled round. On synthetic thin disks fitted from the true shape with the
+default sampling, eps is low by 0.210–0.258 where the minor axis is below 0.5 px and by
+0.014–0.042 at 0.5–1 px. Such
+rows carry `minor_axis_below_one_pixel = True` (every row, single- and multi-band, also in
+forced photometry). Leave them out of shape measurements; their intensities are still the
+average light on that ellipse.
+
+**Other things to know.** The PSF rounds the inner isophotes of a thin disk; that is in the
+image, not a fitting error. Major- and minor-axis cuts (averaging the light in strips along
+the fitted major and minor axes and reading the radius where each reaches an isophote's
+intensity, as AstroPhot offers) are a complementary measure of an edge-on disk's flattening:
+they need no iteration and cannot fail, and on the real edge-ons they sit close to the
+catalogue axis ratio, but they describe the extent along the two axes, not the best-fitting
+ellipse. isoster does not provide them.
 
 ### Photometry Outputs
 
@@ -435,8 +492,9 @@ loaded = isophote_results_from_asdf('galaxy.asdf')
 |-----|------|----------------|-------------|
 | `isophotes` | list[dict] | Yes | Per-isophote results, sorted by ascending SMA |
 | `config` | `IsosterConfig` | Yes | The configuration object used for the fit |
-| `first_isophote_failure` | bool | Only when `True` | First N isophotes all failed (see [First Isophote Robustness](#first-isophote-robustness)) |
-| `first_isophote_retry_log` | list[dict] | Only when retries ran | Detailed log of retry attempts when `max_retry_first_isophote > 0` |
+| `first_isophote_failure` | bool | Only when `True` | First N isophotes all failed, and the moment rescue too (see [First Isophote Robustness](#first-isophote-robustness)) |
+| `first_isophote_moment_rescue` | bool | Only when `True` | The first ring was fitted from the image's second moments after every other attempt failed (1.6.0) |
+| `first_isophote_retry_log` | list[dict] | Only when retries ran | Detailed log of retry attempts when `max_retry_first_isophote > 0`; moment-rescue attempts carry `method="second_moments"` |
 | `sampling_switch_sma` | float or None | Only when `sampling_interpolation="cubic"` (the default) | Radius at which the optional noise-driven switch from cubic to bilinear ring reads fired; `None` when the switch is off or never fired. In forced mode, the value carried by the template |
 | `lsb_auto_lock` | bool | Only when `lsb_auto_lock=True` | Echoes that automatic LSB geometry lock was used |
 | `lsb_auto_lock_sma` | float or None | Only when `lsb_auto_lock=True` | SMA at which the lock committed; `None` if the detector never triggered |
@@ -446,7 +504,7 @@ loaded = isophote_results_from_asdf('galaxy.asdf')
 
 ### Per-Isophote Fields: Always Present
 
-These fields are included in every isophote dict regardless of configuration, with two exceptions: the central-pixel row has no `use_eccentric_anomaly`, and a ring that stops with code 1 before any iteration completed carries only the geometry, `intens`, `rms`, `intens_err`, `intens_err_with_geometry` (all `NaN`), the aperture fields, `stop_code` and `niter`.
+These fields are included in every isophote dict regardless of configuration, with two exceptions: the central-pixel row has no `use_eccentric_anomaly`, and a ring that stops with code 1 before any iteration completed carries only the geometry, `intens`, `rms`, `intens_err`, `intens_err_with_geometry` (all `NaN`), the aperture fields, `stop_code`, `niter` and `minor_axis_below_one_pixel`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -471,6 +529,7 @@ These fields are included in every isophote dict regardless of configuration, wi
 | `stop_code` | int | Fitting termination status (see [Stop Codes](#stop-codes-canonical-reference)) |
 | `niter` | int | Number of iterations performed |
 | `use_eccentric_anomaly` | bool | Whether eccentric anomaly sampling was used |
+| `minor_axis_below_one_pixel` | bool | `sma * (1 - eps) < 1` px (1.6.0): the ring is too thin to resolve the light across its minor axis, and its eps is biased low (see [Very flat (edge-on) galaxies](#very-flat-edge-on-galaxies)). Always `True` on the central pixel; `False` where eps is `NaN` |
 
 The central pixel (sma=0) and every forced-photometry row additionally include:
 
