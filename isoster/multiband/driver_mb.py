@@ -28,6 +28,7 @@ from typing import Dict, List, Optional, Sequence, Union
 import numpy as np
 from numpy.typing import NDArray
 
+from .._shared import _prepare_input_image, _prepare_input_mask
 from ..config import IsosterConfig
 from ..driver import fit_image
 from .config_mb import IsosterConfigMB
@@ -132,25 +133,30 @@ def _build_locked_cfg_mb(
        what the user originally set.
     2. Disable the outer regularization on the clone — there is no
        geometry step left to damp once geometry is hard-locked.
+
+    Built with ``model_copy(update=...)`` rather than one assignment per
+    field: the config validates each assignment, and the intermediate states
+    (fix_center=True while lsb_auto_lock is still True) are invalid on their own.
     """
-    locked = cfg.model_copy(deep=True)
-    locked.x0 = float(anchor_iso["x0"])  # type: ignore[arg-type]
-    locked.y0 = float(anchor_iso["y0"])  # type: ignore[arg-type]
-    locked.eps = float(anchor_iso["eps"])  # type: ignore[arg-type]
-    locked.pa = float(anchor_iso["pa"])  # type: ignore[arg-type]
-    locked.fix_center = True
-    locked.fix_pa = True
-    locked.fix_eps = True
-    locked.integrator = locked_integrator  # type: ignore[assignment]
+    update: Dict[str, object] = {
+        "x0": float(anchor_iso["x0"]),  # type: ignore[arg-type]
+        "y0": float(anchor_iso["y0"]),  # type: ignore[arg-type]
+        "eps": float(anchor_iso["eps"]),  # type: ignore[arg-type]
+        "pa": float(anchor_iso["pa"]),  # type: ignore[arg-type]
+        "fix_center": True,
+        "fix_pa": True,
+        "fix_eps": True,
+        "integrator": locked_integrator,
+        # The auto-lock has already committed; the clone should not try to
+        # re-detect on its own isophotes.
+        "lsb_auto_lock": False,
+        # The outer regularization is meaningless once geometry is frozen.
+        "use_outer_center_regularization": False,
+    }
     if locked_integrator == "median":
         # Median requires the decoupled intercept mode (Stage A S1).
-        locked.fit_per_band_intens_jointly = False
-    # The auto-lock has already committed; the clone should not try to
-    # re-detect on its own isophotes.
-    locked.lsb_auto_lock = False
-    # The outer regularization is meaningless once geometry is frozen.
-    locked.use_outer_center_regularization = False
-    return locked
+        update["fit_per_band_intens_jointly"] = False
+    return cfg.model_copy(deep=True, update=update)
 
 
 def _resolve_template_mb(template: object) -> List[Dict[str, object]]:
@@ -212,6 +218,63 @@ def _resolve_template_mb(template: object) -> List[Dict[str, object]]:
             )
 
     return sorted(iso_list, key=lambda x: float(x["sma"]))
+
+
+def _prepare_band_images(images: Sequence[object]) -> tuple:
+    """Normalize every band image once at entry; return ``(images, masked_pixels)``.
+
+    Each image goes through :func:`isoster._shared._prepare_input_image`: a list
+    becomes an array, a non-2-D image is an error, integer pixels become float64,
+    infinite pixels NaN, and a masked array hands over its mask. ``masked_pixels``
+    is a per-band list of those masks (``None`` where the image was not a masked
+    array). Images that need no conversion are passed on as the same objects, so
+    the fit of an ordinary float image does not change.
+    """
+    try:
+        band_images = list(images)
+    except TypeError as exc:
+        raise TypeError(f"images must be a sequence of 2-D arrays; got {type(images).__name__}") from exc
+    prepared = [_prepare_input_image(image, label=f"images[{index}]") for index, image in enumerate(band_images)]
+    return [image for image, _ in prepared], [masked for _, masked in prepared]
+
+
+def _prepare_band_masks(
+    masks: object,
+    n_bands: int,
+    image_shape: tuple,
+    masked_pixels: Sequence[Optional[NDArray[np.bool_]]],
+) -> object:
+    """Normalize the masks of a multi-band fit once at entry, keeping their layout.
+
+    ``None``, one array for every band, or one entry per band stay what they
+    were; each array becomes boolean with every non-zero value bad
+    (:func:`isoster._shared._prepare_input_mask`) and must match the image
+    shape. A boolean array passes through as the same object, and an array given
+    for several bands is converted once, so the compiled reads still see it as
+    one mask. The mask of a masked-array image is merged into that band's mask,
+    which turns a single shared mask into a per-band list only when needed.
+    """
+    converted: Dict[int, NDArray[np.bool_]] = {}
+
+    def convert(mask: object, label: str) -> Optional[NDArray[np.bool_]]:
+        if mask is None:
+            return None
+        key = id(mask)
+        if key not in converted:
+            converted[key] = _prepare_input_mask(mask, image_shape, label=label)
+        return converted[key]
+
+    if masks is None or isinstance(masks, np.ndarray):
+        shared = convert(masks, "masks")
+        if not any(extra is not None and extra.any() for extra in masked_pixels):
+            return shared
+        per_band: List[Optional[NDArray[np.bool_]]] = [shared] * n_bands
+    else:
+        per_band = [convert(mask, f"masks[{index}]") for index, mask in enumerate(masks)]
+    return [
+        _prepare_input_mask(mask, image_shape, extra) if extra is not None else mask
+        for mask, extra in zip(per_band, masked_pixels)
+    ]
 
 
 def _validate_inputs(
@@ -823,7 +886,11 @@ def fit_image_multiband(
     """
     if config is None:
         raise ValueError("config is required (IsosterConfigMB with bands and reference_band)")
+    # One float image and one boolean mask per band for every read path, in free and
+    # forced mode alike (see _prepare_band_images / _prepare_band_masks).
+    images, masked_pixels = _prepare_band_images(images)
     _validate_inputs(images, masks, variance_maps, config)
+    masks = _prepare_band_masks(masks, len(config.bands), images[0].shape, masked_pixels)
 
     # B=1 fallback (decision D14).
     if len(config.bands) == 1:

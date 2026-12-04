@@ -1,7 +1,7 @@
 import warnings
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Options removed in 1.3.0: the pull toward an inner reference geometry, and the
 # per-parameter weights (redundant with the per-parameter tolerances).
@@ -20,6 +20,31 @@ def _reject_removed_options(data):
                     f"Delete `{name}` from the configuration."
                 )
     return data
+
+
+def _set_field_quietly(model, name, value):
+    """Set a field from inside a model validator without validating the assignment again.
+
+    The configs validate every assignment (``validate_assignment=True``), which
+    re-runs the model validators; a validator that switches a field on through a
+    normal assignment would call itself again. Recording the field as set keeps
+    ``model_fields_set`` the same as a construction-time assignment left it.
+    """
+    model.__dict__[name] = value
+    model.__pydantic_fields_set__.add(name)
+
+
+def _check_unique_harmonic_orders(orders):
+    """Raise when an order appears twice: the design matrix would have two equal columns.
+
+    With a repeated order the ISOFIT solve is singular, and before 1.6.0 that
+    failure came back as zero coefficients, so every ring reported intens 0.0
+    and stop code 0.
+    """
+    if len(set(orders)) != len(orders):
+        seen: set = set()
+        duplicates = [n for n in orders if n in seen or seen.add(n)]
+        raise ValueError(f"harmonic_orders contains duplicates {duplicates}; each order must appear at most once.")
 
 
 def _check_outer_reg_tolerance(tolerance):
@@ -48,18 +73,32 @@ class IsosterConfig(BaseModel):
     - -1: Gradient error (invalid or unreliable)
 
     See docs/01-user-guide.md (Stop Codes (Canonical Reference)) for detailed documentation.
+
+    **Validation.** An unknown (for example misspelt) field name raises an error
+    instead of being ignored, and a value assigned after construction is
+    validated like one given at construction, model checks included: switching
+    ``use_outer_center_regularization`` on by assignment also switches
+    ``geometry_convergence`` on.
     """
 
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
     # Geometry initialization
-    x0: Optional[float] = Field(None, description="Initial center x coordinate. If None, uses image center.")
-    y0: Optional[float] = Field(None, description="Initial center y coordinate. If None, uses image center.")
-    eps: float = Field(0.2, ge=0.0, lt=1.0, description="Initial ellipticity.")
-    pa: float = Field(0.0, description="Initial position angle in radians.")
+    x0: Optional[float] = Field(
+        None, allow_inf_nan=False, description="Initial center x coordinate. If None, uses image center."
+    )
+    y0: Optional[float] = Field(
+        None, allow_inf_nan=False, description="Initial center y coordinate. If None, uses image center."
+    )
+    eps: float = Field(0.2, ge=0.0, lt=1.0, allow_inf_nan=False, description="Initial ellipticity.")
+    pa: float = Field(0.0, allow_inf_nan=False, description="Initial position angle in radians.")
 
     # SMA control
     sma0: float = Field(10.0, gt=0.0, description="Starting semi-major axis length.")
-    minsma: float = Field(0.0, ge=0.0, description="Minimum SMA to fit.")
-    maxsma: Optional[float] = Field(None, gt=0.0, description="Maximum SMA to fit. If None, uses image size/2.")
+    minsma: float = Field(0.0, ge=0.0, allow_inf_nan=False, description="Minimum SMA to fit.")
+    maxsma: Optional[float] = Field(
+        None, gt=0.0, allow_inf_nan=False, description="Maximum SMA to fit. If None, uses image size/2."
+    )
     astep: float = Field(0.1, gt=0.0, description="Step size for SMA growth.")
     linear_growth: bool = Field(False, description="If True, sma = sma + astep. Else sma = sma * (1 + astep).")
 
@@ -260,7 +299,8 @@ class IsosterConfig(BaseModel):
     harmonic_orders: List[int] = Field(
         default_factory=lambda: [3, 4],
         description="List of harmonic orders to fit for isophote deviations. "
-        "Default [3, 4] fits 3rd and 4th order. Can extend to [3, 4, 5, 6] etc.",
+        "Default [3, 4] fits 3rd and 4th order. Can extend to [3, 4, 5, 6] etc. "
+        "Each order must be >= 3 and appear only once.",
     )
 
     isofit_mode: str = Field(
@@ -425,7 +465,10 @@ class IsosterConfig(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def reject_removed_options(cls, data):
-        """Raise on options that no longer exist (unknown fields are otherwise ignored silently)."""
+        """Raise on options removed in 1.3.0 with an error that says what replaced them.
+
+        Any other unknown field is rejected by ``extra="forbid"``.
+        """
         return _reject_removed_options(data)
 
     @model_validator(mode="after")
@@ -443,6 +486,7 @@ class IsosterConfig(BaseModel):
                 f"harmonic_orders must all be >= 3 (orders 1 and 2 are used internally "
                 f"for geometry fitting), got {self.harmonic_orders}"
             )
+        _check_unique_harmonic_orders(self.harmonic_orders)
         # V7: central_reg_weights must use valid keys
         valid_reg_keys = {"eps", "pa", "center"}
         unknown_keys = set(self.central_reg_weights.keys()) - valid_reg_keys
@@ -548,6 +592,6 @@ class IsosterConfig(BaseModel):
                     UserWarning,
                     stacklevel=2,
                 )
-                self.geometry_convergence = True
+                _set_field_quietly(self, "geometry_convergence", True)
 
         return self

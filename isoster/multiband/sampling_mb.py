@@ -215,7 +215,14 @@ def _stack_images(images: Sequence[NDArray[np.floating]]) -> NDArray[np.float64]
         if im.shape != (h, w):
             raise ValueError(f"images[{i}] has shape {im.shape}, expected {(h, w)} (must match images[0])")
     # Cast to float64 so map_coordinates does not silently truncate.
-    return np.stack([np.ascontiguousarray(im, dtype=np.float64) for im in images], axis=0)
+    stack = np.stack([np.ascontiguousarray(im, dtype=np.float64) for im in images], axis=0)
+    # The reads test only for NaN, so an infinite pixel becomes NaN here and is
+    # dropped exactly like one (fit_image_multiband has done this already; a
+    # direct caller of the samplers may not have). np.stack made a copy.
+    infinite = np.isinf(stack)
+    if infinite.any():
+        stack[infinite] = np.nan
+    return stack
 
 
 def _resolve_masks(

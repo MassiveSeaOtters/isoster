@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ._shared import _prepare_input_image, _prepare_input_mask
 from .config import IsosterConfig
 from .fitting import fit_isophote
 from .sampling import mask_non_finite_pixels, prepare_sampling_image
@@ -113,23 +114,31 @@ def _is_lsb_isophote(iso, maxgerr_thresh):
 
 
 def _build_locked_cfg(cfg, anchor_iso, locked_integrator):
-    """Clone cfg and freeze geometry to a clean anchor isophote."""
-    locked = cfg.model_copy(deep=True)
-    locked.x0 = float(anchor_iso["x0"])
-    locked.y0 = float(anchor_iso["y0"])
-    locked.eps = float(anchor_iso["eps"])
-    locked.pa = float(anchor_iso["pa"])
-    locked.fix_center = True
-    locked.fix_pa = True
-    locked.fix_eps = True
-    locked.integrator = locked_integrator
-    # Adaptive integrator settings would collide with the explicit lock;
-    # disable them on the clone.
-    locked.lsb_sma_threshold = None
-    # The auto-lock has already committed on the parent fit; the clone
-    # should not try to re-detect on its own isophotes.
-    locked.lsb_auto_lock = False
-    return locked
+    """Clone cfg and freeze geometry to a clean anchor isophote.
+
+    Built with ``model_copy(update=...)`` rather than one assignment per field: the
+    config validates each assignment, and the intermediate states (fix_center=True
+    while lsb_auto_lock is still True) are invalid on their own.
+    """
+    return cfg.model_copy(
+        deep=True,
+        update={
+            "x0": float(anchor_iso["x0"]),
+            "y0": float(anchor_iso["y0"]),
+            "eps": float(anchor_iso["eps"]),
+            "pa": float(anchor_iso["pa"]),
+            "fix_center": True,
+            "fix_pa": True,
+            "fix_eps": True,
+            "integrator": locked_integrator,
+            # Adaptive integrator settings would collide with the explicit lock;
+            # disable them on the clone.
+            "lsb_sma_threshold": None,
+            # The auto-lock has already committed on the parent fit; the clone
+            # should not try to re-detect on its own isophotes.
+            "lsb_auto_lock": False,
+        },
+    )
 
 
 def _mark_lsb_lock_state(iso, locked, is_anchor=False):
@@ -383,6 +392,12 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     else:
         cfg = config
 
+    # One float image and one boolean mask for every read path, in free and forced
+    # mode alike: infinite pixels become NaN, integer pixels float64, a masked
+    # array's mask joins the mask, and a mask of the wrong shape is an error.
+    image, masked_pixels = _prepare_input_image(image)
+    mask = _prepare_input_mask(mask, image.shape, masked_pixels)
+
     # The LSB auto-lock detector needs grad / grad_error populated on each
     # outward isophote dict, which only happens when debug=True. The config
     # validator has already emitted a UserWarning; transparently promote a
@@ -417,6 +432,7 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # in particular gave a single pixel near-infinite weight and could collapse
     # the reported gradient error by fifteen orders of magnitude.
     if variance_map is not None:
+        variance_map = np.asarray(variance_map)
         if variance_map.shape != image.shape:
             raise ValueError(f"variance_map shape {variance_map.shape} does not match image shape {image.shape}")
 
@@ -481,6 +497,17 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
                 "fitting it. The higher orders are measured independently per "
                 "order, exactly as compute_deviations=True would. Set "
                 "compute_deviations=True to request that explicitly.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if cfg.integrator == "adaptive":
+            # Forced photometry has no median switch at lsb_sma_threshold; every ring
+            # is reduced with the mean (extract_forced_photometry). Said once per fit.
+            warnings.warn(
+                "integrator='adaptive' does not apply in forced photometry mode "
+                "(template provided): every ring is reduced with the mean, also "
+                "beyond lsb_sma_threshold. Set integrator='median' or 'mean' to "
+                "choose explicitly.",
                 UserWarning,
                 stacklevel=2,
             )

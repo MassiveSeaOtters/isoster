@@ -158,18 +158,18 @@ def test_fit_agrees_with_separate_functions(monkeypatch, overrides, use_variance
     assert n_checked > 100
 
 
-@pytest.mark.parametrize("case", ["integer_mask", "big_endian_image", "float32_image", "eccentric_anomaly"])
+@pytest.mark.parametrize("case", ["big_endian_image", "float32_image", "eccentric_anomaly"])
 def test_unsupported_inputs_use_separate_functions(monkeypatch, case):
     image = _galaxy()
-    mask = np.zeros(image.shape, dtype=np.uint8)
-    mask[30:38, 80:90] = 1
+    mask = np.zeros(image.shape, dtype=bool)
+    mask[30:38, 80:90] = True
     overrides = {"sampling_interpolation": "bilinear"}
     if case == "big_endian_image":
-        image, mask = image.astype(">f8"), mask.astype(bool)
+        image = image.astype(">f8")
     elif case == "float32_image":
-        image, mask = image.astype(np.float32), mask.astype(bool)
+        image = image.astype(np.float32)
     elif case == "eccentric_anomaly":
-        mask, overrides = mask.astype(bool), {"use_eccentric_anomaly": True}
+        overrides = {"use_eccentric_anomaly": True}
     calls = []
     original = fitting.ring_iteration
     monkeypatch.setattr(fitting, "ring_iteration", lambda *args: calls.append(1) or original(*args))
@@ -177,6 +177,22 @@ def test_unsupported_inputs_use_separate_functions(monkeypatch, case):
     assert not calls
     second = _fit(image, monkeypatch, mask=mask, **overrides)
     for new, old in zip(first, second):
+        assert all(np.array_equal(new[key], old[key], equal_nan=True) for key in old)
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.int64, np.float64])
+def test_a_numeric_mask_is_read_as_its_boolean(dtype):
+    """Since 1.6.0 fit_image turns a numeric mask into ``mask != 0`` at entry.
+
+    The fit is then the boolean-mask fit, compiled path included. Before, such a
+    mask took the separate functions, whose rings differ in the last digits.
+    """
+    image = _galaxy()
+    mask = np.zeros(image.shape, dtype=bool)
+    mask[30:38, 80:90] = True
+    expected = _fit(image, mask=mask, sampling_interpolation="bilinear")
+    numeric = _fit(image, mask=mask.astype(dtype), sampling_interpolation="bilinear")
+    for new, old in zip(numeric, expected):
         assert all(np.array_equal(new[key], old[key], equal_nan=True) for key in old)
 
 

@@ -106,6 +106,79 @@ def _ring_statistic_and_variance(intens, variances, integrator):
 
 
 # ---------------------------------------------------------------------------
+# Input normalization at the entry of fit_image / fit_image_multiband
+# ---------------------------------------------------------------------------
+
+
+def _prepare_input_image(image, label="image"):
+    """Return ``(image, masked_pixels)``: a 2-D float image every read path handles alike.
+
+    Applied once at the entry of a fit so that the bilinear, cubic, compiled and
+    NumPy reads, the aperture photometry and the central pixel all see the same
+    pixels:
+
+    * A list or other array-like is converted with ``np.asarray``.
+    * A NumPy masked array contributes its mask (``np.ma.getmaskarray``) as
+      ``masked_pixels``, for the caller to merge into the bad-pixel mask; the
+      data underneath are used as they are.
+    * Anything but a 2-D array raises ``ValueError``.
+    * Boolean, integer and other non-float pixels are converted to float64:
+      SciPy interpolates in the input dtype, so an integer image would read
+      off-image samples as 0 instead of NaN and round every interpolated value.
+      float32 and float64 (either byte order) are kept as they are, so their
+      fits do not change. Complex, string and object pixels raise ``TypeError``.
+    * +-inf pixels become NaN (on a copy), so every read drops them exactly as
+      it drops NaN. The compiled multi-band reads test only for NaN, and an
+      infinite pixel would otherwise also enter the aperture sums.
+
+    ``masked_pixels`` is ``None`` unless ``image`` is a masked array. An image that
+    needs none of the conversions is returned as the same object.
+    """
+    masked_pixels = None
+    if isinstance(image, np.ma.MaskedArray):
+        masked_pixels = np.ma.getmaskarray(image)
+        image = np.ma.getdata(image)
+    image = np.asarray(image)
+    if image.ndim != 2:
+        raise ValueError(f"{label} must be a 2-D array; got {image.ndim} dimension(s) with shape {image.shape}")
+    kind = image.dtype.kind
+    if kind in "biu" or (kind == "f" and image.dtype.itemsize not in (4, 8)):
+        image = image.astype(np.float64)
+    elif kind != "f":
+        raise TypeError(f"{label} must hold real numbers; got dtype {image.dtype}")
+    infinite = np.isinf(image)
+    if infinite.any():
+        image = image.copy()
+        image[infinite] = np.nan
+    return image, masked_pixels
+
+
+def _prepare_input_mask(mask, image_shape, masked_pixels=None, label="mask"):
+    """Return the bad-pixel mask as a boolean array (True = bad), or ``None``.
+
+    A numeric mask counts every non-zero value as bad, NaN included, which is
+    the rule of the command line (``astype(bool)``); a value of 0.3 is bad, not
+    rounded away. A boolean mask is returned as the same object. A mask whose
+    shape differs from the image raises ``ValueError`` instead of being read
+    with the wrong pixels (a transposed mask) or failing deep in a ring read (a
+    smaller one). ``masked_pixels``, the mask of a masked-array image, is
+    merged in.
+    """
+    if mask is not None:
+        if isinstance(mask, np.ma.MaskedArray):
+            # A masked entry of the mask itself is treated as bad.
+            mask = (np.ma.getdata(mask) != 0) | np.ma.getmaskarray(mask)
+        mask = np.asarray(mask)
+        if mask.shape != tuple(image_shape):
+            raise ValueError(f"{label} shape {mask.shape} does not match image shape {tuple(image_shape)}")
+        if mask.dtype != np.bool_:
+            mask = mask != 0
+    if masked_pixels is not None and masked_pixels.any():
+        mask = masked_pixels.copy() if mask is None else (mask | masked_pixels)
+    return mask
+
+
+# ---------------------------------------------------------------------------
 # Mask / Tikhonov helpers (originally in isoster.fitting)
 # ---------------------------------------------------------------------------
 
@@ -143,14 +216,19 @@ def _prepare_mask_float(mask):
     when a mask is supplied. Pre-converting here avoids repeated
     allocation inside the per-iteration sampling loop.
 
+    Every non-zero value counts as bad (1.0), NaN included, as everywhere else
+    (:func:`_prepare_input_mask`); before 1.6.0 a float mask was kept as it was
+    and a value below 0.5, such as 0.3, read as good.
+
     Returns ``None`` when the input is ``None`` so callers can pass it
     through unchanged.
     """
     if mask is None:
         return None
-    if mask.dtype.kind == "f":
-        return mask
-    return mask.astype(np.float64)
+    mask = np.asarray(mask)
+    if mask.dtype == np.bool_:
+        return mask.astype(np.float64)
+    return (mask != 0).astype(np.float64)
 
 
 def _tikhonov_alpha(coeff, lambda_sma):

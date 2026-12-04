@@ -33,9 +33,9 @@ import re
 import warnings
 from typing import Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..config import _check_outer_reg_tolerance, _reject_removed_options
+from ..config import _check_outer_reg_tolerance, _reject_removed_options, _set_field_quietly
 
 # Band-name regex: must start with a letter, then letters/digits/underscores
 # only. Hyphens and other punctuation are rejected so that band strings
@@ -72,7 +72,14 @@ class IsosterConfigMB(BaseModel):
 
     **Stop codes** are inherited from single-band isoster (see
     :class:`isoster.config.IsosterConfig`).
+
+    **Validation** follows the single-band config: an unknown (for example
+    misspelt) field name raises an error, and a value assigned after
+    construction is validated like one given at construction, model checks
+    included.
     """
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     # --- Multi-band-only fields ---
 
@@ -221,31 +228,40 @@ class IsosterConfigMB(BaseModel):
     )
     loose_validity_band_normalization: Literal["none", "per_band_count"] = Field(
         default="none",
-        description="Per-band normalization of the joint design matrix "
-        "and the combined-gradient combiner under loose validity. "
-        "``'none'`` (default): each band's row block contributes "
-        "proportionally to its own ``N_b``; ``w_b`` multiplies every row. "
-        "Combined gradient = ``Σ w_b · grad_b / Σ w_b`` over surviving "
-        "bands. ``'per_band_count'``: each band's design-matrix block is "
-        "row-scaled by ``√(1/N_b)`` so its total contribution equals "
-        "``w_b`` regardless of ``N_b``; combined gradient is weighted by "
-        "``(w_b · N_b)``. Use ``'per_band_count'`` to preserve the "
-        "user-specified ``band_weights`` semantics across mask-induced "
-        "per-band sample-count differences. Requires ``loose_validity=True`` "
-        "(rejected at construction otherwise — meaningless under shared "
-        "validity since all ``N_b`` are identical).",
+        description="Per-band normalization of the joint harmonic solve "
+        "under loose validity. ``'none'`` (default): ``w_b`` (divided by the "
+        "sample's variance with variance maps) weights every row of band "
+        "``b``, so a band contributes in proportion to its own kept-sample "
+        "count ``N_b``. ``'per_band_count'``: each band's rows are further "
+        "weighted by ``1/N_b`` (its design-matrix block row-scaled by "
+        "``√(1/N_b)``), so without variance maps a band's total weight in "
+        "the solve is ``w_b`` whatever its ``N_b``. Use it to keep the "
+        "user-specified ``band_weights`` meaning across mask-induced "
+        "per-band sample-count differences. The setting acts on the solve "
+        "only: the combined gradient is pooled with the same per-band "
+        "weights in both settings (``w_b`` without variance maps, "
+        "``w_b · Σ 1/var`` over the band's kept samples with them) and does "
+        "not use ``N_b``. Requires ``loose_validity=True`` (rejected at "
+        "construction otherwise — meaningless under shared validity since "
+        "all ``N_b`` are identical).",
     )
 
     # --- Geometry initialization (copied from IsosterConfig) ---
-    x0: Optional[float] = Field(None, description="Initial center x coordinate. If None, uses image center.")
-    y0: Optional[float] = Field(None, description="Initial center y coordinate. If None, uses image center.")
-    eps: float = Field(0.2, ge=0.0, lt=1.0, description="Initial ellipticity.")
-    pa: float = Field(0.0, description="Initial position angle in radians.")
+    x0: Optional[float] = Field(
+        None, allow_inf_nan=False, description="Initial center x coordinate. If None, uses image center."
+    )
+    y0: Optional[float] = Field(
+        None, allow_inf_nan=False, description="Initial center y coordinate. If None, uses image center."
+    )
+    eps: float = Field(0.2, ge=0.0, lt=1.0, allow_inf_nan=False, description="Initial ellipticity.")
+    pa: float = Field(0.0, allow_inf_nan=False, description="Initial position angle in radians.")
 
     # --- SMA grid (copied) ---
     sma0: float = Field(10.0, gt=0.0, description="Starting semi-major axis length.")
-    minsma: float = Field(0.0, ge=0.0, description="Minimum SMA to fit.")
-    maxsma: Optional[float] = Field(None, gt=0.0, description="Maximum SMA to fit. If None, uses image hypotenuse/2.")
+    minsma: float = Field(0.0, ge=0.0, allow_inf_nan=False, description="Minimum SMA to fit.")
+    maxsma: Optional[float] = Field(
+        None, gt=0.0, allow_inf_nan=False, description="Maximum SMA to fit. If None, uses image hypotenuse/2."
+    )
     astep: float = Field(0.1, gt=0.0, description="Step size for SMA growth.")
     linear_growth: bool = Field(False, description="If True, sma = sma + astep. Else sma = sma * (1 + astep).")
 
@@ -383,7 +399,11 @@ class IsosterConfigMB(BaseModel):
         "CoG output in the main per-isophote table rather than a "
         "separate HDU.",
     )
-    debug: bool = Field(False, description="Include debug info in results (per-band grad columns, ndata, nflag).")
+    debug: bool = Field(
+        False,
+        description="Include debug info in results (per-band gradient columns). ndata and nflag are "
+        "written on every row regardless.",
+    )
 
     # --- Integrator (restricted: no 'adaptive'; the multi-band path switches
     # --- integrator on the LSB auto-lock via lsb_auto_lock_integrator instead) ---
@@ -640,10 +660,9 @@ class IsosterConfigMB(BaseModel):
         Renamed to :attr:`fit_per_band_intens_jointly` (with inverted
         polarity) in the Section 6 cleanup. The multi-band path is
         pre-production so we take a clean break: the old name is no
-        longer accepted and there's no auto-translation. Users see a
-        clear error pointing at the new field rather than a silent
-        config drop (pydantic's default ``extra='ignore'`` would otherwise
-        silently swallow it).
+        longer accepted and there's no auto-translation. Users see an
+        error pointing at the new field, which says more than the
+        generic ``extra="forbid"`` rejection of any other unknown name.
         """
         if isinstance(data, dict) and "fix_per_band_background_to_zero" in data:
             old = data["fix_per_band_background_to_zero"]
@@ -793,9 +812,8 @@ class IsosterConfigMB(BaseModel):
             seen: set = set()
             duplicates = [n for n in self.harmonic_orders if n in seen or seen.add(n)]
             raise ValueError(f"harmonic_orders contains duplicates {duplicates}; each order must appear at most once.")
-        # Unique-sort in place (mutating the validated list is fine — pydantic
-        # has already accepted the field).
-        self.harmonic_orders = sorted(self.harmonic_orders)
+        # Unique-sort in place, without validating the assignment again.
+        _set_field_quietly(self, "harmonic_orders", sorted(self.harmonic_orders))
 
         # Hard-error: shared/simultaneous_* modes are incompatible with
         # ref-mode harmonic combination, which bypasses the joint solver.
@@ -900,7 +918,7 @@ class IsosterConfigMB(BaseModel):
                     UserWarning,
                     stacklevel=2,
                 )
-                self.geometry_convergence = True
+                _set_field_quietly(self, "geometry_convergence", True)
 
         # --- Stage-3 Stage-C: lsb_auto_lock validators ---
         # The lock is meaningful only when starting from free geometry —
@@ -945,7 +963,7 @@ class IsosterConfigMB(BaseModel):
                     UserWarning,
                     stacklevel=2,
                 )
-                self.debug = True
+                _set_field_quietly(self, "debug", True)
 
         return self
 
