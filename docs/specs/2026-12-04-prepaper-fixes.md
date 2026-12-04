@@ -45,3 +45,16 @@ For every fix that changes results: compare the 1-D profiles with 1.5.3, and als
 | U5 | Edge-on investigation (decision 3): report with mechanism, mathematics and tested options; additive retries if supported | Report in `docs/publication/reference/`; user decides on non-additive options |
 | U6 | Documents: D1-D14, the paper planning notes rewritten from the current code, version labels on headline numbers (numbers themselves re-measured in session B) | Sphinx -E -W, `check_draft_numbers.py` |
 | U7 | Independent review on a frozen export; fixes; full tests with and without numba; final report | No merge or push |
+
+## Decisions, round 2 (user, 2026-12-04)
+
+- The corrected intensity-error column (U4) is on by default if, after compiling, it costs at
+  most 15 % of the fit time; above that it is a switch, off by default.
+- The gradient compares two rings; both are sigma-clipped the same way (U3, result-changing,
+  with the 1-D and 2-D comparison).
+- No noise-based replacement of the gradient-error test (option B9 of the edge-on study).
+- Additive edge-on items (U5): a moment-based rescue that runs only after today's first-isophote
+  retries fail; a flag for rings whose minor axis is below 1 px; documents recommend
+  eccentric-anomaly sampling for edge-on systems.
+- U2 follow-up (U2b): compile the new per-ring multi-band error step; U2 cost +16 % on the
+  default g + r path (33.5 -> 38.8 ms per 57-ring fit).
