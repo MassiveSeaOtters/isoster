@@ -1803,6 +1803,19 @@ def _joint_coefficient_covariance(
     """
     if bread is None:
         return None
+    if (
+        variances_per_band is not None
+        and coupled
+        and not normalize
+        and bread.shape[0] == n_bands + 4 + 2 * (0 if harmonic_orders is None else len(harmonic_orders))
+        and _every_band_in_solve(intens_per_band, n_bands, band_indices)
+    ):
+        # The default with variance maps: when the band weights are equal too, the
+        # shortcut below covers the whole matrix, w (A^T W A)^-1, bit for bit, and
+        # needs none of the samples.
+        weights = np.asarray(band_weights_arr, dtype=np.float64)[:n_bands]
+        if np.all(weights == weights[0]):
+            return bread * weights[0]
     if joint_error_covariance is not None:
         samples = _compiled_error_samples(angles, intens_per_band, variances_per_band, n_bands, band_indices)
         if samples is None:
@@ -1838,6 +1851,26 @@ def _joint_coefficient_covariance(
         normalize=normalize,
         floor=floor,
         intercept_rms_convention=intercept_rms_convention,
+    )
+
+
+def _every_band_in_solve(
+    intens_per_band: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    n_bands: int,
+    band_indices: Optional[Sequence[int]] = None,
+) -> bool:
+    """Whether every one of the ``n_bands`` bands has samples in the solve, in band order.
+
+    Rectangular input has them all as soon as the ring has a sample; jagged input
+    when it has one non-empty entry per band and ``band_indices`` (if given) is
+    ``0 .. n_bands - 1``.
+    """
+    if isinstance(intens_per_band, np.ndarray):
+        return intens_per_band.shape[1] > 0
+    return (
+        len(intens_per_band) == n_bands
+        and all(np.size(band_intens) for band_intens in intens_per_band)
+        and (band_indices is None or all(int(band) == position for position, band in enumerate(band_indices)))
     )
 
 

@@ -1629,6 +1629,28 @@ def test_compiled_error_step_with_too_few_samples_for_an_own_fit():
         assert compiled.any() == (floor is not None)
 
 
+def test_variance_map_default_returns_the_shortcut_without_the_compiled_call(monkeypatch):
+    """Variance maps, equal weights, every band in the solve: ``w (A^T W A)^-1`` at once, bit for bit."""
+    random = np.random.default_rng(8)
+    angles = np.linspace(0.0, 2.0 * np.pi, 90, endpoint=False)
+    intens = 50.0 + random.normal(0.0, 1.0, (2, 90))
+    variances = random.uniform(0.5, 2.0, (2, 90))
+    bread = np.eye(6) + 0.1
+
+    def not_expected(*args):
+        raise AssertionError("the shortcut needs no compiled call")
+
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", not_expected)
+    rectangular = (angles, intens, variances)
+    jagged = ([angles, angles[:70]], [intens[0], intens[1][:70]], [variances[0], variances[1][:70]])
+    for samples, band_indices in ((rectangular, None), (jagged, None), (jagged, np.arange(2))):
+        settings = dict(n_bands=2, band_indices=band_indices, intercept_rms_convention=True)
+        covariance = fitting_mb._joint_coefficient_covariance(bread, *samples, np.full(2, 0.7), **settings)
+        numpy_form = fitting_mb._joint_coefficient_covariance_numpy(bread, *samples, np.full(2, 0.7), **settings)
+        assert np.array_equal(covariance, numpy_form)
+        assert np.array_equal(covariance, bread * 0.7)
+
+
 def test_singular_own_fit_falls_back_to_the_numpy_form(monkeypatch):
     random = np.random.default_rng(4)
     angles = np.linspace(0.0, 2.0 * np.pi, 80, endpoint=False)
@@ -1655,6 +1677,7 @@ def _error_key(key):
     [
         {},
         {"no_variance": True},
+        {"band_weights": {"g": 0.4, "r": 1.7}},
         {"band_weights": {"g": 0.4, "r": 1.7}, "no_variance": True},
         {"loose_validity": True},
         {"loose_validity": True, "no_variance": True},
@@ -1667,11 +1690,20 @@ def _error_key(key):
     ids=lambda overrides: ",".join(f"{key}={value}" for key, value in overrides.items()) or "default",
 )
 def test_fit_is_the_same_with_and_without_the_compiled_error_step(bands, monkeypatch, overrides):
-    """Only the error columns may move, and only at rounding; geometry and intensities are bit for bit."""
+    """Only the error columns may move, and only at rounding; geometry and intensities are bit for bit.
+
+    Variance maps with equal band weights take the shortcut ``w (A^T W A)^-1`` before
+    the compiled call, so there nothing may move at all.
+    """
     images, mask, variances = bands
     overrides = dict(overrides)
     if overrides.pop("no_variance", False):
         variances = None
+    shortcut = (
+        variances is not None
+        and "band_weights" not in overrides
+        and overrides.get("loose_validity_band_normalization") != "per_band_count"
+    )
     calls = []
     original = fitting_mb.joint_error_covariance
 
@@ -1681,7 +1713,7 @@ def test_fit_is_the_same_with_and_without_the_compiled_error_step(bands, monkeyp
 
     monkeypatch.setattr(fitting_mb, "joint_error_covariance", counting)
     compiled = _fit(images, mask, variances, **overrides)
-    assert calls
+    assert bool(calls) != shortcut
     monkeypatch.setattr(fitting_mb, "joint_error_covariance", None)
     separate = _fit(images, mask, variances, **overrides)
     assert len(compiled) == len(separate) > 20
@@ -1689,12 +1721,12 @@ def test_fit_is_the_same_with_and_without_the_compiled_error_step(bands, monkeyp
     for a, b in zip(compiled, separate):
         assert a.keys() == b.keys()
         for key in a:
-            if _error_key(key) and np.isfinite(b[key]) and b[key] != 0.0:
+            if _error_key(key) and np.isfinite(b[key]) and b[key] != 0.0 and not shortcut:
                 assert a[key] == pytest.approx(b[key], rel=1e-9, abs=0.0), (a["sma"], key)
                 n_errors += 1
             else:
                 assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
-    assert n_errors > 100
+    assert shortcut or n_errors > 100
 
 
 @needs_numba
