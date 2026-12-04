@@ -184,7 +184,12 @@ class TestFirstIsophoteRetry:
             result = fit_image(image, None, config)
 
         assert result.get("first_isophote_failure") is True
-        assert len(result.get("first_isophote_retry_log", [])) == 3
+        retry_log = result.get("first_isophote_retry_log", [])
+        # Three perturbed starts, then the moment rescue at sma0 and 2 * sma0 (1.6.0).
+        assert len([entry for entry in retry_log if "method" not in entry]) == 3
+        rescue = [entry for entry in retry_log if entry.get("method") == "second_moments"]
+        assert [entry["sma0"] for entry in rescue] == [10.0, 20.0]
+        assert "first_isophote_moment_rescue" not in result
         assert any("FIRST_FEW_ISOPHOTE_FAILURE" in str(w.message) for w in caught)
 
     def test_no_retry_log_when_disabled(self):

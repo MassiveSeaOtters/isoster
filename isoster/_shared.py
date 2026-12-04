@@ -422,3 +422,167 @@ def _parse_meta_hdu(hdu: fits.BinTableHDU) -> dict:
         except (json.JSONDecodeError, TypeError):
             logger.warning("Skipping unparseable META key '%s'", key)
     return meta
+
+
+# ---------------------------------------------------------------------------
+# Very flat (edge-on) galaxies: first-isophote rescue and thin-ring flag (1.6.0)
+# ---------------------------------------------------------------------------
+
+# Radii, as multiples of the configured sma0, at which the moment rescue tries the first ring.
+MOMENT_RESCUE_SMA_FACTORS = (1.0, 2.0)
+
+# Fraction of the circle of radius sma whose brightest samples set the region's level.
+_MOMENT_LEVEL_PERCENTILE = 90.0
+
+
+def _second_moment_shape(image, mask, x0, y0, sma):
+    """Ellipticity and position angle of the bright region around a centre, from its second moments.
+
+    The starting shape of the first-isophote rescue for very flat galaxies. The level is the
+    90th percentile of the image on a circle of radius ``sma`` about ``(x0, y0)``: on an
+    elongated galaxy that circle crosses the major axis near the isophote of semi-major axis
+    ``sma``, and its brightest samples are those crossings. The region is the set of pixels at
+    or above that level inside a box of half-size ``2 * sma``, connected to the centre pixel.
+    Masked and non-finite pixels ("blocked") connect the region, so a masked core or a masked
+    trail across the galaxy does not cut it in two. A blocked pixel enters the moments only
+    where its point reflection about the centre is in the region, which restores a galaxy
+    whose tip or side is masked; a blocked core stays out (it raises the estimated
+    ellipticity a little; the ring fit corrects the start). The unweighted second moments of
+    the region about ``(x0, y0)``, the centre the ring fit will use, minus the 1/12 px^2 of a
+    pixel's own extent, give the axis ratio sqrt(lambda_2 / lambda_1) and the major-axis
+    angle.
+
+    Args:
+        image: 2-D image (NaN allowed).
+        mask: Boolean bad-pixel mask (True = bad) or None.
+        x0, y0: Centre (pixels).
+        sma: Radius of the level circle (pixels).
+
+    Returns:
+        ``(eps, pa)`` with eps clipped to [0.05, 0.95] and pa in [0, pi), or None when the
+        centre lies outside the image, fewer than 8 circle samples are usable, the centre pixel
+        is below the level, or the region has fewer than 5 usable pixels.
+    """
+    from scipy.ndimage import label
+
+    image = np.asarray(image)
+    h, w = image.shape
+    if not (np.isfinite(x0) and np.isfinite(y0) and np.isfinite(sma) and sma > 0):
+        return None
+    cx, cy = int(round(x0)), int(round(y0))
+    if not (0 <= cx < w and 0 <= cy < h):
+        return None
+
+    blocked = ~np.isfinite(image)
+    if mask is not None:
+        blocked = blocked | np.asarray(mask, dtype=bool)
+
+    # Level: nearest-pixel samples on the circle, inside the image and usable.
+    n_samples = max(64, int(2.0 * np.pi * sma))
+    phi = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
+    ix = np.round(x0 + sma * np.cos(phi)).astype(int)
+    iy = np.round(y0 + sma * np.sin(phi)).astype(int)
+    inside = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+    ix, iy = ix[inside], iy[inside]
+    usable = ~blocked[iy, ix]
+    if np.count_nonzero(usable) < 8:
+        return None
+    level = np.percentile(image[iy[usable], ix[usable]], _MOMENT_LEVEL_PERCENTILE)
+
+    # Region: pixels at or above the level, connected to the centre pixel through each
+    # other or through blocked pixels, inside the box. Diagonal neighbours count as
+    # connected: a disk thinner than a pixel at 45 degrees is a chain of corner contacts.
+    half = int(np.ceil(2.0 * sma))
+    xa, xb = max(0, cx - half), min(w, cx + half + 1)
+    ya, yb = max(0, cy - half), min(h, cy + half + 1)
+    box_blocked = blocked[ya:yb, xa:xb]
+    with np.errstate(invalid="ignore"):
+        bright = (image[ya:yb, xa:xb] >= level) & ~box_blocked
+    labels, _ = label(bright | box_blocked, structure=np.ones((3, 3), dtype=bool))
+    centre_label = labels[cy - ya, cx - xa]
+    if centre_label == 0:
+        return None
+    component = labels == centre_label
+    region = component & bright
+    # A blocked pixel of the component whose point reflection about the centre is in the
+    # region counts as well: a mask over one tip or one side of the galaxy then leaves the
+    # moments as they would be without it. A blocked core (whose reflection is blocked too)
+    # still connects the region but stays out of the moments.
+    by, bx = np.nonzero(component & box_blocked)
+    mirror_x = np.round(2.0 * (x0 - xa) - bx).astype(int)
+    mirror_y = np.round(2.0 * (y0 - ya) - by).astype(int)
+    inside = (mirror_x >= 0) & (mirror_x < region.shape[1]) & (mirror_y >= 0) & (mirror_y < region.shape[0])
+    mirrored = np.zeros(by.size, dtype=bool)
+    mirrored[inside] = region[mirror_y[inside], mirror_x[inside]]
+    region[by[mirrored], bx[mirrored]] = True
+    yy, xx = np.nonzero(region)
+    if yy.size < 5:
+        return None
+
+    dx = xx + xa - x0
+    dy = yy + ya - y0
+    mxx = max(float(np.mean(dx * dx)) - 1.0 / 12.0, 1e-6)
+    myy = max(float(np.mean(dy * dy)) - 1.0 / 12.0, 1e-6)
+    mxy = float(np.mean(dx * dy))
+    half_trace = 0.5 * (mxx + myy)
+    spread = np.sqrt(max(half_trace * half_trace - (mxx * myy - mxy * mxy), 0.0))
+    major, minor = half_trace + spread, max(half_trace - spread, 1e-6)
+    eps = float(min(max(1.0 - np.sqrt(minor / major), 0.05), 0.95))
+    pa = float((0.5 * np.arctan2(2.0 * mxy, mxx - myy)) % np.pi)
+    return eps, pa
+
+
+def _first_isophote_moment_rescue(image, mask, x0, y0, sma0, maxsma, fit_ring, is_acceptable, retry_log):
+    """Last resort for a first isophote that failed from the start and from every retry.
+
+    Very flat galaxies fail there because the gradient-error test stops a ring whose trial
+    shape is far from the galaxy's (the research record
+    ``docs/publication/reference/2026-12-04-edge-on-isophotes.md``). This refits the first
+    ring from the shape of the image's second moments (:func:`_second_moment_shape`), at
+    ``sma0`` and then at ``2 * sma0`` (skipped beyond ``maxsma``), and stops at the first
+    acceptable ring. Every attempt is appended to ``retry_log`` with
+    ``method="second_moments"``; an attempt whose moments are undefined has ``eps``, ``pa``
+    and ``stop_code`` None.
+
+    Args:
+        image, mask: The image the moments are taken from (the reference band in multi-band).
+        x0, y0: Starting centre.
+        sma0: Configured first semi-major axis.
+        maxsma: Largest semi-major axis of the fit.
+        fit_ring: ``fit_ring(sma, geometry) -> isophote dict``; geometry has x0, y0, eps, pa.
+        is_acceptable: ``is_acceptable(isophote) -> bool``.
+        retry_log: List the attempts are appended to.
+
+    Returns:
+        ``(isophote, sma, eps, pa)`` of the first acceptable ring, or None.
+    """
+    for factor in MOMENT_RESCUE_SMA_FACTORS:
+        sma = max(1.0, float(sma0) * factor)
+        if factor > 1.0 and sma > maxsma:
+            break
+        entry = {"attempt": len(retry_log) + 1, "sma0": sma, "method": "second_moments"}
+        shape = _second_moment_shape(image, mask, x0, y0, sma)
+        if shape is None:
+            retry_log.append(dict(entry, eps=None, pa=None, stop_code=None))
+            continue
+        eps, pa = shape
+        candidate = fit_ring(sma, {"x0": x0, "y0": y0, "eps": eps, "pa": pa})
+        retry_log.append(dict(entry, eps=eps, pa=pa, stop_code=int(candidate["stop_code"])))
+        if is_acceptable(candidate):
+            return candidate, sma, eps, pa
+    return None
+
+
+def _flag_minor_axis_below_one_pixel(isophotes):
+    """Set ``minor_axis_below_one_pixel`` on every row: True where sma * (1 - eps) < 1 px.
+
+    Such a ring cannot resolve the light across its minor axis: its samples near the minor
+    axis average disk and sky, and the fit is pulled round (on synthetic thin disks fitted
+    from the truth, eps is low by 0.21-0.26 where the minor axis is below 0.5 px and by
+    0.014-0.042 at 0.5-1 px; research record 2026-12-04, exp11). The central pixel (sma 0)
+    is always flagged: it has no shape. Every row gets the key so the table schema is uniform.
+    """
+    for iso in isophotes:
+        sma = float(iso.get("sma", np.nan))
+        eps = float(iso.get("eps", np.nan))
+        iso["minor_axis_below_one_pixel"] = bool(sma * (1.0 - eps) < 1.0)

@@ -488,7 +488,8 @@ class IsosterConfigMB(BaseModel):
         default=3,
         ge=0,
         le=20,
-        description="Maximum retry attempts for the first isophote. Same semantics as single-band.",
+        description="Maximum retry attempts for the first isophote. Same semantics as single-band, "
+        "including the second-moment rescue (moments of the reference band); 0 disables both.",
     )
     first_isophote_fail_count: int = Field(
         default=3,

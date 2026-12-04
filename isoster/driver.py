@@ -3,7 +3,12 @@ from pathlib import Path
 
 import numpy as np
 
-from ._shared import _prepare_input_image, _prepare_input_mask
+from ._shared import (
+    _first_isophote_moment_rescue,
+    _flag_minor_axis_below_one_pixel,
+    _prepare_input_image,
+    _prepare_input_mask,
+)
 from .config import IsosterConfig
 from .fitting import fit_isophote
 from .sampling import mask_non_finite_pixels, prepare_sampling_image
@@ -185,8 +190,9 @@ def _validate_non_negative_error_fields(isophotes):
 
 
 def _build_fit_result(isophotes, config):
-    """Package fit results with mandatory post-run sanity validation."""
+    """Package fit results with mandatory post-run sanity validation and the thin-ring flag."""
     _validate_non_negative_error_fields(isophotes)
+    _flag_minor_axis_below_one_pixel(isophotes)
     return {"isophotes": isophotes, "config": config}
 
 
@@ -378,7 +384,11 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     Returns:
         dict: A dictionary containing:
             - 'isophotes': List of dictionaries, each representing a fitted isophote.
+              Every row carries ``minor_axis_below_one_pixel`` (sma * (1 - eps) < 1 px).
             - 'config': The IsosterConfig object used for the fit.
+            - Only when they apply: 'first_isophote_failure', 'first_isophote_moment_rescue'
+              (the first ring came from the image's second moments after every retry
+              failed), 'first_isophote_retry_log', and the keys of the optional features.
 
     Examples
     --------
@@ -594,6 +604,7 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # Determine anchor isophote for growth propagation
     anchor_iso = None
     first_isophote_failure = False
+    moment_rescue = False
 
     if _is_acceptable_stop_code(first_iso["stop_code"]):
         anchor_iso = first_iso
@@ -627,14 +638,65 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
                 sma0 = probe_sma
                 break
 
+        # Last resort for very flat galaxies (1.6.0): a first ring started from the image's
+        # second moments, at sma0 and at 2 * sma0. A fit that succeeds above never gets
+        # here; max_retry_first_isophote = 0 turns this off with the other retries.
+        if anchor_iso is None and cfg.max_retry_first_isophote > 0:
+
+            def fit_rescue_ring(sma_try, geometry):
+                return fit_isophote(
+                    image,
+                    mask,
+                    sma_try,
+                    geometry,
+                    cfg,
+                    variance_map=variance_map,
+                    variance_map_prepared=True,
+                    **sampling,
+                )
+
+            rescue = _first_isophote_moment_rescue(
+                image,
+                mask,
+                x0,
+                y0,
+                cfg.sma0,
+                maxsma,
+                fit_rescue_ring,
+                lambda iso: _is_acceptable_stop_code(iso["stop_code"]),
+                retry_log,
+            )
+            if rescue is not None:
+                anchor_iso, sma0, rescue_eps, rescue_pa = rescue
+                moment_rescue = True
+                warnings.warn(
+                    f"FIRST_ISOPHOTE_MOMENT_RESCUE: the first isophote failed from the "
+                    f"configured start (eps={cfg.eps:.3f}, pa={cfg.pa:.3f}) and from every "
+                    f"retry; it was fitted at sma={sma0:.2f} from the image's second moments "
+                    f"(eps={rescue_eps:.3f}, pa={rescue_pa:.3f}). A variance map or a starting "
+                    f"geometry closer to the galaxy's usually avoids the rescue.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+
         if anchor_iso is None:
             first_isophote_failure = True
             stop_codes = [iso["stop_code"] for iso in failed_initial]
+            if cfg.max_retry_first_isophote > 0:
+                advice = (
+                    f"The {len(retry_log)} retries in result['first_isophote_retry_log'] "
+                    f"failed too. Consider a variance map or a starting sma0, eps and pa "
+                    f"closer to the galaxy's."
+                )
+            else:
+                advice = (
+                    "Consider adjusting sma0 or the initial geometry (eps/pa), or setting "
+                    "max_retry_first_isophote > 0 (retries and the moment rescue)."
+                )
             warnings.warn(
                 f"FIRST_FEW_ISOPHOTE_FAILURE: the first {len(failed_initial)} isophotes "
                 f"(starting sma0={cfg.sma0:.2f}) all failed with stop codes {stop_codes}. "
-                f"Consider adjusting sma0, initial geometry (eps/pa), or enabling "
-                f"max_retry_first_isophote.",
+                f"{advice}",
                 RuntimeWarning,
                 stacklevel=2,
             )
@@ -829,6 +891,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     result = _build_fit_result(final_list, cfg)
     if first_isophote_failure:
         result["first_isophote_failure"] = True
+    if moment_rescue:
+        result["first_isophote_moment_rescue"] = True
     if retry_log:
         result["first_isophote_retry_log"] = retry_log
     if cfg.sampling_interpolation == "cubic":

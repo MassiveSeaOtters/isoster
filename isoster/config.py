@@ -423,9 +423,12 @@ class IsosterConfig(BaseModel):
         le=20,
         description="Maximum number of retry attempts for the first isophote when it fails "
         "(stop_code not in {0, 1, 2}). Each attempt perturbs sma0 and/or initial "
-        "geometry (eps, pa). 0 disables retry; default 3 uses a fixed schedule "
+        "geometry (eps, pa). Default 3 uses a fixed schedule "
         "(0.8*sma0, 1.3*sma0, 0.6*sma0+near-circular) that adds near-zero overhead "
-        "when the first isophote already succeeds.",
+        "when the first isophote already succeeds. When these retries and the probes of "
+        "first_isophote_fail_count have all failed, a last resort (1.6.0) refits the "
+        "first ring from the image's second moments at sma0 and 2*sma0, which recovers "
+        "very flat galaxies. 0 disables the retries and that rescue alike.",
     )
     first_isophote_fail_count: int = Field(
         default=3,

@@ -28,7 +28,12 @@ from typing import Dict, List, Optional, Sequence, Union
 import numpy as np
 from numpy.typing import NDArray
 
-from .._shared import _prepare_input_image, _prepare_input_mask
+from .._shared import (
+    _first_isophote_moment_rescue,
+    _flag_minor_axis_below_one_pixel,
+    _prepare_input_image,
+    _prepare_input_mask,
+)
 from ..config import IsosterConfig
 from ..driver import fit_image
 from .config_mb import IsosterConfigMB
@@ -794,6 +799,7 @@ def _fit_image_template_forced_mb(
             )
 
     _validate_non_negative_error_fields(isophotes)
+    _flag_minor_axis_below_one_pixel(isophotes)
 
     # Stage-3 Stage-D: per-band CoG composes with forced extraction.
     if config.compute_cog and isophotes:
@@ -902,8 +908,11 @@ def fit_image_multiband(
         ``'harmonics_shared'`` (False when
         ``multiband_higher_harmonics='independent'``, and always in forced mode).
         Conditional keys: ``'first_isophote_failure'`` when the anchor
-        and all retry/probe attempts fail, ``'first_isophote_retry_log'``
-        when first-isophote retries were attempted, and
+        and all retry/probe/rescue attempts fail,
+        ``'first_isophote_moment_rescue'`` when the second-moment rescue
+        (moments of the reference band) supplied the first ring,
+        ``'first_isophote_retry_log'`` when first-isophote retries were
+        attempted, and
         ``'lsb_auto_lock'`` / ``'lsb_auto_lock_sma'`` /
         ``'lsb_auto_lock_anchor_sma'`` / ``'lsb_auto_lock_count'`` when
         ``config.lsb_auto_lock`` is enabled.
@@ -1031,6 +1040,7 @@ def fit_image_multiband(
 
     anchor_iso: Optional[Dict[str, object]] = None
     first_isophote_failure = False
+    moment_rescue = False
     if _is_acceptable(first_iso):
         anchor_iso = first_iso
     else:
@@ -1059,14 +1069,69 @@ def fit_image_multiband(
                 anchor_iso = probe_iso
                 sma0 = probe_sma
                 break
+        # Last resort for very flat galaxies (1.6.0), as in single-band: a first ring
+        # started from the second moments of the reference band, at sma0 and 2 * sma0.
+        if anchor_iso is None and config.max_retry_first_isophote > 0:
+            reference_index = list(config.bands).index(config.reference_band)
+
+            def fit_rescue_ring(sma_try: float, geometry: Dict[str, float]) -> Dict[str, object]:
+                return fit_isophote_mb(
+                    images,
+                    masks,
+                    sma_try,
+                    geometry,
+                    config,
+                    variance_maps=variance_maps,
+                    image_stack=image_stack,
+                    masks_resolved=masks_resolved,
+                    var_stack=var_stack,
+                    sampling_stack=sampling_stack,
+                    interpolation_order=interpolation_order,
+                )
+
+            rescue = _first_isophote_moment_rescue(
+                image_stack[reference_index],
+                masks_resolved[reference_index],
+                x0,
+                y0,
+                config.sma0,
+                maxsma,
+                fit_rescue_ring,
+                _is_acceptable,
+                retry_log,
+            )
+            if rescue is not None:
+                anchor_iso, sma0, rescue_eps, rescue_pa = rescue
+                moment_rescue = True
+                warnings.warn(
+                    f"FIRST_ISOPHOTE_MOMENT_RESCUE (multiband): the first isophote failed "
+                    f"from the configured start (eps={config.eps:.3f}, pa={config.pa:.3f}) and "
+                    f"from every retry; it was fitted at sma={sma0:.2f} from the second "
+                    f"moments of the reference band {config.reference_band!r} "
+                    f"(eps={rescue_eps:.3f}, pa={rescue_pa:.3f}). Variance maps or a starting "
+                    f"geometry closer to the galaxy's usually avoid the rescue.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+
         if anchor_iso is None:
             first_isophote_failure = True
             stop_codes = [iso["stop_code"] for iso in failed_initial]
+            if config.max_retry_first_isophote > 0:
+                advice = (
+                    f"The {len(retry_log)} retries in result['first_isophote_retry_log'] "
+                    f"failed too. Consider variance maps or a starting sma0, eps and pa "
+                    f"closer to the galaxy's."
+                )
+            else:
+                advice = (
+                    "Consider adjusting sma0 or the initial geometry, or setting "
+                    "max_retry_first_isophote > 0 (retries and the moment rescue)."
+                )
             warnings.warn(
                 f"FIRST_FEW_ISOPHOTE_FAILURE (multiband): the first {len(failed_initial)} "
                 f"isophotes (starting sma0={config.sma0:.2f}) all failed with stop "
-                f"codes {stop_codes}. Consider adjusting sma0, initial geometry, or "
-                f"max_retry_first_isophote.",
+                f"codes {stop_codes}. {advice}",
                 RuntimeWarning,
                 stacklevel=2,
             )
@@ -1232,6 +1297,8 @@ def fit_image_multiband(
             iso.setdefault("lsb_auto_lock_anchor", False)
 
     _validate_non_negative_error_fields(final_list)
+    # One shared column: the geometry, and so the minor axis, is common to every band.
+    _flag_minor_axis_below_one_pixel(final_list)
 
     # Stage-3 Stage-D: per-band curve-of-growth photometry. Runs once
     # over the assembled isophote list (ascending sma) and stamps
@@ -1272,6 +1339,8 @@ def fit_image_multiband(
     }
     if first_isophote_failure:
         result["first_isophote_failure"] = True
+    if moment_rescue:
+        result["first_isophote_moment_rescue"] = True
     if retry_log:
         result["first_isophote_retry_log"] = retry_log
     # Stage-3 Stage-C: surface lsb_auto_lock metadata when enabled.
