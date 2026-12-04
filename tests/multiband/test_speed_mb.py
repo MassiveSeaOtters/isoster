@@ -659,7 +659,7 @@ def test_ring_statistics_are_those_of_the_separate_calls(bands, interpolation, u
             data.angles, data.phi, data.intens, data.variances, sclip, nclip, low, high
         )
         count, means, mean_variances, scatters = ring_statistics(
-            *arguments, *ring, False, low or sclip, high or sclip, nclip
+            *arguments, *ring, False, sclip if low is None else low, sclip if high is None else high, nclip
         )
         assert count == intens.shape[1] > 0
         for band in range(2):
@@ -1008,7 +1008,12 @@ def test_loose_ring_samples_are_those_of_the_separate_calls(bands, interpolation
                     stacks, ring, use_eccentric_anomaly, (sclip, nclip, low, high)
                 )
                 angles, intens, kept_variances, n_valid, n_kept, n_samples = loose_ring_samples(
-                    *arguments, *ring, use_eccentric_anomaly, low or sclip, high or sclip, nclip
+                    *arguments,
+                    *ring,
+                    use_eccentric_anomaly,
+                    sclip if low is None else low,
+                    sclip if high is None else high,
+                    nclip,
                 )
                 assert n_samples == data.n_samples
                 assert np.array_equal(n_valid, data.n_valid_per_band)
@@ -1061,7 +1066,7 @@ def test_loose_ring_statistics_are_those_of_the_separate_calls(bands, interpolat
     for ring in LOOSE_RINGS:
         _, (_, intens_pb, vars_pb, _) = _separate_loose_samples(stacks, ring, False, clip)
         counts, means, mean_variances, scatters = ring_statistics_loose(
-            *arguments, *ring, False, low or sclip, high or sclip, nclip
+            *arguments, *ring, False, sclip if low is None else low, sclip if high is None else high, nclip
         )
         for band in range(2):
             assert counts[band] == intens_pb[band].size

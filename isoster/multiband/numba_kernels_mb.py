@@ -1233,7 +1233,11 @@ def _joint_ring_iteration_loose_numba(
 
     The solve uses the same normal equations as the separate function, with the
     sums taken in another order, so its results agree with it to rounding, not
-    bit for bit.
+    bit for bit. How far apart two orders of summation land grows with the
+    condition of the normal matrix: on bands whose flux scales differ by many
+    orders of magnitude while their factors ``s_b`` do not follow them, the two
+    solutions can differ by a sizeable fraction of their errors, and neither is
+    the more accurate one.
 
     Args:
         sampling_stack, raw_stack, order, band_masks, band_has_mask, var_stack,

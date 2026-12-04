@@ -118,7 +118,9 @@ outside the public docs tree.
     `loose_validity=True`. `n_valid_per_band` is always populated.
     The shared-validity path is byte-identical to Stage 1; the
     loose-validity path uses the numba-JIT
-    `build_joint_design_matrix_jagged` builder (with a NumPy fallback).
+    `build_joint_design_matrix_jagged` builder (with a NumPy fallback),
+    and since 1.5.3 the compiled loose routines of "Compiled multi-band
+    iteration" below.
   - **Section 6 (locked 2026-05-02):** ``multiband_higher_harmonics``
     enum (``'independent'`` | ``'shared'`` | ``'simultaneous_in_loop'`` |
     ``'simultaneous_original'``, default ``'independent'``) and
@@ -340,9 +342,10 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
 ### Compiled multi-band iteration
 
 The multi-band fit has compiled routines in `isoster/multiband/numba_kernels_mb.py`
-(1.5.1, extended in 1.5.2). They share seven leading arguments, built once per ring by
-`sampling_mb.compiled_read_arguments`: the array to read, the pixels, the order, the masks,
-the variances.
+(1.5.1, extended in 1.5.2 and 1.5.3). They share seven leading arguments, built once per
+ring by `sampling_mb.compiled_read_arguments` (shared validity) or
+`sampling_mb.compiled_loose_read_arguments` (loose validity: one mask and one flag per
+band): the array to read, the pixels, the order, the masks, the variances.
 
 - **`read_ring_stack`** reads a ring in every band (cubic or bilinear), reads the variances,
   looks the masks up at the nearest pixel and drops a sample from all bands when it is off
@@ -355,8 +358,7 @@ the variances.
   is not a writable C-contiguous float64 array (the routines index a tuple of masks, which
   needs one numba type) and a missing numba keep the separate calls.
 - **`read_ring_stack_loose`** (1.5.2) is its loose-validity counterpart: it drops nothing
-  and returns, band by band, which samples that band can use. The per-band clipping and the
-  jagged joint fit of loose validity stay separate NumPy code.
+  and returns, band by band, which samples that band can use.
 - **Sums in NumPy's order** (1.5.2). `_pairwise_sum` adds numbers the way
   `numpy.add.reduce` does: in turn below 8 numbers, with eight running sums combined in
   pairs up to 128, and as the sum of two halves beyond (first half rounded down to a
@@ -376,11 +378,11 @@ the variances.
   default), 0 for a band whose gradient is not finite. `fit_isophote_mb` uses it for
   `harmonic_combination='joint'` with `fit_per_band_intens_jointly=True`, shared validity,
   and any `multiband_higher_harmonics` mode except `simultaneous_in_loop`. Reference mode,
-  loose validity, the in-loop harmonic solve, decoupled intercepts, an ellipticity outside
-  [0, 1), a singular or non-finite fit (the routine raises `LinAlgError`) and a missing
-  numba keep the separate functions (`extract_isophote_data_multi_prepared`,
-  `_per_band_sigma_clip`, `fit_first_and_second_harmonics_joint`, `evaluate_joint_model`),
-  which are also the reference the routine is tested against.
+  the in-loop harmonic solve, decoupled intercepts, an ellipticity outside [0, 1), a
+  singular or non-finite fit (the routine raises `LinAlgError`) and a missing numba keep
+  the separate functions (`extract_isophote_data_multi_prepared`, `_per_band_sigma_clip`,
+  `fit_first_and_second_harmonics_joint`, `evaluate_joint_model`), which are also the
+  reference the routine is tested against. Loose validity has its own routines (below).
 - **`ring_statistics`** (1.5.2) reads a ring, clips it if asked, and returns each band's
   mean, the variance of that mean with a variance map, and the scatter. These are bit for
   bit the numbers of `_ring_statistic_and_variance` with the mean; without a variance map
@@ -388,10 +390,33 @@ the variances.
   `pow`, whose last bit a compiled product does not always reproduce.
   `compute_joint_gradient` uses it for the current ring and the gradient ring (unclipped)
   and `compute_harmonic_gradient_mb` for its two rings (clipped), under shared validity with
-  the mean. The median, loose validity and a missing numba keep the separate calls.
+  the mean (`ring_statistics_loose` under loose validity). The median and a missing numba
+  keep the separate calls.
+- **`loose_ring_samples`** (1.5.3) reads a ring under loose validity and clips each band on
+  its own samples (`_clip_ring` called with one band at a time, so no band's clipping
+  removes another band's sample). It returns `(B, N)` arrays whose band `b` holds its kept
+  samples first, and each band's count before and after clipping: bit for bit what
+  `_sample_along_ellipse` followed by `_per_band_sigma_clip_loose` give.
+  `fit_isophote_mb` uses it under loose validity in every mode outside the scope of the
+  next routine.
+- **`ring_statistics_loose`** (1.5.3): `ring_statistics` on those samples, each band's mean
+  on its own samples, bit for bit. Both gradients use it under loose validity with the
+  mean.
+- **`joint_ring_iteration_loose`** (1.5.3) is `joint_ring_iteration` for loose validity:
+  the samples of `loose_ring_samples`, the band-drop test (`loose_validity_min_per_band_count`
+  and `_frac`), the joint fit over the kept bands with each band's own samples (band
+  weights, `per_band_count` normalization, the factors `s_b`), the coefficients and
+  covariance written back at the places of all bands (NaN and zero for a dropped band),
+  and both scatters. The fit solves the normal equations of
+  `fit_first_and_second_harmonics_joint_loose` with the sums in another order, so it agrees
+  with it to rounding. Its scope is that of `joint_ring_iteration`; the stop codes are
+  decided in Python from the counts and kept-band flags it returns, and the output row
+  evaluates each band's model once per ring (`fitting_mb._loose_model_per_band`, which the
+  separate path uses as well).
 - **`harmonic_deviations`** (1.5.2) fits the higher-order harmonics of all bands and orders
-  of a ring, as `compute_deviations` does one at a time, for the `independent` mode with
-  one sample set for all bands. It solves the three-term normal equations. With a variance
+  of a ring, as `compute_deviations` does one at a time, for the `independent` mode: in one
+  call when the bands share one sample set, and since 1.5.3 in one call per band when each
+  has its own (loose validity). It solves the three-term normal equations. With a variance
   map the separate function does the same; without one it uses an SVD-based solve, so a fit
   whose variance inflation `covariance[a, a] * normal_matrix[a, a]` is not below
   `MAX_VARIANCE_INFLATION` (short arcs) is handed back to it, as in the single-band
