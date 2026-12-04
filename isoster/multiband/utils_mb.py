@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 # Top-level keys already persisted via the ISOPHOTES table, the CONFIG HDU,
 # or the primary header — everything else lands in the META HDU (M13).
+# ``harmonics_shared`` is deliberately not skipped: it says how the stored
+# harmonics were produced, which the config cannot tell (forced photometry
+# stores per-band normalized harmonics whatever multiband_higher_harmonics says).
 _META_SKIP_KEYS = {
     "isophotes",
     "config",
@@ -47,8 +50,21 @@ _META_SKIP_KEYS = {
     "loose_validity",
     "multiband_higher_harmonics",
     "harmonic_orders",
-    "harmonics_shared",
 }
+
+
+def _stored_harmonics_shared(stored, higher_mode: str, forced_photometry_mode: bool) -> bool:
+    """``harmonics_shared`` of a loaded result: the stored value, else rebuilt.
+
+    The value saved with the result is authoritative. Files written before 1.6.0
+    lack it; for them it is rebuilt from the config, except that forced
+    photometry always stores per-band normalized harmonics (False), whatever
+    ``multiband_higher_harmonics`` the config carried. Rebuilding a forced
+    result from its config made the QA plot normalize its harmonics twice.
+    """
+    if stored is not None:
+        return bool(stored)
+    return higher_mode != "independent" and not forced_photometry_mode
 
 
 def _build_meta_hdu_mb(results: dict) -> fits.BinTableHDU:
@@ -137,8 +153,8 @@ def isophote_results_mb_to_fits(
     * 1: ``ISOPHOTES`` BinTable with shared-geometry + per-band-suffix columns.
     * 2: ``CONFIG`` BinTable (PARAM/VALUE rows from IsosterConfigMB.model_dump()).
     * 3: ``META`` BinTable (JSON PARAM/VALUE rows for the remaining
-      top-level result keys: ``forced_photometry_mode``, ``sky_offsets``,
-      ``lsb_auto_lock*``, ``first_isophote_*``, ...).
+      top-level result keys: ``harmonics_shared``, ``forced_photometry_mode``,
+      ``sky_offsets``, ``lsb_auto_lock*``, ``first_isophote_*``, ...).
     """
     tbl = isophote_results_mb_to_astropy_table(results)
     iso_hdu = fits.table_to_hdu(tbl)
@@ -259,9 +275,11 @@ def isophote_results_mb_from_fits(filename: Union[str, Path]) -> dict:
         "loose_validity": loose_validity,
         "multiband_higher_harmonics": higher_mode,
         "harmonic_orders": higher_orders,
-        "harmonics_shared": higher_mode != "independent",
     }
     result.update(meta)
+    result["harmonics_shared"] = _stored_harmonics_shared(
+        meta.get("harmonics_shared"), higher_mode, bool(meta.get("forced_photometry_mode", False))
+    )
     return result
 
 
@@ -485,7 +503,8 @@ def isophote_results_mb_from_asdf(filename: Union[str, Path]) -> dict:
         loose_validity = bool(tree.get("loose_validity", False))
         higher_mode = tree.get("multiband_higher_harmonics", "independent")
         higher_orders = list(tree.get("harmonic_orders", [3, 4]))
-        harmonics_shared = bool(tree.get("harmonics_shared", higher_mode != "independent"))
+        stored_harmonics_shared = tree.get("harmonics_shared")
+        forced_photometry_mode = bool(tree.get("forced_photometry_mode", False))
         # Pull any non-structural top-level keys (lock-state metadata,
         # first-isophote diagnostics, forced-mode/sky-offset bookkeeping;
         # M13 — previously only lsb_* and first_isophote_* survived).
@@ -543,7 +562,7 @@ def isophote_results_mb_from_asdf(filename: Union[str, Path]) -> dict:
         loose_validity = bool(config.loose_validity)
         higher_mode = config.multiband_higher_harmonics
         higher_orders = list(config.harmonic_orders)
-        harmonics_shared = higher_mode != "independent"
+    harmonics_shared = _stored_harmonics_shared(stored_harmonics_shared, higher_mode, forced_photometry_mode)
 
     result: dict = {
         "isophotes": isophotes,

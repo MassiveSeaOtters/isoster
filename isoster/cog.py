@@ -25,6 +25,36 @@ def compute_ellipse_area(sma, eps):
     return np.pi * sma * b
 
 
+def fill_unmeasured_intensities(sma, intens):
+    """Intensities for the curve of growth where a ring has none; returns ``(filled, flag)``.
+
+    A ring without a finite intensity (masked, or failed with stop code 3) still
+    encloses area, and one NaN would make every later ``cog`` value NaN through the
+    cumulative sum. Inside the last measured ring such a ring takes the intensity
+    interpolated linearly in ``sma`` between its measured neighbours; inside the
+    first measured ring it takes that ring's intensity (a flat core, the usual
+    assumption for a masked nucleus). Rings beyond the last measured ring stay NaN:
+    nothing outside them constrains the profile. ``flag`` marks every filled row, and
+    a profile without gaps comes back unchanged.
+
+    Args:
+        sma (np.ndarray): Semi-major axes, ascending.
+        intens (np.ndarray): Ring intensities, NaN where unmeasured.
+
+    Returns:
+        tuple: ``(filled, flag)``, a float array and a boolean array of ``intens``'s length.
+    """
+    intens = np.asarray(intens, dtype=float)
+    measured = np.isfinite(intens)
+    flag = np.zeros(intens.shape, dtype=bool)
+    if measured.all() or not measured.any():
+        return intens, flag
+    flag = ~measured & (sma <= sma[measured].max())
+    filled = intens.copy()
+    filled[flag] = np.interp(sma[flag], sma[measured], intens[measured])
+    return filled, flag
+
+
 def detect_crossing(isophotes, fix_center=False, fix_geometry=False):
     """
     Flag isophotes that do not enclose the previous one, and negative annular areas.
@@ -53,7 +83,9 @@ def detect_crossing(isophotes, fix_center=False, fix_geometry=False):
     Returns:
         dict: ``flag_cross`` and ``flag_negative_area``, boolean arrays.
     """
-    sma, eps, pa, x0, y0 = (np.array([iso[key] for iso in isophotes], dtype=float) for key in ("sma", "eps", "pa", "x0", "y0"))
+    sma, eps, pa, x0, y0 = (
+        np.array([iso[key] for iso in isophotes], dtype=float) for key in ("sma", "eps", "pa", "x0", "y0")
+    )
     flag_negative_area = np.diff(compute_ellipse_area(sma, eps), prepend=0) < 0
     flag_cross = flag_negative_area.copy()
     if len(isophotes) > 1:
@@ -90,6 +122,9 @@ def compute_cog(isophotes, fix_center=False, fix_geometry=False):
 
     Properly handles:
     - Masked regions (uses fitted intensity, not tflux_e)
+    - Rings without an intensity inside the last measured ring: interpolated in
+      sma, and flagged (``flag_cog_interpolated``); see
+      :func:`fill_unmeasured_intensities`
     - Isophote crossing (flags and corrects negative areas)
     - Vectorized for efficiency
 
@@ -105,6 +140,7 @@ def compute_cog(isophotes, fix_center=False, fix_geometry=False):
             - area_annulus_raw: raw annular areas (may be negative)
             - flag_cross: crossing detection flags
             - flag_negative_area: negative area flags
+            - flag_cog_interpolated: rows whose intensity was interpolated for the curve
             - sma: semi-major axis array
     """
     n_iso = len(isophotes)
@@ -117,13 +153,14 @@ def compute_cog(isophotes, fix_center=False, fix_geometry=False):
             "area_annulus_raw": np.array([]),
             "flag_cross": np.array([], dtype=bool),
             "flag_negative_area": np.array([], dtype=bool),
+            "flag_cog_interpolated": np.array([], dtype=bool),
             "sma": np.array([]),
         }
 
     # Extract parameters (vectorized)
     sma = np.array([iso["sma"] for iso in isophotes])
     eps = np.array([iso["eps"] for iso in isophotes])
-    intens = np.array([iso["intens"] for iso in isophotes])
+    intens, flag_interpolated = fill_unmeasured_intensities(sma, [iso["intens"] for iso in isophotes])
 
     # Compute ellipse areas
     areas = compute_ellipse_area(sma, eps)
@@ -166,6 +203,7 @@ def compute_cog(isophotes, fix_center=False, fix_geometry=False):
         "area_annulus_raw": area_annulus_raw,
         "flag_cross": flag_cross,
         "flag_negative_area": flag_negative_area,
+        "flag_cog_interpolated": flag_interpolated,
         "sma": sma,
     }
 
@@ -192,3 +230,5 @@ def add_cog_to_isophotes(isophotes, cog_results):
         iso["area_annulus"] = cog_results["area_annulus"][i]
         iso["flag_cross"] = bool(cog_results["flag_cross"][i])
         iso["flag_negative_area"] = bool(cog_results["flag_negative_area"][i])
+        if "flag_cog_interpolated" in cog_results:
+            iso["flag_cog_interpolated"] = bool(cog_results["flag_cog_interpolated"][i])
