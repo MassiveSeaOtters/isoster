@@ -205,4 +205,5 @@ def test_pooling_weights_handle_jagged_bands_and_dropped_indices():
     weights = joint_gradient_pooling_weights(band_weights, jagged, 3, band_indices=[0, 2])
     assert weights[0] == pytest.approx(100.0, rel=1e-12)
     assert weights[2] == pytest.approx(50.0 / 4.0, rel=1e-12)
-    assert weights[1] == 1.0  # untouched; band 1 is not in the solve
+    # Band 1 is not in the solve, so it must not enter the pooled gradient (C12).
+    assert weights[1] == 0.0

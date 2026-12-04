@@ -171,9 +171,7 @@ def test_parameter_errors_do_not_depend_on_the_flux_unit():
     """The 1e-10 gradient floor zeroed the errors in small flux units (C7)."""
     n_bands = 2
     covariance = np.diag([0.01, 0.01, 0.004, 0.003, 0.002, 0.005])
-    arguments = dict(n_bands=n_bands, sma=20.0, eps=0.3, pa=0.5, gradient_error=None, use_exact_covariance=True)
-    # Only the sample count is read under use_exact_covariance: enough for the degrees of freedom.
-    arguments.update(angles=np.zeros(40), intens_per_band=np.zeros((n_bands, 40)), var_residual_floor=None)
+    arguments = dict(n_bands=n_bands, sma=20.0, eps=0.3, pa=0.5, gradient_error=None)
     coeffs = np.array([10.0, 12.0, 0.01, 0.02, 0.03, 0.01])
     expected = fitting_mb._compute_parameter_errors_from_joint(coeffs, covariance, gradient=-0.8, **arguments)
     scale = 1e-14

@@ -563,10 +563,13 @@ def test_loose_validity_default_off_no_behavior_change():
     assert int(out["n_valid_g"]) == int(out["n_valid_r"])
 
 
-def test_loose_validity_per_band_count_normalization_changes_intens_err():
-    """`per_band_count` normalization changes the WLS row weights, which
-    changes per-band intens_err. Asymmetric per-band noise makes the
-    effect easy to verify."""
+def test_loose_validity_per_band_count_normalization_does_not_scale_the_errors():
+    """`per_band_count` divides each band's row weights by its sample count.
+
+    On complete rings both bands have the same count, so the normalization
+    only multiplies every weight by one factor: the solve and every error must
+    stay the same. Before U2 the errors came from the bare ``(A^T W A)^-1``, so
+    the factor 1/N inflated them by sqrt(N) (review C3)."""
     rng = np.random.default_rng(3)
     h = 64
     img_g = 10.0 + rng.normal(0.0, 0.10, size=(h, h))
@@ -609,13 +612,8 @@ def test_loose_validity_per_band_count_normalization_changes_intens_err():
     for k in ("intens_err_g", "intens_err_r"):
         assert np.isfinite(float(out_none[k])) and float(out_none[k]) > 0
         assert np.isfinite(float(out_perband[k])) and float(out_perband[k]) > 0
-    # The geometric coefficients differ by enough to be detectable —
-    # changing the row weighting changes the joint solve. In practice
-    # the per-band intens_err scales the same way (direct SEM in both
-    # modes), but the rms / x0_err differ.
-    assert not np.isclose(float(out_none["x0_err"]), float(out_perband["x0_err"]), rtol=1e-6) or not np.isclose(
-        float(out_none["rms"]), float(out_perband["rms"]), rtol=1e-6
-    )
+    for key in ("x0", "eps", "x0_err", "eps_err", "pa_err", "intens_err_g", "intens_err_r"):
+        assert float(out_perband[key]) == pytest.approx(float(out_none[key]), rel=1e-9), key
 
 
 def test_loose_validity_with_ring_mean_intercept():
@@ -2207,6 +2205,7 @@ def test_b1_simultaneous_in_loop_ols_errors_rescaled_by_residual_variance():
     """
     from isoster.multiband.fitting_mb import (
         _attach_simultaneous_higher_harmonics_from_coeffs,
+        _joint_coefficient_covariance,
         evaluate_joint_model,
         fit_simultaneous_joint,
     )
@@ -2238,19 +2237,11 @@ def test_b1_simultaneous_in_loop_ols_errors_rescaled_by_residual_variance():
             variances_per_band=None,
         )
         assert wls is False  # OLS mode (no variance map)
-        geom: dict = {}
-        _attach_simultaneous_higher_harmonics_from_coeffs(
-            geom,
-            bands,
-            coeffs,
-            cov,
-            harmonic_orders=orders,
-            wls_mode=False,
-            angles=angles,
-            intens_per_band=intens,
-            band_weights_arr=np.ones(n_bands, dtype=np.float64),
-            jagged=False,
+        covariance = _joint_coefficient_covariance(
+            cov, angles, intens, None, np.ones(n_bands), n_bands=n_bands, harmonic_orders=orders
         )
+        geom: dict = {}
+        _attach_simultaneous_higher_harmonics_from_coeffs(geom, bands, coeffs, covariance, harmonic_orders=orders)
         return float(geom["a3_err_g"])
 
     # 10× noise should produce ~10× standard error after the B1 rescale;
@@ -2861,10 +2852,13 @@ def test_m2_ols_band_weights_errors_weight_invariant():
 
     The OLS covariance (A^T W A)^-1 scales as 1/w, but the old unweighted
     residual-variance rescale ignored w entirely, so uniform w=4 shrank the
-    reported errors by sqrt(4)=2. The weight-aware rescale cancels the
+    reported errors by sqrt(4)=2. The sandwich covariance cancels the
     arbitrary weight scale exactly.
     """
-    from isoster.multiband.fitting_mb import _compute_parameter_errors_from_joint
+    from isoster.multiband.fitting_mb import (
+        _compute_parameter_errors_from_joint,
+        _joint_coefficient_covariance,
+    )
 
     rng = np.random.default_rng(3)
     n = 200
@@ -2882,20 +2876,9 @@ def test_m2_ols_band_weights_errors_weight_invariant():
     for w in (1.0, 4.0):
         weights = np.full(2, w)
         coeffs, cov, _ = fit_first_and_second_harmonics_joint(angles, intens, weights, None)
+        covariance = _joint_coefficient_covariance(cov, angles, intens, None, weights, n_bands=2)
         errs[w] = _compute_parameter_errors_from_joint(
-            coeffs=coeffs,
-            cov_full=cov,
-            n_bands=2,
-            sma=20.0,
-            eps=0.3,
-            pa=0.5,
-            gradient=-2.0,
-            gradient_error=None,
-            angles=angles,
-            intens_per_band=intens,
-            use_exact_covariance=False,
-            var_residual_floor=None,
-            band_weights_arr=weights,
+            coeffs, covariance, n_bands=2, sma=20.0, eps=0.3, pa=0.5, gradient=-2.0, gradient_error=None
         )
     # Uniform weight scaling must leave the reported errors unchanged
     np.testing.assert_allclose(errs[1.0], errs[4.0], rtol=1e-10)
@@ -2974,6 +2957,7 @@ def test_m3_simultaneous_stamper_rescales_with_dropped_band():
     """
     from isoster.multiband.fitting_mb import (
         _attach_simultaneous_higher_harmonics_from_coeffs,
+        _joint_coefficient_covariance,
         fit_simultaneous_joint,
     )
 
@@ -3003,19 +2987,20 @@ def test_m3_simultaneous_stamper_rescales_with_dropped_band():
     cov[n_full:, 1:3] = cov_sub[2:, :2]
     cov[n_full:, n_full:] = cov_sub[2:, 2:]
 
+    # Loose validity hands over the surviving bands only, with their indices.
+    covariance = _joint_coefficient_covariance(
+        cov,
+        [angles, angles],
+        [intens[0], intens[1]],
+        None,
+        np.ones(3),
+        n_bands=3,
+        band_indices=[1, 2],
+        harmonic_orders=[4],
+    )
     geom: dict = {}
     _attach_simultaneous_higher_harmonics_from_coeffs(
-        geom,
-        ["g", "r", "i"],
-        coeffs,
-        cov,
-        harmonic_orders=[4],
-        dropped_band_indices={0},
-        wls_mode=False,
-        angles=[np.array([]), angles, angles],
-        intens_per_band=[np.array([]), intens[0], intens[1]],
-        band_weights_arr=np.ones(3),
-        jagged=True,
+        geom, ["g", "r", "i"], coeffs, covariance, harmonic_orders=[4], dropped_band_indices={0}
     )
     a4_err = float(geom["a4_err_r"])
     raw = float(np.sqrt(cov_sub[6, 6]))  # unscaled (A^T A)^-1 diagonal

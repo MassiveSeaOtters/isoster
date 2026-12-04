@@ -1,17 +1,18 @@
-"""One solve yields one OLS error scale.
+"""Without a variance map, each band's noise sets that band's errors.
 
 Three rules, all mirroring single-band ``fit_isophote``:
 
-* The residual variance is measured against the **complete** fitted model. A
+* A band's noise is the scatter of its samples about its own **complete**
+  harmonic fit, higher orders included when the joint model carries them. A
   truncated model charges the fitted higher-order structure to the noise.
-* The ``sigma_bg**2`` floor bounds a fit's residual variance, so every error
-  derived from that fit shares it. Multi-band used to floor the geometry errors
-  only, leaving the per-band intensity errors and the higher-order harmonic
-  errors on a different, unfloored scale.
-* An exactly-determined solve carries no information about the noise, so its
-  residual variance is zero. Returning ``None`` there made the harmonic
-  attachers skip the OLS rescale and publish a raw ``(A^T A)^-1`` diagonal,
-  which is an arbitrary scale rather than an error.
+* The ``sigma_bg**2`` floor bounds that noise, so every error derived from the
+  fit shares it. Multi-band used to floor the geometry errors only, leaving the
+  per-band intensity errors and the higher-order harmonic errors on a different,
+  unfloored scale.
+* A band with no degree of freedom left carries no information about its noise,
+  so its noise is zero. Returning ``None`` there once made the harmonic
+  attachers publish a raw ``(A^T A)^-1`` diagonal, which is an arbitrary scale
+  rather than an error.
 """
 
 import numpy as np
@@ -21,12 +22,15 @@ from isoster._shared import _weighted_mean_variance
 from isoster.multiband.config_mb import IsosterConfigMB
 from isoster.multiband.fitting_mb import (
     _attach_simultaneous_higher_harmonics_from_coeffs,
-    _compute_joint_residual_variance,
+    _band_noise_variance,
     _compute_parameter_errors_from_joint,
+    _joint_coefficient_covariance,
     _reference_residual_variance,
+    _reported_covariance,
     _sigma_bg_variance_floor,
     evaluate_joint_model,
     fit_isophote_mb,
+    fit_simultaneous_joint,
 )
 from isoster.multiband.sampling_mb import (
     extract_isophote_data_multi_prepared,
@@ -66,54 +70,43 @@ def simultaneous_coeffs(n_bands=2, orders=ORDERS):
 
 
 @pytest.mark.parametrize("jagged", [False, True])
-def test_noiseless_simultaneous_model_has_zero_residual_variance(jagged):
-    """A model evaluated from its own coefficients has no residual, by definition.
+def test_noiseless_simultaneous_model_has_zero_covariance(jagged):
+    """A ring read from the model's own coefficients has no scatter, by definition.
 
-    The retired helper skipped the fitted higher-order block, so it charged all
-    of that structure to the noise and returned 30.5 here — its comment called
+    Each band's noise is measured about its own fit with the fitted higher
+    orders included. The retired pooled helper skipped that block, charged all
+    of the structure to the noise and returned 30.5 here; its comment called
     that "conservative", which is true only in sign.
     """
-    n_bands, n_samples = 2, 64
-    coeffs = simultaneous_coeffs(n_bands)
-    width = coeffs.size
-    angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
-    model = evaluate_joint_model(angles, coeffs, n_bands, harmonic_orders=ORDERS)
-
-    if jagged:
-        args = ([angles, angles], [model[0], model[1]])
-    else:
-        args = (angles, model)
-
-    result = _compute_joint_residual_variance(
-        coeffs,
-        *args,
-        np.ones(n_bands),
-        n_bands=n_bands,
-        n_geom_params=width,
-        jagged=jagged,
-        harmonic_orders=ORDERS,
-    )
-    assert result == pytest.approx(0.0, abs=1e-18)
-
-
-@pytest.mark.parametrize("jagged", [False, True])
-def test_truncated_model_would_charge_the_harmonics_to_the_noise(jagged):
-    """Guard the failure mode directly: omitting the orders must be observable."""
     n_bands, n_samples = 2, 64
     coeffs = simultaneous_coeffs(n_bands)
     angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
     model = evaluate_joint_model(angles, coeffs, n_bands, harmonic_orders=ORDERS)
     args = ([angles, angles], [model[0], model[1]]) if jagged else (angles, model)
 
-    truncated = _compute_joint_residual_variance(
-        coeffs, *args, np.ones(n_bands), n_bands=n_bands, n_geom_params=coeffs.size, jagged=jagged
+    covariance = _joint_coefficient_covariance(
+        np.eye(coeffs.size), *args, None, np.ones(n_bands), n_bands=n_bands, harmonic_orders=ORDERS
     )
-    # Half the summed squared amplitude of the (3, 4) terms, per band.
-    expected = 0.5 * (5.0**2 + 4.0**2 + 3.0**2 + 2.5**2) * (2 * n_samples) / (2 * n_samples - coeffs.size)
+    np.testing.assert_allclose(covariance, 0.0, atol=1e-18)
+
+
+@pytest.mark.parametrize("band", [0, 1])
+def test_truncated_model_would_charge_the_harmonics_to_the_noise(band):
+    """Guard the failure mode directly: omitting the orders must be observable."""
+    n_bands, n_samples = 2, 64
+    coeffs = simultaneous_coeffs(n_bands)
+    angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
+    model = evaluate_joint_model(angles, coeffs, n_bands, harmonic_orders=ORDERS)
+
+    truncated = _band_noise_variance(angles, model[band])
+    # Half the summed squared amplitude of the (3, 4) terms, over the 59
+    # degrees of freedom left by an intercept and two harmonics.
+    expected = 0.5 * (5.0**2 + 4.0**2 + 3.0**2 + 2.5**2) * n_samples / (n_samples - 5)
     assert truncated == pytest.approx(expected, rel=1e-9)
 
 
-def test_noise_only_residual_is_recovered_with_the_full_model():
+@pytest.mark.parametrize("band", [0, 1])
+def test_noise_only_residual_is_recovered_with_the_full_model(band):
     """Adding known noise to the exact model recovers that noise, not the signal."""
     n_bands, n_samples = 2, 256
     coeffs = simultaneous_coeffs(n_bands)
@@ -123,17 +116,7 @@ def test_noise_only_residual_is_recovered_with_the_full_model():
     sigma = 0.7
     noisy = model + rng.normal(0.0, sigma, model.shape)
 
-    result = _compute_joint_residual_variance(
-        coeffs,
-        angles,
-        noisy,
-        np.ones(n_bands),
-        n_bands=n_bands,
-        n_geom_params=coeffs.size,
-        jagged=False,
-        harmonic_orders=ORDERS,
-    )
-    assert result == pytest.approx(sigma**2, rel=0.15)
+    assert _band_noise_variance(angles, noisy[band], ORDERS) == pytest.approx(sigma**2, rel=0.2)
 
 
 def test_simultaneous_in_loop_geometry_and_harmonics_share_one_scale():
@@ -171,20 +154,9 @@ def test_truncated_and_full_residual_variance_differ_on_real_harmonics():
     rng = np.random.default_rng(12)
     noisy = model + rng.normal(0.0, 0.5, model.shape)
 
-    full = _compute_joint_residual_variance(
-        coeffs,
-        angles,
-        noisy,
-        np.ones(n_bands),
-        n_bands=n_bands,
-        n_geom_params=coeffs.size,
-        jagged=False,
-        harmonic_orders=ORDERS,
-    )
-    truncated = _compute_joint_residual_variance(
-        coeffs, angles, noisy, np.ones(n_bands), n_bands=n_bands, n_geom_params=n_bands + 4, jagged=False
-    )
-    assert full == pytest.approx(0.25, rel=0.15)  # recovers sigma**2 = 0.5**2
+    full = _band_noise_variance(angles, noisy[0], ORDERS)
+    truncated = _band_noise_variance(angles, noisy[0])
+    assert full == pytest.approx(0.25, rel=0.25)  # recovers sigma**2 = 0.5**2
     assert truncated > 50.0 * full
 
 
@@ -233,21 +205,26 @@ def test_reference_geometry_errors_ignore_bands_outside_the_solve(other_noise):
     coeffs[1] = float(other.mean())
     coeffs[n_bands:] = coeffs_ref[1:5]
 
-    errors = _compute_parameter_errors_from_joint(
+    covariance = _reported_covariance(
+        config=IsosterConfigMB(bands=["g", "r"], reference_band="g", harmonic_combination="ref"),
+        n_bands=n_bands,
+        loose_validity=False,
+        use_ref_only=True,
+        eval_orders_in_loop=None,
+        band_weights_arr=np.ones(n_bands),
         coeffs=coeffs,
         cov_full=np.eye(n_bands + 4) * 1e-4,
-        n_bands=n_bands,
-        sma=20.0,
-        eps=0.3,
-        pa=0.4,
-        gradient=-50.0,
-        gradient_error=None,
+        wls_mode=False,
         angles=angles,
+        phi_solve=None,
         intens_per_band=np.vstack([intens_ref, other]),
-        use_exact_covariance=False,
-        var_residual_floor=None,
-        band_weights_arr=np.ones(n_bands),
-        residual_variance=_reference_residual_variance(angles, intens_ref, coeffs_ref, None),
+        variances_per_band=None,
+        surviving_idx=None,
+        band_geometry_scale=np.ones(n_bands),
+        ref_ols_var_residual=_reference_residual_variance(angles, intens_ref, coeffs_ref, None),
+    )
+    errors = _compute_parameter_errors_from_joint(
+        coeffs, covariance, n_bands=n_bands, sma=20.0, eps=0.3, pa=0.4, gradient=-50.0, gradient_error=None
     )
     # Bit-identical regardless of the other band: pinned to the value the
     # reference band alone implies.
@@ -385,22 +362,14 @@ def test_floor_helper_reads_sigma_bg_as_a_variance():
     assert _sigma_bg_variance_floor(IsosterConfigMB(bands=["g"], reference_band="g", sigma_bg=3.0)) == 9.0
 
 
-def test_residual_variance_is_raised_to_the_floor():
+def test_band_noise_is_raised_to_the_floor():
     """The helper applies the floor itself, so no caller can forget it."""
-    n_bands, n_samples = 2, 64
+    n_samples = 64
     angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
-    coeffs = np.zeros(n_bands + 4)
-    coeffs[:n_bands] = [100.0, 70.0]
-    rng = np.random.default_rng(0)
-    intens = np.vstack([100.0 + rng.normal(0, 0.1, n_samples), 70.0 + rng.normal(0, 0.1, n_samples)])
-    weights = np.ones(n_bands)
+    intens = 100.0 + np.random.default_rng(0).normal(0, 0.1, n_samples)
 
-    unfloored = _compute_joint_residual_variance(
-        coeffs, angles, intens, weights, n_bands=n_bands, n_geom_params=n_bands + 4, jagged=False
-    )
-    floored = _compute_joint_residual_variance(
-        coeffs, angles, intens, weights, n_bands=n_bands, n_geom_params=n_bands + 4, jagged=False, floor=25.0
-    )
+    unfloored = _band_noise_variance(angles, intens)
+    floored = _band_noise_variance(angles, intens, floor=25.0)
 
     assert unfloored < 25.0
     assert floored == 25.0
@@ -445,59 +414,36 @@ def test_intensity_error_ignores_sigma_bg_when_the_data_dominate():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("n_samples", [2, 3])
-def test_exactly_and_under_determined_solves_report_zero_not_none(n_samples):
-    """N <= P carries no noise information, so the residual variance is zero.
+@pytest.mark.parametrize("n_samples", [3, 5])
+def test_exactly_and_under_determined_bands_report_zero_not_none(n_samples):
+    """N <= P carries no noise information, so the band's noise is zero.
 
-    Rows are ``n_bands * n_samples``, so with 6 parameters and 2 bands the
-    boundary sits at 3 samples per band: 2 is under-determined, 3 exact.
+    A band's own fit has five parameters (intercept, first and second
+    harmonics): 3 samples are under-determined, 5 exact.
     """
-    n_bands = 2
-    n_geom_params = n_bands + 4
     angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
-    coeffs = np.zeros(n_geom_params)
-    intens = np.vstack([np.arange(n_samples, dtype=float), np.arange(n_samples, dtype=float) + 10.0])
-
-    result = _compute_joint_residual_variance(
-        coeffs, angles, intens, np.ones(n_bands), n_bands=n_bands, n_geom_params=n_geom_params, jagged=False
-    )
-    assert result == 0.0
+    assert _band_noise_variance(angles, np.arange(n_samples, dtype=float)) == 0.0
 
 
-def test_exactly_determined_solve_still_takes_the_floor():
+def test_exactly_determined_band_still_takes_the_floor():
     """Single-band floors the zero too, so the error scale stays bounded."""
-    n_bands, n_samples = 2, 3
-    angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
-    coeffs = np.zeros(n_bands + 4)
-    intens = np.zeros((n_bands, n_samples))
-
-    result = _compute_joint_residual_variance(
-        coeffs,
-        angles,
-        intens,
-        np.ones(n_bands),
-        n_bands=n_bands,
-        n_geom_params=n_bands + 4,
-        jagged=False,
-        floor=16.0,
-    )
-    assert result == 16.0
+    angles = np.linspace(0.0, 2.0 * np.pi, 5, endpoint=False)
+    assert _band_noise_variance(angles, np.zeros(5), floor=16.0) == 16.0
 
 
-def test_malformed_input_still_returns_none():
-    """None is now reserved for inputs the helper cannot use at all."""
-    result = _compute_joint_residual_variance(
-        np.zeros(6), "not-an-array", np.zeros((2, 8)), np.ones(2), n_bands=2, n_geom_params=6, jagged=False
-    )
-    assert result is None
+def test_a_failed_solve_has_no_covariance():
+    """``None`` is reserved for a solve that returned no ``(A^T W A)^-1``."""
+    angles = np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False)
+    assert _joint_coefficient_covariance(None, angles, np.zeros((2, 8)), None, np.ones(2), n_bands=2) is None
 
 
 def test_exactly_determined_harmonics_report_zero_rather_than_an_unscaled_diagonal():
     """The attacher must not publish a raw (A^T A)^-1 diagonal as an error.
 
-    With ``2 * n_samples == n_bands + 4 + 2L`` the solve is exactly determined.
-    The retired code got ``None`` back, skipped the rescale, and stamped
-    ``sqrt(diag(cov))`` — here 1.0 — as if it were a standard error.
+    Five samples per band cannot measure the noise of a nine-parameter own fit
+    (intercept and orders 1 to 4). The retired code got ``None`` back, skipped
+    the rescale, and stamped ``sqrt(diag(cov))`` — here 1.0 — as if it were a
+    standard error.
     """
     bands = ["g", "r"]
     orders = (3, 4)
@@ -507,22 +453,14 @@ def test_exactly_determined_harmonics_report_zero_rather_than_an_unscaled_diagon
 
     angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
     coeffs = np.arange(width, dtype=np.float64)
-    cov = np.eye(width)  # sqrt(diag) == 1.0, an obvious sentinel
     intens = np.vstack([np.linspace(100.0, 101.0, n_samples), np.linspace(70.0, 71.0, n_samples)])
+    # sqrt(diag) == 1.0 would be an obvious sentinel if it leaked through.
+    covariance = _joint_coefficient_covariance(
+        np.eye(width), angles, intens, None, np.ones(n_bands), n_bands=n_bands, harmonic_orders=orders
+    )
 
     geom: dict = {}
-    _attach_simultaneous_higher_harmonics_from_coeffs(
-        geom,
-        bands,
-        coeffs,
-        cov,
-        harmonic_orders=orders,
-        wls_mode=False,
-        angles=angles,
-        intens_per_band=intens,
-        band_weights_arr=np.ones(n_bands),
-        jagged=False,
-    )
+    _attach_simultaneous_higher_harmonics_from_coeffs(geom, bands, coeffs, covariance, harmonic_orders=orders)
 
     for band in bands:
         for order in orders:
@@ -534,29 +472,21 @@ def test_over_determined_harmonics_still_get_a_real_error():
     """The zero above is specific to N <= P, not a blanket suppression."""
     bands = ["g", "r"]
     orders = (3, 4)
-    n_bands, L = len(bands), len(orders)
-    width = n_bands + 4 + 2 * L
+    n_bands = len(bands)
     n_samples = 64
 
     rng = np.random.default_rng(5)
     angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
-    coeffs = np.zeros(width)
-    coeffs[:n_bands] = [100.0, 70.0]
     intens = np.vstack([100.0 + rng.normal(0, 1.0, n_samples), 70.0 + rng.normal(0, 1.0, n_samples)])
-
-    geom: dict = {}
-    _attach_simultaneous_higher_harmonics_from_coeffs(
-        geom,
-        bands,
-        coeffs,
-        np.eye(width),
-        harmonic_orders=orders,
-        wls_mode=False,
-        angles=angles,
-        intens_per_band=intens,
-        band_weights_arr=np.ones(n_bands),
-        jagged=False,
+    coeffs, bread, _ = fit_simultaneous_joint(angles, intens, np.ones(n_bands), list(orders), None)
+    covariance = _joint_coefficient_covariance(
+        bread, angles, intens, None, np.ones(n_bands), n_bands=n_bands, harmonic_orders=orders
     )
 
+    geom: dict = {}
+    _attach_simultaneous_higher_harmonics_from_coeffs(geom, bands, coeffs, covariance, harmonic_orders=orders)
+
     assert geom["a3_err_g"] > 0.0
-    assert geom["a3_err_g"] != 1.0  # not the unscaled diagonal
+    # Unit noise, a3 shared by both bands' 128 samples: about sqrt(2/128) =
+    # 0.125, not the unscaled 1.0.
+    assert geom["a3_err_g"] == pytest.approx(np.sqrt(2.0 / (n_bands * n_samples)), rel=0.3)
