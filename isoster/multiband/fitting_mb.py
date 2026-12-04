@@ -41,10 +41,13 @@ from .numba_kernels_mb import (
     build_joint_design_matrix_jagged_higher,
     harmonic_deviations,
     joint_ring_iteration,
+    loose_ring_samples,
     ring_statistics,
+    ring_statistics_loose,
 )
 from .sampling_mb import (
     MultiIsophoteData,
+    compiled_loose_read_arguments,
     compiled_read_arguments,
     extract_isophote_data_multi_prepared,
     prepare_inputs,
@@ -1144,22 +1147,33 @@ def joint_gradient_pooling_weights(
     return weights
 
 
-def _compiled_ring_means(compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, use_variance):
+def _compiled_ring_means(compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, use_variance, loose=False):
     """Per band (mean, variance of the mean, sample count) of an unclipped ring, from the compiled call.
 
     The numbers of ``_ring_statistic_and_variance`` with the mean integrator, bit
-    for bit; ``None`` for an empty ring. Without a variance map the variance is
-    ``std**2 / n`` and the square is taken here, on a NumPy scalar, as that
-    function takes it (see ``numba_kernels_mb.ring_statistics``).
+    for bit; ``None`` for an empty ring (under loose validity: no band has a
+    sample). Without a variance map the variance is ``std**2 / n`` and the square
+    is taken here, on a NumPy scalar, as that function takes it (see
+    ``numba_kernels_mb.ring_statistics``). ``loose`` selects the loose-validity
+    call (``compiled`` then holds its arguments), where each band has its own
+    count and a band without samples gets ``(nan, inf, 0)``.
     """
-    count, means, mean_variances, scatters = ring_statistics(
+    statistics = ring_statistics_loose if loose else ring_statistics
+    count, means, mean_variances, scatters = statistics(
         *compiled, float(x0), float(y0), float(sma), float(eps), float(pa), use_eccentric_anomaly, 0.0, 0.0, 0
     )
-    if count == 0:
+    counts = [int(n) for n in count] if loose else [count] * len(means)
+    if not any(counts):
         return None
-    if use_variance:
-        return [(float(means[b]), float(mean_variances[b]), count) for b in range(len(means))]
-    return [(float(means[b]), float(scatters[b] ** 2 / count), count) for b in range(len(means))]
+    rows = []
+    for b, n in enumerate(counts):
+        if n == 0:
+            rows.append((float("nan"), float("inf"), 0))
+        elif use_variance:
+            rows.append((float(means[b]), float(mean_variances[b]), n))
+        else:
+            rows.append((float(means[b]), float(scatters[b] ** 2 / n), n))
+    return rows
 
 
 def compute_joint_gradient(
@@ -1221,20 +1235,35 @@ def compute_joint_gradient(
     loose_validity = bool(config.loose_validity)
 
     n_bands = image_stack.shape[0]
-    # With numba, shared validity and the mean, each ring is reduced to its
-    # per-band mean and the variance of that mean in one compiled call
-    # (numba_kernels_mb.ring_statistics), bit for bit the numbers the separate
-    # calls below give. Loose validity, the median, an ellipticity outside
-    # [0, 1) and a missing numba keep the separate calls.
+    # With numba and the mean, each ring is reduced to its per-band mean and the
+    # variance of that mean in one compiled call (numba_kernels_mb.ring_statistics,
+    # or ring_statistics_loose under loose validity), bit for bit the numbers the
+    # separate calls below give. The median, an ellipticity outside [0, 1) and a
+    # missing numba keep the separate calls.
     compiled = None
-    if ring_statistics is not None and not loose_validity and config.integrator != "median" and 0.0 <= eps < 1.0:
-        compiled = compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+    if config.integrator != "median" and 0.0 <= eps < 1.0:
+        if loose_validity and ring_statistics_loose is not None:
+            compiled = compiled_loose_read_arguments(
+                image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
+            )
+        elif not loose_validity and ring_statistics is not None:
+            compiled = compiled_read_arguments(
+                image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
+            )
 
     def _ring_statistics(ring_sma, data=None):
         """Per band (mean, variance of the mean, sample count) on one ring; ``None`` for an empty ring."""
         if data is None and compiled is not None:
             return _compiled_ring_means(
-                compiled, x0, y0, ring_sma, eps, pa, bool(config.use_eccentric_anomaly), var_stack is not None
+                compiled,
+                x0,
+                y0,
+                ring_sma,
+                eps,
+                pa,
+                bool(config.use_eccentric_anomaly),
+                var_stack is not None,
+                loose=loose_validity,
             )
         if data is None:
             data = extract_isophote_data_multi_prepared(
@@ -1420,20 +1449,18 @@ def compute_harmonic_gradient_mb(
     n_bands = image_stack.shape[0]
 
     # As in compute_joint_gradient: one compiled call per ring where it applies,
-    # here with the clipping of the fit.
+    # here with the clipping of the fit. Under loose validity a band without
+    # samples gets a NaN mean, as below.
     compiled = None
-    if (
-        ring_statistics is not None
-        and not loose_validity
-        and config.integrator != "median"
-        and 0.0 <= geometry["eps"] < 1.0
-    ):
-        compiled = compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+    statistics = ring_statistics_loose if loose_validity else ring_statistics
+    if statistics is not None and config.integrator != "median" and 0.0 <= geometry["eps"] < 1.0:
+        arguments = compiled_loose_read_arguments if loose_validity else compiled_read_arguments
+        compiled = arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
 
     ring_values = []
     for ring_sma in (inner_sma, outer_sma):
         if compiled is not None:
-            _, means, _, _ = ring_statistics(
+            _, means, _, _ = statistics(
                 *compiled,
                 float(geometry["x0"]),
                 float(geometry["y0"]),
@@ -2154,10 +2181,19 @@ def fit_isophote_mb(
             image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
         )
     compiled_iteration = kernel_images is not None
+    kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)
+    kernel_clip_high = float(config.sclip_high if config.sclip_high is not None else config.sclip)
     if compiled_iteration:
-        kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)
-        kernel_clip_high = float(config.sclip_high if config.sclip_high is not None else config.sclip)
         kernel_unit_scale = np.ones(n_bands, dtype=np.float64)
+    # Under loose validity the read and the per-band clipping of an iteration run
+    # in one compiled call (numba_kernels_mb.loose_ring_samples), whose samples are
+    # those of the separate calls bit for bit; a missing numba and masks the
+    # compiled code cannot take keep the separate calls.
+    loose_kernel_images = None
+    if loose_validity and loose_ring_samples is not None:
+        loose_kernel_images = compiled_loose_read_arguments(
+            image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
+        )
 
     for i in range(config.maxit):
         niter = i + 1
@@ -2209,7 +2245,21 @@ def fit_isophote_mb(
                 )
             except np.linalg.LinAlgError:
                 kernel_fit = None  # singular fit: the separate functions handle it
-        if kernel_fit is None:
+        loose_samples = None
+        if loose_kernel_images is not None and 0.0 <= eps < 1.0:
+            loose_samples = loose_ring_samples(
+                *loose_kernel_images,
+                float(x0),
+                float(y0),
+                float(sma),
+                float(eps),
+                float(pa),
+                bool(config.use_eccentric_anomaly),
+                kernel_clip_low,
+                kernel_clip_high,
+                int(config.nclip),
+            )
+        if kernel_fit is None and loose_samples is None:
             data = extract_isophote_data_multi_prepared(
                 image_stack,
                 masks_resolved,
@@ -2254,28 +2304,45 @@ def fit_isophote_mb(
             intens_solve = []
             vars_solve = None
         elif loose_validity:
-            # Per-band independent sigma clip on jagged arrays.
-            phi_pb, intens_pb, vars_pb, _n_clipped_loose = _per_band_sigma_clip_loose(
-                data.phi_per_band,  # type: ignore[arg-type]
-                data.intens_per_band,  # type: ignore[arg-type]
-                data.variances_per_band,
-                config.sclip,
-                config.nclip,
-                config.sclip_low,
-                config.sclip_high,
-            )
-            # M8: express total/actual in matching units under loose
-            # validity — sums over bands. data.valid_count is the
-            # intersection count; mixing it with the per-band kept sums
-            # made nflag negative and left the fflag guard inert.
-            total_points = int(np.sum(data.n_valid_per_band))
+            if loose_samples is not None:
+                # The unclipped ring is not kept: the pooled gradient reads it
+                # again (same samples) on the iterations that recompute it.
+                data = None
+                sample_angles, sample_intens, sample_variances, n_valid_before_clip, n_kept, n_samples_tried = (
+                    loose_samples
+                )
+                phi_pb = [sample_angles[b_idx, : n_kept[b_idx]] for b_idx in range(n_bands)]
+                intens_pb = [sample_intens[b_idx, : n_kept[b_idx]] for b_idx in range(n_bands)]
+                vars_pb = (
+                    [sample_variances[b_idx, : n_kept[b_idx]] for b_idx in range(n_bands)]
+                    if var_stack is not None
+                    else None
+                )
+                total_points = int(np.sum(n_valid_before_clip))
+            else:
+                # Per-band independent sigma clip on jagged arrays.
+                phi_pb, intens_pb, vars_pb, _n_clipped_loose = _per_band_sigma_clip_loose(
+                    data.phi_per_band,  # type: ignore[arg-type]
+                    data.intens_per_band,  # type: ignore[arg-type]
+                    data.variances_per_band,
+                    config.sclip,
+                    config.nclip,
+                    config.sclip_low,
+                    config.sclip_high,
+                )
+                # M8: express total/actual in matching units under loose
+                # validity — sums over bands. data.valid_count is the
+                # intersection count; mixing it with the per-band kept sums
+                # made nflag negative and left the fflag guard inert.
+                total_points = int(np.sum(data.n_valid_per_band))
+                n_samples_tried = data.n_samples
             n_valid_after_clip = np.array([int(p.size) for p in phi_pb], dtype=np.int64)
             # Per-band drop logic: a band falling below either the
             # absolute count or the fraction threshold is dropped from
             # the joint solve at this isophote.
             min_count = int(config.loose_validity_min_per_band_count)
             min_frac = float(config.loose_validity_min_per_band_frac)
-            n_attempted = max(int(data.n_samples), 1)
+            n_attempted = max(int(n_samples_tried), 1)
             surviving_mask = np.array(
                 [(n_b >= min_count) and (n_b / n_attempted >= min_frac) for n_b in n_valid_after_clip], dtype=bool
             )

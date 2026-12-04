@@ -1035,6 +1035,160 @@ ring_statistics = _ring_statistics_numba if NUMBA_AVAILABLE else None
 
 
 @njit(cache=True)
+def _loose_ring_samples_numba(
+    sampling_stack,
+    raw_stack,
+    order,
+    band_masks,
+    band_has_mask,
+    var_stack,
+    use_variance,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    use_eccentric_anomaly,
+    clip_low,
+    clip_high,
+    nclip,
+):
+    """Read a ring under loose validity and clip each band on its own samples, in one compiled call.
+
+    Does what the loose-validity branch of ``sampling_mb._sample_along_ellipse``
+    followed by ``fitting_mb._per_band_sigma_clip_loose`` does with separate
+    calls. Each band keeps, in ring order, the samples it can use
+    (:func:`_read_ring_stack_loose_numba`) and is then clipped on those samples
+    alone: :func:`_clip_ring` is called with one band at a time, so no band's
+    clipping removes a sample from another. The values, angles and variances
+    are those of the separate calls, bit for bit.
+
+    Args:
+        sampling_stack, raw_stack, order, band_masks, band_has_mask, var_stack,
+            use_variance: as in :func:`_read_ring_stack_loose_numba`.
+        x0, y0, sma, eps, pa: the ellipse. ``eps`` must be in [0, 1).
+        use_eccentric_anomaly: sample in eccentric anomaly; the returned
+            angles are then eccentric anomalies, as the fit uses them.
+        clip_low, clip_high, nclip: sigma-clipping limits and passes.
+
+    Returns:
+        (angles, intens, variances, n_valid, n_kept, n_samples): ``angles`` and
+        ``intens`` are (B, N) and ``variances`` (B, N), or (B, 0) without a
+        variance map; band ``b`` holds its kept samples in its first
+        ``n_kept[b]`` entries (the rest is not defined). ``n_valid`` (B,)
+        counts each band's usable samples before clipping and ``n_samples``
+        the samples tried on the ring.
+    """
+    n_bands = raw_stack.shape[0]
+    n_samples = max(64, int(2.0 * np.pi * sma))
+    x_coords, y_coords, angle_full, _ = _compute_ellipse_coords_numba(
+        n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly
+    )
+    intens_full, variances_full, usable = _read_ring_stack_loose_numba(
+        sampling_stack, raw_stack, order, band_masks, band_has_mask, var_stack, use_variance, y_coords, x_coords
+    )
+    angles = np.empty((n_bands, n_samples))
+    intens = np.empty((n_bands, n_samples))
+    variances = np.empty((n_bands, n_samples if use_variance else 0))
+    n_valid = np.zeros(n_bands, dtype=np.int64)
+    n_kept = np.zeros(n_bands, dtype=np.int64)
+    for b in range(n_bands):
+        count = 0
+        for i in range(n_samples):
+            if usable[b, i]:
+                angles[b, count] = angle_full[i]
+                intens[b, count] = intens_full[b, i]
+                if use_variance:
+                    variances[b, count] = variances_full[b, i]
+                count += 1
+        n_valid[b] = count
+        n_kept[b] = _clip_ring(
+            angles[b], intens[b : b + 1], variances[b : b + 1], use_variance, count, clip_low, clip_high, nclip
+        )
+    return angles, intens, variances, n_valid, n_kept, n_samples
+
+
+#: None when numba is not available: loose validity then uses the separate calls.
+loose_ring_samples = _loose_ring_samples_numba if NUMBA_AVAILABLE else None
+
+
+@njit(cache=True)
+def _ring_statistics_loose_numba(
+    sampling_stack,
+    raw_stack,
+    order,
+    band_masks,
+    band_has_mask,
+    var_stack,
+    use_variance,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    use_eccentric_anomaly,
+    clip_low,
+    clip_high,
+    nclip,
+):
+    """Loose-validity counterpart of :func:`_ring_statistics_numba`: each band's mean on its own samples.
+
+    The samples are those of :func:`_loose_ring_samples_numba` (unclipped with
+    ``nclip`` 0), and each band's mean, variance of that mean and scatter are
+    summed as in :func:`_ring_statistics_numba`, so they are bit for bit those
+    of ``_shared._ring_statistic_and_variance`` with the mean integrator on
+    that band's samples.
+
+    Returns:
+        (n_kept, means, mean_variances, scatters): four (B,) arrays; the last
+        three are NaN for a band without samples, and ``mean_variances`` is NaN
+        without a variance map.
+    """
+    _, intens, variances, _, n_kept, n_samples = _loose_ring_samples_numba(
+        sampling_stack,
+        raw_stack,
+        order,
+        band_masks,
+        band_has_mask,
+        var_stack,
+        use_variance,
+        x0,
+        y0,
+        sma,
+        eps,
+        pa,
+        use_eccentric_anomaly,
+        clip_low,
+        clip_high,
+        nclip,
+    )
+    n_bands = intens.shape[0]
+    means = np.full(n_bands, np.nan)
+    mean_variances = np.full(n_bands, np.nan)
+    scatters = np.full(n_bands, np.nan)
+    values = np.empty(n_samples)
+    scratch = np.empty(n_samples)
+    for b in range(n_bands):
+        count = n_kept[b]
+        if count == 0:
+            continue
+        for i in range(count):
+            values[i] = intens[b, i]
+        mean, variance = _mean_and_variance(values, count, scratch)
+        means[b] = mean
+        scatters[b] = np.sqrt(variance)
+        if use_variance:
+            for i in range(count):
+                values[i] = variances[b, i]
+            mean_variances[b] = _pairwise_sum(values, 0, count) / (count * count)
+    return n_kept, means, mean_variances, scatters
+
+
+#: None when numba is not available: the gradients then use the separate functions.
+ring_statistics_loose = _ring_statistics_loose_numba if NUMBA_AVAILABLE else None
+
+
+@njit(cache=True)
 def _harmonic_deviations_numba(angles, intens, variances, use_variance, orders, sma, gradients):
     """Higher-order harmonics of every band on one ring, in one compiled call.
 
@@ -1158,6 +1312,25 @@ def warmup_numba_mb() -> None:
         )
         _ring_statistics_numba(
             stack, stack, order, (stack[0],), 1, stack, True, 4.0, 4.0, 2.0, 0.2, 0.3, False, 3.0, 3.0, 1
+        )
+        # Compiles the loose samples (and the one-band clipping) it calls as well.
+        _ring_statistics_loose_numba(
+            stack,
+            stack,
+            order,
+            (stack[0], stack[1]),
+            np.array([True, False]),
+            stack,
+            True,
+            4.0,
+            4.0,
+            2.0,
+            0.2,
+            0.3,
+            False,
+            3.0,
+            3.0,
+            1,
         )
         _joint_ring_iteration_numba(
             stack,

@@ -889,6 +889,8 @@ def test_masks_the_compiled_routines_cannot_take_use_the_separate_calls(bands, l
         [masks_resolved[0], wide[:, ::2]],
     ):
         _assert_same_ring(read(masks), reference)
+    # The compiled loose iteration and ring means refuse them too (the fit then uses the separate calls).
+    assert sampling_mb.compiled_loose_read_arguments(image_stack, [read_only, None], var_stack, None, 1) is None
     # A read-only mask next to a band without one (the placeholder must not clash with it).
     alone = read([read_only, None])
     _assert_same_ring(alone, read([masks_resolved[0], None]))
@@ -931,3 +933,250 @@ def test_ring_means_of_the_gradient_are_bit_for_bit_those_of_the_separate_calls_
             scatter = np.std(data.intens[band])
             n_last_bit += float(scatter**2 / data.valid_count) != float(scatter * scatter / data.valid_count)
     assert n_last_bit >= 1
+
+
+# ---------------------------------------------------------------------------
+# 1.5.3: compiled samples, ring means and iteration under loose validity
+# ---------------------------------------------------------------------------
+
+LOOSE_RINGS = [
+    (110.0, 100.0, 1.5, 0.1, 0.2),
+    (112.3, 98.7, 35.0, 0.3, 0.6),
+    (140.0, 60.0, 90.0, 0.55, 2.1),  # partly off the image
+    (142.0, 110.0, 5.0, 0.2, 0.3),  # inside the second mask: no sample in band r when it applies
+]
+LOOSE_CLIPS = [(3.0, 0, None, None), (3.0, 1, None, None), (9.0, 3, 1.5, 2.5)]
+
+
+def _second_mask():
+    other = np.zeros(SHAPE, dtype=bool)
+    other[95:125, 135:150] = True
+    return other
+
+
+def _wedge_mask(min_radius):
+    """Everything beyond ``min_radius`` except a wedge of +-0.6 rad: under 20 % of each ring is left."""
+    y, x = np.mgrid[: SHAPE[0], : SHAPE[1]]
+    dx, dy = x - GEOMETRY["x0"], y - GEOMETRY["y0"]
+    return (np.hypot(dx, dy) > min_radius) & (np.abs(np.arctan2(dy, dx)) > 0.6)
+
+
+def _loose_inputs(images, masks, variances, interpolation):
+    from isoster.multiband.sampling_mb import compiled_loose_read_arguments
+
+    image_stack, masks_resolved, var_stack = prepare_inputs(images, masks, variances)
+    sampling_stack, order = prepare_sampling_stack(image_stack, interpolation)
+    arguments = compiled_loose_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, order)
+    return (image_stack, masks_resolved, var_stack, sampling_stack, order), arguments
+
+
+def _separate_loose_samples(stacks, ring, use_eccentric_anomaly, clip):
+    image_stack, masks_resolved, var_stack, sampling_stack, order = stacks
+    data = extract_isophote_data_multi_prepared(
+        image_stack,
+        masks_resolved,
+        var_stack,
+        *ring,
+        use_eccentric_anomaly=use_eccentric_anomaly,
+        loose_validity=True,
+        sampling_stack=sampling_stack,
+        interpolation_order=order,
+    )
+    return data, fitting_mb._per_band_sigma_clip_loose(
+        data.phi_per_band, data.intens_per_band, data.variances_per_band, *clip
+    )
+
+
+@needs_numba
+@pytest.mark.parametrize("interpolation", ["bilinear", "cubic"])
+@pytest.mark.parametrize("use_variance", [True, False])
+@pytest.mark.parametrize("use_eccentric_anomaly", [False, True])
+def test_loose_ring_samples_are_those_of_the_separate_calls(bands, interpolation, use_variance, use_eccentric_anomaly):
+    from isoster.multiband.numba_kernels_mb import loose_ring_samples
+
+    images, mask, variances = bands
+    random = np.random.default_rng(21)
+    heavy = [image + random.standard_t(2, SHAPE) for image in images]  # outliers for the clipping to remove
+    n_clipped_total = n_different_counts = n_empty_bands = 0
+    for masks in (mask, [mask, _second_mask()], [None, _second_mask()], None):
+        stacks, arguments = _loose_inputs(heavy, masks, variances if use_variance else None, interpolation)
+        for sclip, nclip, low, high in LOOSE_CLIPS:
+            for ring in LOOSE_RINGS:
+                data, (phi_pb, intens_pb, vars_pb, n_clipped) = _separate_loose_samples(
+                    stacks, ring, use_eccentric_anomaly, (sclip, nclip, low, high)
+                )
+                angles, intens, kept_variances, n_valid, n_kept, n_samples = loose_ring_samples(
+                    *arguments, *ring, use_eccentric_anomaly, low or sclip, high or sclip, nclip
+                )
+                assert n_samples == data.n_samples
+                assert np.array_equal(n_valid, data.n_valid_per_band)
+                assert kept_variances.shape[1] == (n_samples if use_variance else 0)
+                for band in range(2):
+                    count = n_kept[band]
+                    assert np.array_equal(angles[band, :count], phi_pb[band]), (ring, band)
+                    assert np.array_equal(intens[band, :count], intens_pb[band]), (ring, band)
+                    if use_variance:
+                        assert np.array_equal(kept_variances[band, :count], vars_pb[band]), (ring, band)
+                n_clipped_total += n_clipped
+                n_different_counts += n_kept[0] != n_kept[1]
+                n_empty_bands += int(np.sum(n_kept == 0))
+    # The clipping decided something, the bands kept different samples, and some band had none.
+    assert n_clipped_total > 0 and n_different_counts > 0 and n_empty_bands > 0
+
+
+@needs_numba
+def test_loose_ring_samples_match_on_a_band_that_is_constant_to_rounding(bands):
+    from isoster.multiband.numba_kernels_mb import loose_ring_samples
+
+    images, mask, variances = bands
+    random = np.random.default_rng(8)
+    n_different = set()
+    for trial in range(40):
+        flat = [np.full(SHAPE, 37.25) * (1.0 + 1e-16 * random.integers(-3, 4, SHAPE)), images[1]]
+        stacks, arguments = _loose_inputs(flat, mask, variances, "bilinear")
+        ring = (110.0 + trial * 0.37, 100.0, 20.0 + trial, 0.2, 0.3)
+        data, (phi_pb, intens_pb, _, _) = _separate_loose_samples(stacks, ring, False, (3.0, 3, None, None))
+        angles, intens, _, n_valid, n_kept, _ = loose_ring_samples(*arguments, *ring, False, 3.0, 3.0, 3)
+        assert np.array_equal(intens[0, : n_kept[0]], intens_pb[0]), trial
+        assert np.array_equal(angles[0, : n_kept[0]], phi_pb[0]), trial
+        n_different.add(int(n_valid[0] - n_kept[0]))
+    assert len(n_different) > 1  # the clipping did drop samples of the flat band on some rings
+
+
+@needs_numba
+@pytest.mark.parametrize("interpolation", ["bilinear", "cubic"])
+@pytest.mark.parametrize("use_variance", [True, False])
+@pytest.mark.parametrize("clip", LOOSE_CLIPS)
+def test_loose_ring_statistics_are_those_of_the_separate_calls(bands, interpolation, use_variance, clip):
+    from isoster._shared import _ring_statistic_and_variance
+    from isoster.multiband.numba_kernels_mb import ring_statistics_loose
+
+    images, mask, variances = bands
+    stacks, arguments = _loose_inputs(
+        images, [mask, _second_mask()], variances if use_variance else None, interpolation
+    )
+    sclip, nclip, low, high = clip
+    for ring in LOOSE_RINGS:
+        _, (_, intens_pb, vars_pb, _) = _separate_loose_samples(stacks, ring, False, clip)
+        counts, means, mean_variances, scatters = ring_statistics_loose(
+            *arguments, *ring, False, low or sclip, high or sclip, nclip
+        )
+        for band in range(2):
+            assert counts[band] == intens_pb[band].size
+            if counts[band] == 0:
+                assert np.isnan(means[band]) and np.isnan(scatters[band])
+                continue
+            expected = _ring_statistic_and_variance(intens_pb[band], vars_pb[band] if use_variance else None, "mean")
+            variance = mean_variances[band] if use_variance else scatters[band] ** 2 / counts[band]
+            assert (means[band], variance) == expected, (ring, band)
+            assert scatters[band] == np.std(intens_pb[band])
+    empty = ring_statistics_loose(*arguments, -500.0, -500.0, 30.0, 0.2, 0.3, False, 3.0, 3.0, 1)
+    assert not empty[0].any() and np.isnan(empty[1]).all()
+
+
+@needs_numba
+def test_loose_ring_means_of_the_gradient_are_bit_for_bit_those_of_the_separate_calls(bands):
+    """Unclipped ring means per band, without variance maps (the last-bit square), over many rings."""
+    from isoster._shared import _ring_statistic_and_variance
+
+    images, mask, _ = bands
+    stacks, arguments = _loose_inputs(images, [mask, _second_mask()], None, "cubic")
+    random = np.random.default_rng(5)
+    n_last_bit = n_empty_bands = 0
+    for _ in range(3000):
+        ring = (
+            110.0 + random.uniform(-3, 3),
+            100.0 + random.uniform(-3, 3),
+            random.uniform(3.0, 70.0),
+            random.uniform(0.0, 0.5),
+            random.uniform(0.0, np.pi),
+        )
+        data, _ = _separate_loose_samples(stacks, ring, False, (3.0, 0, None, None))
+        compiled = fitting_mb._compiled_ring_means(arguments, *ring, False, False, loose=True)
+        for band in range(2):
+            intens = data.intens_per_band[band]
+            mean, variance = _ring_statistic_and_variance(intens, None, "mean")
+            assert np.array_equal(compiled[band], (mean, variance, intens.size), equal_nan=True)
+            n_empty_bands += intens.size == 0
+            if intens.size:
+                scatter = np.std(intens)
+                n_last_bit += float(scatter**2 / intens.size) != float(scatter * scatter / intens.size)
+    assert n_last_bit >= 1
+    empty = fitting_mb._compiled_ring_means(arguments, -500.0, -500.0, 30.0, 0.2, 0.3, False, False, loose=True)
+    assert empty is None
+
+
+def _loose_scenario(bands, scenario):
+    """Images, masks, variances and settings of one loose-validity fit."""
+    images, mask, variances = bands
+    settings = {"loose_validity": True}
+    masks = [mask, _second_mask()]
+    if scenario == "no variance map":
+        variances = None
+    elif scenario == "one mask":
+        masks = mask
+    elif scenario == "per_band_count":
+        settings["loose_validity_band_normalization"] = "per_band_count"
+    elif scenario == "a band dropped on the outer rings":
+        images = [*images, _sersic(0.7, 3)]
+        variances = [*variances, np.full(SHAPE, 0.25)]
+        masks = [mask, _second_mask(), _wedge_mask(40.0)]
+        settings.update(bands=["g", "r", "i"])
+    elif scenario == "rings left by all but one band":
+        masks = [mask, _wedge_mask(40.0)]
+    elif scenario != "default":
+        settings.update(scenario)
+    return images, masks, variances, settings
+
+
+LOOSE_SCENARIOS = [
+    "default",
+    "no variance map",
+    "one mask",
+    "per_band_count",
+    "a band dropped on the outer rings",
+    "rings left by all but one band",
+    {"use_eccentric_anomaly": True},
+    {"sampling_interpolation": "bilinear"},
+    {"nclip": 3, "sclip_low": 2.5, "sclip_high": 2.0},
+    {"band_weights": {"g": 0.4, "r": 1.7}},
+    {"geometry_parameterized_solve": False},
+    {"use_lazy_gradient": False},
+    {"use_outer_center_regularization": True},
+    {"harmonic_combination": "ref"},
+    {"multiband_higher_harmonics": "simultaneous_in_loop"},
+    {"fit_per_band_intens_jointly": False},
+]
+
+
+def _scenario_id(scenario):
+    return scenario if isinstance(scenario, str) else ",".join(scenario)
+
+
+@needs_numba
+@pytest.mark.parametrize("scenario", LOOSE_SCENARIOS, ids=_scenario_id)
+def test_loose_fit_is_the_same_with_and_without_the_compiled_samples_and_ring_means(bands, monkeypatch, scenario):
+    images, masks, variances, settings = _loose_scenario(bands, scenario)
+    calls = []
+    original = fitting_mb.loose_ring_samples
+
+    def counting(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(fitting_mb, "loose_ring_samples", counting)
+    compiled = _fit(images, masks, variances, **settings)
+    assert calls
+    monkeypatch.setattr(fitting_mb, "loose_ring_samples", None)
+    monkeypatch.setattr(fitting_mb, "ring_statistics_loose", None)
+    separate = _fit(images, masks, variances, **settings)
+    assert len(compiled) == len(separate) > 10
+    for a, b in zip(compiled, separate):
+        assert a.keys() == b.keys()
+        for key in a:
+            assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
+    if scenario == "a band dropped on the outer rings":
+        dropped = [iso for iso in compiled if np.isnan(iso["intens_i"]) and iso["stop_code"] == 0]
+        assert len(dropped) >= 3  # the band was dropped and the other two still fitted the ring
+    if scenario == "rings left by all but one band":
+        assert any(iso["stop_code"] == 3 for iso in compiled)

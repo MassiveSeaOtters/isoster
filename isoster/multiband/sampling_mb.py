@@ -172,6 +172,40 @@ def compiled_read_arguments(
     )
 
 
+def compiled_loose_read_arguments(
+    image_stack: NDArray[np.float64],
+    masks_resolved: List[Optional[NDArray[np.float64]]],
+    var_stack: Optional[NDArray[np.float64]],
+    sampling_stack: Optional[NDArray[np.float64]],
+    interpolation_order: int,
+):
+    """Leading arguments of the compiled loose-validity ring kernels for these inputs, or ``None``.
+
+    ``read_ring_stack_loose``, ``loose_ring_samples`` and ``ring_statistics_loose``
+    take the same seven leading arguments as the shared-validity kernels (see
+    :func:`compiled_read_arguments`), except that the masks are one per band: a
+    tuple of ``B`` arrays and ``B`` flags, where a band without a mask carries a
+    placeholder of the masks' own type and False. ``None`` when numba is missing or
+    a mask is not a writable C-contiguous float64 array; the caller then uses the
+    separate calls.
+    """
+    if read_ring_stack_loose is None or not all(m is None or _is_plain_float_mask(m) for m in masks_resolved):
+        return None
+    cubic = interpolation_order == 3
+    placeholder = next((m for m in masks_resolved if m is not None), None)
+    if placeholder is None:
+        placeholder = np.zeros((1, 1), dtype=np.float64)
+    return (
+        sampling_stack if cubic else image_stack,
+        image_stack,
+        3 if cubic else 1,
+        tuple(m if m is not None else placeholder for m in masks_resolved),
+        np.array([m is not None for m in masks_resolved]),
+        var_stack if var_stack is not None else image_stack,
+        var_stack is not None,
+    )
+
+
 def _stack_images(images: Sequence[NDArray[np.floating]]) -> NDArray[np.float64]:
     """Validate and stack a list of B same-shape images into ``(B, H, W)`` float64."""
     if len(images) == 0:
@@ -404,27 +438,13 @@ def _sample_along_ellipse(
     # bit for bit. A mask that is not a writable C-contiguous float64 array and
     # a missing numba keep the separate calls.
     loose_read = None
-    if (
-        loose_validity
-        and read_ring_stack_loose is not None
-        and all(m is None or _is_plain_float_mask(m) for m in masks_resolved)
-    ):
-        cubic = interpolation_order == 3
-        # Placeholder for a band without a mask: an array of the masks' own type.
-        placeholder = next((m for m in masks_resolved if m is not None), None)
-        if placeholder is None:
-            placeholder = np.zeros((1, 1), dtype=np.float64)
-        loose_read = read_ring_stack_loose(
-            sampling_stack if cubic else image_stack,
-            image_stack,
-            3 if cubic else 1,
-            tuple(m if m is not None else placeholder for m in masks_resolved),
-            np.array([m is not None for m in masks_resolved]),
-            var_stack if var_stack is not None else image_stack,
-            var_stack is not None,
-            y_coords,
-            x_coords,
-        )
+    loose_arguments = (
+        compiled_loose_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+        if loose_validity
+        else None
+    )
+    if loose_arguments is not None:
+        loose_read = read_ring_stack_loose(*loose_arguments, y_coords, x_coords)
 
     if loose_read is not None:
         intens_full, var_read, per_band_valid = loose_read
