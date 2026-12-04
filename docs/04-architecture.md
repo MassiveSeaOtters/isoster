@@ -440,6 +440,26 @@ band): the array to read, the pixels, the order, the masks, the variances.
   whose variance inflation `covariance[a, a] * normal_matrix[a, a]` is not below
   `MAX_VARIANCE_INFLATION` (short arcs) is handed back to it, as in the single-band
   routine. A singular fit raises and is handed back as a whole.
+- **`joint_error_covariance`** (1.6.0) is the error step of every joint mode
+  (`fitting_mb._joint_coefficient_covariance`): the covariance
+  `(A^T W A)^-1 A^T W S W A (A^T W A)^-1` of a solve, with `S` the pixel variance or each
+  band's own noise (the scatter about that band's own harmonic fit). The NumPy form
+  (`_joint_coefficient_covariance_numpy`) rebuilds the stacked design matrix of the solve
+  and multiplies it out. The compiled routine sums `A^T W S W A` band by band from each
+  band's harmonic sums (one set for all bands when they share their angles) and solves each
+  band's own fit from the same sums. The quantity is the same and the order of the sums
+  differs, so the two agree to rounding. The variance-map shortcut (equal band weights, no
+  count normalization: `w (A^T W A)^-1`) is the same multiplication in both, so it is bit
+  for bit; when it covers the whole matrix (every band in the solve, the default with
+  variance maps) `_joint_coefficient_covariance` returns it before preparing the call.
+  Shared validity passes its arrays without a copy; loose validity pads each band's
+  samples to one row. It runs once per ring, for the reported iteration, and at every
+  iteration only when a regularization reads `sigma_amp`. A singular own fit (the routine
+  raises `LinAlgError`) and a missing numba use the NumPy form, which solves that fit by
+  least squares. On the comparison harness it moves only error columns, by at most
+  1.01e-13 of their value on the mocks, and nothing on the SGA sets; the step costs 6.1
+  instead of 20.6 microseconds per ring on the 40 SGA g + r fits
+  (`outputs/benchmark_prepaper_fixes/u2b/`).
 - **No conditioning guard in the iteration.** The separate joint fit already solves the
   normal equations (`numpy.linalg.solve` on `A^T W A`), so the compiled routine changes the
   order of the sums and not the method.

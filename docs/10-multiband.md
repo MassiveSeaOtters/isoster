@@ -413,7 +413,9 @@ in 1.5.2, the time of a shared mask). Since 1.5.3 `loose_validity=True`
 has its own compiled iteration, gradient rings and harmonics (the 40 g + r
 fits: 4.810 s in 1.5.2, 1.936 s in 1.5.3, against 1.630 s with the default
 setting); in its other solve modes the read and each band's clipping are
-compiled. Everything else, and a fit without numba, runs the separate
+compiled. Since 1.6.0 the error step of every joint mode is one compiled
+call as well (`numba_kernels_mb.joint_error_covariance`; see "Error model
+(1.6.0)"). Everything else, and a fit without numba, runs the separate
 functions and gives the 1.5.0 results bit for bit.
 
 **Results.** Reads, clipping, gradient rings, per-band masks and loose
@@ -1560,10 +1562,28 @@ Everything else (the convergence test, which reads the ring scatter) is untouche
 On the harness's real galaxies (96 SGA galaxies in default, loose and per-band-mask
 settings, all with variance maps and equal weights) every column is identical.
 
-**Cost.** One rebuild of the solve's rows per ring and one small fit per band: a
-57-ring g + r fit goes from 33.5 to 38.8 ms (OLS), 32.4 to 34.1 ms (variance
-maps) and 40.5 to 46.6 ms (loose validity), median of seven runs
-(`outputs/benchmark_prepaper_fixes/u2/timing_{before,after}.log`).
+**Cost.** One compiled call per ring, for the reported iteration
+(`numba_kernels_mb.joint_error_covariance`; see `docs/04-architecture.md`,
+"Compiled multi-band iteration"). With variance maps and equal band weights not
+even that: the covariance is then `w (AᵀWA)⁻¹`, returned at once. The call agrees
+with the NumPy form to rounding: on the comparison harness only error columns
+move, by at most 1.01e-13 of their value on the mocks, and nothing moves on the
+SGA sets. Without numba the NumPy form runs: it rebuilds the solve's rows and
+fits each band again, which is what made the first version of this change cost
+16 %. Three alternating rounds, median of the rounds (each a median of seven
+runs for the 57-ring g + r fit), code before the error model → NumPy form →
+compiled:
+
+| fit | before 1.6.0 errors | NumPy form | compiled |
+|---|---:|---:|---:|
+| 57-ring g + r, no variance map | 34.8 ms | 41.4 ms | 33.5 ms |
+| 57-ring g + r, variance maps | 34.2 ms | 35.5 ms | 34.6 ms |
+| 57-ring g + r, loose validity, no variance map | 40.5 ms | 47.7 ms | 41.6 ms |
+| 40 SGA g + r galaxies, total | 1.67 s | 1.75 s | 1.69 s |
+| 40 SGA g + r galaxies, loose validity, total | 1.994 s | 2.096 s | 2.047 s |
+
+Logs: `outputs/benchmark_prepaper_fixes/u2b/timing_rounds.log` and
+`timing_summary.log`; the SGA galaxies carry variance maps.
 
 ## Uncertainty parity with single-band
 
@@ -1703,7 +1723,7 @@ that date. Seven further files are not in the table:
 | `test_residual_variance_mb.py` | 27 | Each band's noise is measured about its own complete fit: a noiseless simultaneous model gives a zero covariance (rectangular and jagged input), the truncated form is shown to charge the harmonics to the noise, the noise of a noisy band is recovered; `simultaneous_in_loop` geometry, harmonic and intensity errors share one scale end-to-end; the `sigma_bg**2` floor is applied inside the helper and reaches both geometry and per-band intensity errors; the floor is a lower bound, not a rescale; a band with no degree of freedom left reports `0.0` (not `None`) and still takes the floor; harmonic attachers publish zero rather than an unscaled `(AᵀA)⁻¹` diagonal; reference-mode scale comes from the reference band alone (bit-identical across a 1000× noise change in an excluded band) and its fitted intercept shares that scale; non-reference bands report the inverse-variance-weighted mean matching their error, on a bimodal variance map where it cannot coincide with the plain mean. |
 | `test_error_model_mb.py` | 20 | 1.6.0 error model: over 30 noise draws, a joint fit's reported/actual error ratio equals a single-band fit's for each band (intensity at fixed geometry, `eps` free) with fortyfold noise contrast, hundredfold flux contrast, variance maps with weights 1 : 5, loose validity, and star masks with `per_band_count`; multiplying every band weight by 10 changes no fitted value and no error in nine modes (OLS, WLS, loose with masks, `per_band_count` with and without variance maps, decoupled, `shared`, both `simultaneous_*`); loose validity without variance maps reports non-zero errors; two copies of one band give the single-band geometry, its geometry errors over √2 and its intensity error; a band dropped by loose validity leaves the gradient, its error, the geometry and every error exactly as if it had no samples (OLS and WLS). |
 | `test_harmonic_gradient_mb.py` | 22 | 1.5.0 harmonics: the per-band centred gradient equals the single-band function, also with linear steps, the median and eccentric-anomaly sampling, and its rings are clipped; a band dropped under loose validity keeps NaN harmonics and a NaN gradient in a free fit and in forced photometry; the gradient column survives a FITS round trip; a ring that fails (stop -1) after a best iteration with a good gradient stores none; a `simultaneous_*` band without a gradient stores zeros; `n_valid_<b>` equals `ndata` on every ring; a planted b4 recovered within 1 %; stored values equal a fresh measurement on the reported ellipse where the last iteration differs; zeros where the pooled gradient fails `maxgerr`; `independent` drops only the band whose own gradient fails, `shared` does not; forced photometry reproduces the free fit's harmonics; `grad_harmonic_<b>` on every debug row. |
-| `test_speed_mb.py` | 170 | 1.5.3: under loose validity the compiled samples and ring means equal the separate calls (per-band masks, a band without samples, heavy-tailed noise, asymmetric clipping, a band constant to rounding); whole fits with them identical in 16 settings, including a dropped band; the compiled loose iteration within 1e-9 of the error ring by ring and within 1e-6 over whole fits in 13 settings, with identical stop codes and counts; other solve modes never call it; a singular fit falls back; compiled harmonics of per-band sample sets within 1e-7 of the error, short arcs and tiny rings handed back. 1.5.2: compiled sums equal NumPy's to the last bit; clipping on a band that is constant to rounding; ring means of the gradients, per-band masks and the loose read by equality; compiled harmonics within 1e-9 of their error and handed back on a short arc. 1.5.1 speed changes: the compiled ring read returns the arrays of the separate calls bit for bit (cubic, bilinear, mask, NaN pixels, unusable variances, image edge) and is used only with one shared mask; the output row is built once per ring; the compiled iteration agrees with the separate functions ring by ring and over whole fits in nine settings; reference mode, loose validity, in-loop harmonics, decoupled intercepts and per-band masks never call it; a singular compiled fit falls back. |
+| `test_speed_mb.py` | 218 | 1.6.0: the compiled error step agrees with its NumPy form within 1e-10 of the diagonal scale in every setting (shared and loose layout, variance maps or not, band weights, decoupled intercepts, extra orders, geometry factors, count normalization, floor, intercept recount; the variance-map shortcut bit for bit, also without numba); too few samples and a singular own fit match it; whole fits in 10 settings keep geometry and intensities bit for bit and errors within 1e-9; regularized fits agree to rounding; the step runs at most once per ring. 1.5.3: under loose validity the compiled samples and ring means equal the separate calls (per-band masks, a band without samples, heavy-tailed noise, asymmetric clipping, a band constant to rounding); whole fits with them identical in 16 settings, including a dropped band; the compiled loose iteration within 1e-9 of the error ring by ring and within 1e-6 over whole fits in 13 settings, with identical stop codes and counts; other solve modes never call it; a singular fit falls back; compiled harmonics of per-band sample sets within 1e-7 of the error, short arcs and tiny rings handed back. 1.5.2: compiled sums equal NumPy's to the last bit; clipping on a band that is constant to rounding; ring means of the gradients, per-band masks and the loose read by equality; compiled harmonics within 1e-9 of their error and handed back on a short arc. 1.5.1 speed changes: the compiled ring read returns the arrays of the separate calls bit for bit (cubic, bilinear, mask, NaN pixels, unusable variances, image edge) and is used only with one shared mask; the output row is built once per ring; the compiled iteration agrees with the separate functions ring by ring and over whole fits in nine settings; reference mode, loose validity, in-loop harmonics, decoupled intercepts and per-band masks never call it; a singular compiled fit falls back. |
 | `test_fitting_mb.py` | 94 | joint solver recovery, B=1 single-band parity, WLS exact covariance, band-weight scaling, per-band sigma clip + AND, planted-galaxy recovery, ref-mode fallback, forced photometry, ring-mean intercept mode, loose-validity (band drop / n_valid columns / normalization), Stage-3 features (median intercept, outer-reg damping, lsb_auto_lock state machine, compute_cog wiring, central-reg penalty, forced-mode end-to-end + warn-list), **review-pass regressions** (B1 OLS rescale, B2 forced warn-list extensions, B3 forced-mode `grad_<b>`, H1 config immutability, H3 central-pixel WLS error, H4 SEM scaling). |
 | `test_higher_harmonics.py` | 24 | All four enum values; per-band-equality of shared higher orders; planted-m=4 recovery (shared + simultaneous_*); loose-validity × simultaneous (jagged kernel); simultaneous_original ≈ shared within tolerance; experimental UserWarning; FITS round-trip; harmonic_orders=[3,4,5,6] writes 16 expected per-band columns; D16 normalization separates curves under sharing; direct solver-level fit_simultaneous_joint{,_loose} planted-recovery. |
 | `test_driver_mb.py` | 23 | B=1 → single-band delegation, B=2 end-to-end recovery, WLS variance-mode tagging, band_weights passthrough, ref-mode end-to-end, error paths. |
