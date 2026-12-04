@@ -40,6 +40,7 @@ from .numba_kernels_mb import (
     build_joint_design_matrix_jagged,
     build_joint_design_matrix_jagged_higher,
     harmonic_deviations,
+    joint_error_covariance,
     joint_ring_iteration,
     joint_ring_iteration_loose,
     loose_ring_samples,
@@ -1793,6 +1794,128 @@ def _joint_coefficient_covariance(
     errors of that mode are computed from each band's own ring statistic, in
     :func:`_best_iteration_row`). Arguments as in :func:`_joint_solve_rows`.
     Returns ``None`` when there is no ``bread`` or no sample.
+
+    With numba this runs as one compiled call
+    (``numba_kernels_mb.joint_error_covariance``), which agrees with the NumPy
+    form :func:`_joint_coefficient_covariance_numpy` to rounding (and bit for bit
+    in the variance-map shortcut). The NumPy form runs without numba, and for an
+    own fit whose normal matrix is singular, which it solves by least squares.
+    """
+    if bread is None:
+        return None
+    if joint_error_covariance is not None:
+        samples = _compiled_error_samples(angles, intens_per_band, variances_per_band, n_bands, band_indices)
+        if samples is None:
+            return None
+        try:
+            return joint_error_covariance(
+                np.ascontiguousarray(bread, dtype=np.float64),
+                *samples,
+                np.ascontiguousarray(band_weights_arr, dtype=np.float64),
+                np.ones(n_bands) if band_scale is None else np.ascontiguousarray(band_scale, dtype=np.float64),
+                _NO_ORDERS
+                if harmonic_orders is None or len(harmonic_orders) == 0
+                else np.asarray(harmonic_orders, dtype=np.int64),
+                variances_per_band is not None,
+                bool(coupled),
+                bool(normalize),
+                np.nan if floor is None else float(floor),
+                bool(intercept_rms_convention),
+            )
+        except np.linalg.LinAlgError:
+            pass  # a singular own fit: the NumPy form solves it by least squares
+    return _joint_coefficient_covariance_numpy(
+        bread,
+        angles,
+        intens_per_band,
+        variances_per_band,
+        band_weights_arr,
+        n_bands=n_bands,
+        coupled=coupled,
+        band_indices=band_indices,
+        harmonic_orders=harmonic_orders,
+        band_scale=band_scale,
+        normalize=normalize,
+        floor=floor,
+        intercept_rms_convention=intercept_rms_convention,
+    )
+
+
+#: Placeholders of the compiled error step: no variance map, no extra harmonic orders.
+_NO_VARIANCES = np.empty((0, 0), dtype=np.float64)
+_NO_ORDERS = np.empty(0, dtype=np.int64)
+
+
+def _compiled_error_samples(
+    angles: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    intens_per_band: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    variances_per_band: Union[None, NDArray[np.float64], List[NDArray[np.float64]]],
+    n_bands: int,
+    band_indices: Optional[Sequence[int]] = None,
+) -> Optional[
+    Tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.int64], NDArray[np.int64]]
+]:
+    """The samples of a solve in the layout of ``joint_error_covariance``, or ``None`` without any.
+
+    Returns ``(angles, intens, variances, counts, solve_bands)``. Rectangular input
+    (shared validity) passes through without a copy, its angles as one row shared
+    by all bands. Jagged input (loose validity) is padded to one row per band; a
+    band without samples is left out, as :func:`_solve_rings` leaves it out.
+    """
+    if isinstance(intens_per_band, np.ndarray):
+        n_samples = intens_per_band.shape[1]
+        if n_samples == 0:
+            return None
+        return (
+            np.ascontiguousarray(angles, dtype=np.float64).reshape(1, n_samples),
+            np.ascontiguousarray(intens_per_band, dtype=np.float64),
+            _NO_VARIANCES if variances_per_band is None else np.ascontiguousarray(variances_per_band, dtype=np.float64),
+            np.full(n_bands, n_samples, dtype=np.int64),
+            np.arange(n_bands, dtype=np.int64),
+        )
+    sizes = [int(np.size(band_intens)) for band_intens in intens_per_band]
+    kept = [position for position, size in enumerate(sizes) if size]
+    if not kept:
+        return None
+    shape = (len(kept), max(sizes))
+    angle_rows = np.zeros(shape)
+    intens_rows = np.zeros(shape)
+    # Padding of 1, never read: the kernel reads counts[p] entries of a row.
+    variance_rows = _NO_VARIANCES if variances_per_band is None else np.ones(shape)
+    for row, position in enumerate(kept):
+        angle_rows[row, : sizes[position]] = angles[position]
+        intens_rows[row, : sizes[position]] = intens_per_band[position]
+        if variances_per_band is not None:
+            variance_rows[row, : sizes[position]] = variances_per_band[position]
+    counts = np.array([sizes[position] for position in kept], dtype=np.int64)
+    solve_bands = np.array(
+        [int(band_indices[position]) if band_indices is not None else position for position in kept], dtype=np.int64
+    )
+    return angle_rows, intens_rows, variance_rows, counts, solve_bands
+
+
+def _joint_coefficient_covariance_numpy(
+    bread: Optional[NDArray[np.float64]],
+    angles: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    intens_per_band: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    variances_per_band: Union[None, NDArray[np.float64], List[NDArray[np.float64]]],
+    band_weights_arr: NDArray[np.float64],
+    *,
+    n_bands: int,
+    coupled: bool = True,
+    band_indices: Optional[Sequence[int]] = None,
+    harmonic_orders: Optional[Sequence[int]] = None,
+    band_scale: Optional[NDArray[np.float64]] = None,
+    normalize: bool = False,
+    floor: Optional[float] = None,
+    intercept_rms_convention: bool = False,
+) -> Optional[NDArray[np.float64]]:
+    """NumPy form of :func:`_joint_coefficient_covariance`, the reference of its compiled call.
+
+    Rebuilds the stacked rows of the solve (:func:`_joint_solve_rows`) and
+    multiplies them out. Used without numba, and when the compiled call meets a
+    singular own fit, which this form solves by least squares
+    (:func:`_own_fit_residuals`).
     """
     if bread is None:
         return None

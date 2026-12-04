@@ -1499,6 +1499,255 @@ def _harmonic_deviations_numba(angles, intens, variances, use_variance, orders, 
 harmonic_deviations = _harmonic_deviations_numba if NUMBA_AVAILABLE else None
 
 
+@njit(cache=True)
+def _add_band_rows(meat, position, n_intercepts, scale, noise, total, sums, products):
+    """Add ``noise * sum(f a a^T)`` over one band's rows ``a = [e_position, scale * h]`` to ``meat``.
+
+    ``total``, ``sums`` and ``products`` are that band's sums of ``f``, ``f h`` and
+    ``f h h^T`` over its samples, with ``f`` the row factor (weight squared, times
+    the pixel variance with a variance map). Without intercept columns
+    (``n_intercepts == 0``) only the shared block is touched.
+    """
+    n_shared = sums.shape[0]
+    if n_intercepts > 0:
+        meat[position, position] += noise * total
+        for k in range(n_shared):
+            value = noise * scale * sums[k]
+            meat[position, n_intercepts + k] += value
+            meat[n_intercepts + k, position] += value
+    for k in range(n_shared):
+        for m in range(n_shared):
+            meat[n_intercepts + k, n_intercepts + m] += noise * scale * scale * products[k, m]
+
+
+@njit(cache=True)
+def _joint_error_covariance_numba(
+    bread,
+    angles,
+    intens,
+    variances,
+    counts,
+    solve_bands,
+    band_weights,
+    band_scale,
+    orders,
+    use_variance,
+    coupled,
+    normalize,
+    floor,
+    intercept_rms_convention,
+):
+    """Covariance of a joint solve's coefficients from each band's own noise, in one compiled call.
+
+    Does what ``fitting_mb._joint_coefficient_covariance_numpy`` does. The
+    covariance is the sandwich ``(A^T W A)^-1 (A^T W S W A) (A^T W A)^-1`` of the
+    solve whose inverse normal matrix is ``bread``. ``S`` is the pixel variance with
+    a variance map; without one it is each band's own noise: the scatter of the
+    band's samples about its own fit of an intercept and the shared harmonics (sin
+    and cos of orders 1, 2 and ``orders``), over ``N - p``, floored at ``floor``.
+    ``intercept_rms_convention`` recounts each intercept's own variance with that
+    noise over ``N``, the ``rms**2`` of single-band ``intens_err``.
+
+    The separate function rebuilds the stacked design matrix ``A`` and multiplies
+    it out. Here ``A^T W S W A`` is summed band by band from the harmonic sums of
+    each band's samples (once for all bands when they share their angles), and
+    the own fit solves its normal equations from the same sums. The quantity is
+    the same and the order of the sums differs, so the result agrees with the
+    separate function to rounding, not bit for bit. The variance-map shortcut
+    (equal band weights, no count normalization, where the sandwich is ``w (A^T W
+    A)^-1``) is the same multiplication there and here, so it is bit for bit.
+
+    Args:
+        bread: (P, P) ``(A^T W A)^-1`` in the layout of the coefficient vector
+            ``[I0_0 .. I0_{B-1}, A1, B1, A2, B2, higher orders]``.
+        angles: (1, M) angles shared by every band in the solve, or (S, M), one
+            row per entry of ``solve_bands``. Only the first ``counts[p]`` entries of
+            a row are read.
+        intens: (S, M) the samples of each band in the solve.
+        variances: (S, M) their pixel variances, read only when ``use_variance``.
+        counts: (S,) number of samples of each band, at least 1.
+        solve_bands: (S,) full-list index of each band in the solve.
+        band_weights: (B,) weight ``w_b`` of every band.
+        band_scale: (B,) factor ``s_b`` of every band's shared columns.
+        orders: (L,) the extra shared harmonic orders.
+        use_variance: ``S`` is the pixel variance, and each row's weight is
+            ``w_b`` divided by it.
+        coupled: the intercepts are columns of the solve
+            (``fit_per_band_intens_jointly``).
+        normalize: each band's weight is divided by its sample count.
+        floor: the ``sigma_bg**2`` floor of a band's own noise; NaN for none.
+        intercept_rms_convention: see above; without a variance map and with
+            ``coupled`` only.
+
+    Returns:
+        (P, P) covariance. With ``coupled`` it is zero outside the solved columns
+        (the bands in the solve and the shared terms); otherwise it is ``bread``
+        with the shared block replaced. An own fit whose normal matrix is
+        singular or not finite raises ``numpy.linalg.LinAlgError``; the caller
+        then uses the separate function, which solves it by least squares.
+    """
+    n_bands = band_weights.shape[0]
+    n_solve = solve_bands.shape[0]
+    n_shared = 4 + 2 * orders.shape[0]
+    n_intercepts = n_solve if coupled else 0
+    n_block = n_intercepts + n_shared
+    # Place of each solved column in the coefficient vector.
+    columns = np.empty(n_block, dtype=np.int64)
+    for p in range(n_intercepts):
+        columns[p] = solve_bands[p]
+    for k in range(n_shared):
+        columns[n_intercepts + k] = n_bands + k
+    covariance = np.zeros(bread.shape) if coupled else bread.copy()
+
+    if use_variance and not normalize:
+        # The weights are the inverse variances times one factor w when the band
+        # weights are equal: the sandwich is then w (A^T W A)^-1 exactly.
+        weight = band_weights[solve_bands[0]]
+        equal = True
+        for p in range(n_solve):
+            if not (band_weights[solve_bands[p]] == weight):
+                equal = False
+        if equal:
+            for a in range(n_block):
+                for c in range(n_block):
+                    covariance[columns[a], columns[c]] = bread[columns[a], columns[c]] * weight
+            return covariance
+
+    n_fit = 1 + n_shared
+    shared_angles = angles.shape[0] == 1
+    recount = intercept_rms_convention and coupled and not use_variance
+    table = np.empty((intens.shape[1], n_shared))
+    sums = np.zeros(n_shared)
+    products = np.zeros((n_shared, n_shared))
+    band_sums = np.empty(n_shared)
+    band_products = np.empty((n_shared, n_shared))
+    normal_matrix = np.empty((n_fit, n_fit))
+    right_side = np.empty(n_fit)
+    meat = np.zeros((n_block, n_block))
+    meat_rms = np.zeros((n_block, n_block))
+    for p in range(n_solve):
+        b = solve_bands[p]
+        n = counts[p]
+        if p == 0 or not shared_angles:
+            row = 0 if shared_angles else p
+            for i in range(n):
+                angle = angles[row, i]
+                table[i, 0] = np.sin(angle)
+                table[i, 1] = np.cos(angle)
+                table[i, 2] = np.sin(2.0 * angle)
+                table[i, 3] = np.cos(2.0 * angle)
+                for j in range(orders.shape[0]):
+                    table[i, 4 + 2 * j] = np.sin(orders[j] * angle)
+                    table[i, 5 + 2 * j] = np.cos(orders[j] * angle)
+            if not use_variance:
+                # Unweighted harmonic sums: the own fit's normal matrix, and the
+                # band's rows of the sandwich up to its constant weight.
+                sums[:] = 0.0
+                products[:, :] = 0.0
+                for i in range(n):
+                    for k in range(n_shared):
+                        sums[k] += table[i, k]
+                        for m in range(k, n_shared):
+                            products[k, m] += table[i, k] * table[i, m]
+                for k in range(n_shared):
+                    for m in range(k):
+                        products[k, m] = products[m, k]
+        weight = band_weights[b] / n if normalize else band_weights[b]
+        noise = 1.0
+        noise_rms = 1.0
+        if use_variance:
+            # Row weight w_b / v_i and noise v_i: each row adds w_b**2 / v_i * a a^T.
+            total = 0.0
+            band_sums[:] = 0.0
+            band_products[:, :] = 0.0
+            for i in range(n):
+                row_weight = weight / variances[p, i]
+                factor = row_weight * row_weight * variances[p, i]
+                total += factor
+                for k in range(n_shared):
+                    weighted = factor * table[i, k]
+                    band_sums[k] += weighted
+                    for m in range(k, n_shared):
+                        band_products[k, m] += weighted * table[i, m]
+            for k in range(n_shared):
+                for m in range(k):
+                    band_products[k, m] = band_products[m, k]
+        else:
+            # The band's noise: its scatter about its own harmonic fit.
+            squares = 0.0
+            if n > n_fit:
+                normal_matrix[0, 0] = n
+                right_side[:] = 0.0
+                for k in range(n_shared):
+                    normal_matrix[0, 1 + k] = sums[k]
+                    normal_matrix[1 + k, 0] = sums[k]
+                    for m in range(n_shared):
+                        normal_matrix[1 + k, 1 + m] = products[k, m]
+                for i in range(n):
+                    value = intens[p, i]
+                    right_side[0] += value
+                    for k in range(n_shared):
+                        right_side[1 + k] += table[i, k] * value
+                solution = np.linalg.solve(normal_matrix, right_side)
+                for i in range(n):
+                    model = solution[0]
+                    for k in range(n_shared):
+                        model += solution[1 + k] * table[i, k]
+                    residual = intens[p, i] - model
+                    squares += residual * residual
+                noise = squares / (n - n_fit)
+            else:
+                noise = 0.0  # no degree of freedom left: the samples carry no noise estimate
+            noise_rms = squares / n
+            if floor > noise:
+                noise = floor
+            if floor > noise_rms:
+                noise_rms = floor
+            factor = weight * weight
+            total = factor * n
+            for k in range(n_shared):
+                band_sums[k] = factor * sums[k]
+                for m in range(n_shared):
+                    band_products[k, m] = factor * products[k, m]
+        _add_band_rows(meat, p, n_intercepts, band_scale[b], noise, total, band_sums, band_products)
+        if recount:
+            _add_band_rows(meat_rms, p, n_intercepts, band_scale[b], noise_rms, total, band_sums, band_products)
+
+    bread_block = np.empty((n_block, n_block))
+    for a in range(n_block):
+        for c in range(n_block):
+            bread_block[a, c] = bread[columns[a], columns[c]]
+    middle = np.zeros((n_block, n_block))
+    for q in range(n_block):
+        for c in range(n_block):
+            value = 0.0
+            for r in range(n_block):
+                value += meat[q, r] * bread_block[r, c]
+            middle[q, c] = value
+    for a in range(n_block):
+        for c in range(n_block):
+            value = 0.0
+            for q in range(n_block):
+                # The separate function multiplies by bread on the left with a
+                # variance map and by its transpose without one; the two are
+                # equal to rounding, as bread is symmetric.
+                left = bread_block[a, q] if use_variance else bread_block[q, a]
+                value += left * middle[q, c]
+            covariance[columns[a], columns[c]] = value
+    if recount:
+        for p in range(n_solve):
+            value = 0.0
+            for q in range(n_block):
+                for r in range(n_block):
+                    value += bread_block[q, p] * meat_rms[q, r] * bread_block[r, p]
+            covariance[solve_bands[p], solve_bands[p]] = value
+    return covariance
+
+
+#: None when numba is not available: the error step then uses the separate function.
+joint_error_covariance = _joint_error_covariance_numba if NUMBA_AVAILABLE else None
+
+
 def warmup_numba_mb() -> None:
     """
     Trigger numba JIT compilation for the multi-band kernels.
@@ -1590,6 +1839,23 @@ def warmup_numba_mb() -> None:
     for use_variance in (False, True):
         _harmonic_deviations_numba(
             phi, np.ones((2, 64)) + np.sin(phi), np.ones((2, 64)), use_variance, np.array([3, 4]), 5.0, np.ones(2)
+        )
+        # The error step: one signature for every layout and setting.
+        _joint_error_covariance_numba(
+            np.eye(6),
+            phi.reshape(1, 64),
+            np.ones((2, 64)) + np.sin(phi),
+            np.ones((2, 64)),
+            np.full(2, 64, dtype=np.int64),
+            np.arange(2, dtype=np.int64),
+            np.array([1.0, 2.0]),
+            np.ones(2),
+            np.empty(0, dtype=np.int64),
+            use_variance,
+            True,
+            False,
+            np.nan,
+            True,
         )
     _ = _build_joint_design_matrix_numba(phi, 2)
     # Warm the jagged-builder kernel for both normalize=False and =True.
