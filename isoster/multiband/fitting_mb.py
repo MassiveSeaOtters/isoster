@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import replace
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from numpy.typing import NDArray
@@ -218,8 +218,9 @@ def _sigma_bg_variance_floor(config: IsosterConfigMB) -> Optional[float]:
     every OLS error scale derived from that fit has to share the floor or the
     reported parameters end up on different scales. Single-band computes the
     residual variance once and hands the floored value to all its consumers;
-    multi-band derives one per solve (geometry, per-band intensity, higher-order
-    harmonics), so the floor travels with each instead.
+    multi-band floors each band's noise where it is measured
+    (:func:`_noise_variance_from_residuals`), so the geometry, intensity and
+    higher-order harmonic errors built from that noise all share it.
     """
     return config.sigma_bg**2 if config.sigma_bg is not None else None
 
@@ -1118,9 +1119,13 @@ def joint_gradient_pooling_weights(
     gradient and the fitted amplitude back on different sample sets, which is
     the class of bug this whole exercise removes.
 
-    ``band_indices`` maps jagged entries to their position in the full band list
-    under loose validity with dropped bands; absent bands keep their bare weight,
-    which is unused because they do not enter the solve.
+    ``band_indices`` lists the bands in the solve (under loose validity), and maps
+    jagged entries to their position in the full band list. Every other band gets
+    weight 0: a band dropped from the solve contributes nothing to the fitted
+    amplitude, so it must not contribute to the gradient that divides it, nor to
+    that gradient's error and the ``maxgerr`` test (C12). It used to keep its bare
+    weight, which under variance maps outweighed the bands in the solve by the
+    size of their inverse-variance sums.
 
     Exactness
     ---------
@@ -1133,6 +1138,10 @@ def joint_gradient_pooling_weights(
     otherwise. See ``docs/10-multiband.md``, "Joint gradient weighting".
     """
     weights = np.array(band_weights_arr, dtype=np.float64, copy=True)
+    if band_indices is not None:
+        in_solve = np.zeros(weights.size, dtype=bool)
+        in_solve[np.asarray(band_indices, dtype=np.intp)] = True
+        weights[~in_solve] = 0.0
     if variances_per_band is None:
         return weights
     for position in range(len(variances_per_band)):
@@ -1349,12 +1358,15 @@ def compute_joint_gradient(
 
         ``W_b`` is ``pooling_weights`` — the weight each band carried in the
         harmonic solve — not the bare band weight, so that the shared amplitude
-        and this gradient describe the same weighted average of the bands.
+        and this gradient describe the same weighted average of the bands. A
+        band with weight 0 (outside the solve) is left out entirely, error
+        included.
         """
         grad_arr = np.asarray(grads, dtype=np.float64)
         # Under loose validity a band can have no usable ring at this radius
-        # while others do; it contributes nothing rather than poisoning the sum.
-        usable = np.isfinite(grad_arr)
+        # while others do, or be dropped from the solve; either way it
+        # contributes nothing rather than poisoning the sum.
+        usable = np.isfinite(grad_arr) & (pool_w > 0.0)
         if not usable.any():
             return float("nan"), None
         weights = pool_w[usable]
@@ -1371,6 +1383,12 @@ def compute_joint_gradient(
 
     per_band_grad, per_band_err = _per_band_gradient(statistics_g, delta_r)
     grad_joint, grad_err_joint = _pool(per_band_grad, per_band_err)
+    if not np.isfinite(grad_joint):
+        # No band in the solve has samples on both rings, though a band outside
+        # it may: the case of an empty ring above.
+        if previous_gradient is not None:
+            return previous_gradient * 0.8, None, [], []
+        return -1.0, None, [], []
 
     if previous_gradient is None:
         previous_gradient = grad_joint + grad_err_joint if grad_err_joint is not None else grad_joint
@@ -1392,8 +1410,11 @@ def compute_joint_gradient(
         statistics_g2 = _ring_statistics(gradient_sma_2)
         if statistics_g2 is not None:
             delta_r_2 = 2 * config.astep if config.linear_growth else sma * 2 * config.astep
-            per_band_grad, per_band_err = _per_band_gradient(statistics_g2, delta_r_2)
-            grad_joint, grad_err_joint = _pool(per_band_grad, per_band_err)
+            per_band_grad_2, per_band_err_2 = _per_band_gradient(statistics_g2, delta_r_2)
+            grad_joint_2, grad_err_joint_2 = _pool(per_band_grad_2, per_band_err_2)
+            if np.isfinite(grad_joint_2):
+                per_band_grad, per_band_err = per_band_grad_2, per_band_err_2
+                grad_joint, grad_err_joint = grad_joint_2, grad_err_joint_2
 
     # Runaway-gradient decay (single-band parity, review M9).
     if grad_joint >= (previous_gradient / 3.0):
@@ -1512,105 +1533,353 @@ def compute_harmonic_gradient_mb(
 # ---------------------------------------------------------------------------
 
 
+class _SolveRows(NamedTuple):
+    """The rows of one joint solve, stacked over the bands that entered it.
+
+    ``design`` holds the solved columns in the units of the reported coefficient
+    vector (shared columns already multiplied by each band's ``band_scale``), and
+    ``columns`` gives each column's position in that vector. ``weights`` are the
+    row weights of the solve; ``variances`` the pixel variances when a variance map
+    was given. ``row_band`` is the full-list band index of each row and
+    ``solve_bands`` the bands in the solve, in row order. Without a variance map,
+    ``band_noise`` and ``band_noise_rms`` are, per entry of ``solve_bands``, the
+    band's noise variance estimated from its own samples in the two conventions of
+    :func:`_noise_variance_from_residuals`; ``None`` with a variance map.
+    """
+
+    design: NDArray[np.float64]
+    columns: NDArray[np.intp]
+    weights: NDArray[np.float64]
+    variances: Optional[NDArray[np.float64]]
+    row_band: NDArray[np.intp]
+    solve_bands: NDArray[np.intp]
+    band_noise: Optional[NDArray[np.float64]]
+    band_noise_rms: Optional[NDArray[np.float64]]
+
+
+def _harmonic_columns(angles: NDArray[np.float64], harmonic_orders: Optional[Sequence[int]]) -> NDArray[np.float64]:
+    """Shared design columns ``sin, cos, sin 2, cos 2`` then ``sin n, cos n`` per extra order."""
+    columns = [np.sin(angles), np.cos(angles), np.sin(2.0 * angles), np.cos(2.0 * angles)]
+    for n_order in harmonic_orders or []:
+        columns.extend([np.sin(int(n_order) * angles), np.cos(int(n_order) * angles)])
+    return np.column_stack(columns) if angles.size else np.empty((0, len(columns)), dtype=np.float64)
+
+
+def _own_fit_residuals(
+    angles: NDArray[np.float64],
+    intens: NDArray[np.float64],
+    harmonic_orders: Optional[Sequence[int]] = None,
+    harmonic_columns: Optional[NDArray[np.float64]] = None,
+) -> Tuple[NDArray[np.float64], int]:
+    """Residuals of one band's samples about that band's own harmonic fit, and its parameter count.
+
+    The model is the one a single-band fit of these samples uses: an intercept, the
+    first and second harmonics, and the extra orders ``harmonic_orders`` when the
+    joint model carries them (``simultaneous_*``, ``shared``). Fitted to this band
+    alone, so another band's noise or a shared term set by another band cannot
+    leak into it. ``harmonic_columns`` reuses columns already built from
+    ``angles`` and ``harmonic_orders``.
+    """
+    if harmonic_columns is None:
+        harmonic_columns = _harmonic_columns(angles, harmonic_orders)
+    design = np.hstack([np.ones((intens.size, 1)), harmonic_columns])
+    n_params = design.shape[1]
+    if intens.size <= n_params:
+        return np.zeros_like(intens), n_params
+    try:
+        # The small normal-equation system is several times faster than lstsq
+        # and exact enough for a residual; lstsq handles a singular ring.
+        coeffs = np.linalg.solve(design.T @ design, design.T @ intens)
+    except np.linalg.LinAlgError:
+        coeffs = np.linalg.lstsq(design, intens, rcond=None)[0]
+    return intens - design @ coeffs, n_params
+
+
+def _noise_variance_from_residuals(
+    residuals: NDArray[np.float64],
+    n_params: int,
+    floor: Optional[float] = None,
+    rms_convention: bool = False,
+) -> float:
+    """``sum(r**2) / (N - n_params)``, or ``/ N`` under ``rms_convention``, then the floor.
+
+    The first is the residual variance single-band uses for its geometry errors,
+    the second the ``rms**2`` of its ``intens_err = rms/sqrt(N)``. ``0.0`` when no
+    degree of freedom is left (the samples carry no information on the noise);
+    ``floor`` is the ``sigma_bg**2`` floor.
+    """
+    dof = residuals.size if rms_convention else residuals.size - n_params
+    variance = float(residuals @ residuals) / dof if dof > 0 else 0.0
+    return _apply_variance_floor(variance, floor)
+
+
+def _band_noise_variance(
+    angles: NDArray[np.float64],
+    intens: NDArray[np.float64],
+    harmonic_orders: Optional[Sequence[int]] = None,
+    floor: Optional[float] = None,
+    rms_convention: bool = False,
+) -> float:
+    """Noise variance of one band's ring samples, for a fit without a variance map.
+
+    The scatter of the samples about the band's own harmonic fit
+    (:func:`_own_fit_residuals`), in the convention of
+    :func:`_noise_variance_from_residuals`. Neither the residual of the joint model
+    nor a variance pooled over bands will do. The pooled one gave every band the
+    same error bar when their noise differed fortyfold (C1). The joint residual of
+    a quiet band holds the misfit of shared terms that a noisy band set, whenever
+    the band weights do not follow the noise: with OLS, noise 0.05 against 2.0, it
+    made the quiet band's error 3.7 times its actual scatter.
+    """
+    residuals, n_params = _own_fit_residuals(angles, intens, harmonic_orders)
+    return _noise_variance_from_residuals(residuals, n_params, floor, rms_convention)
+
+
+def _solve_rings(
+    angles: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    intens_per_band: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    variances_per_band: Union[None, NDArray[np.float64], List[NDArray[np.float64]]],
+    n_bands: int,
+    band_indices: Optional[Sequence[int]] = None,
+) -> List[Tuple[int, NDArray[np.float64], NDArray[np.float64], Optional[NDArray[np.float64]]]]:
+    """``(band, angles, intensities, variances)`` of each band that has samples in a solve.
+
+    Rectangular input (shared validity) is ``angles`` (N,) and ``intens_per_band``
+    (B, N). Jagged input (loose validity) is one array per band *in the solve*,
+    with ``band_indices`` giving each entry's position in the full band list.
+    """
+    if isinstance(intens_per_band, np.ndarray):
+        shared_angles = np.asarray(angles, dtype=np.float64)
+        rings = [
+            (b, shared_angles, intens_per_band[b], None if variances_per_band is None else variances_per_band[b])
+            for b in range(n_bands)
+        ]
+    else:
+        rings = [
+            (
+                int(band_indices[p]) if band_indices is not None else p,
+                np.asarray(angles[p], dtype=np.float64),
+                np.asarray(intens_per_band[p], dtype=np.float64),
+                None if variances_per_band is None else np.asarray(variances_per_band[p], dtype=np.float64),
+            )
+            for p in range(len(intens_per_band))
+        ]
+    return [ring for ring in rings if ring[2].size]
+
+
+def _joint_solve_rows(
+    angles: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    intens_per_band: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    variances_per_band: Union[None, NDArray[np.float64], List[NDArray[np.float64]]],
+    band_weights_arr: NDArray[np.float64],
+    *,
+    n_bands: int,
+    coupled: bool = True,
+    band_indices: Optional[Sequence[int]] = None,
+    harmonic_orders: Optional[Sequence[int]] = None,
+    band_scale: Optional[NDArray[np.float64]] = None,
+    normalize: bool = False,
+    floor: Optional[float] = None,
+) -> _SolveRows:
+    """Rebuild the weighted rows of a joint solve from its samples.
+
+    Input layout as in :func:`_solve_rings`. A row's weight is the one the solve
+    gave it: ``w_b``, divided by the pixel variance with a variance map, and by the
+    band's sample count under ``normalize``
+    (``loose_validity_band_normalization='per_band_count'``). ``harmonic_orders``
+    adds the shared higher orders of ``simultaneous_*``. ``coupled=False`` is the
+    solve without intercept columns (``fit_per_band_intens_jointly=False``).
+    Without a variance map each band's noise is estimated from its own samples
+    (:func:`_band_noise_variance`), floored at ``floor``.
+    """
+    rings = _solve_rings(angles, intens_per_band, variances_per_band, n_bands, band_indices)
+    solve_bands = np.array([ring[0] for ring in rings], dtype=np.intp)
+    n_shared = 4 + 2 * len(harmonic_orders or [])
+    shared_blocks, weights, variances, row_band, band_noise, band_noise_rms = [], [], [], [], [], []
+    for b, ring_angles, ring_intens, ring_variances in rings:
+        harmonic = _harmonic_columns(ring_angles, harmonic_orders)
+        shared_blocks.append(harmonic * (1.0 if band_scale is None else float(band_scale[b])))
+        weight_b = float(band_weights_arr[b]) / (ring_intens.size if normalize else 1.0)
+        if ring_variances is not None:
+            weights.append(weight_b / ring_variances)
+            variances.append(ring_variances)
+        else:
+            weights.append(np.full(ring_intens.size, weight_b))
+            residuals, n_params = _own_fit_residuals(ring_angles, ring_intens, harmonic_columns=harmonic)
+            band_noise.append(_noise_variance_from_residuals(residuals, n_params, floor))
+            band_noise_rms.append(_noise_variance_from_residuals(residuals, n_params, floor, rms_convention=True))
+        row_band.append(np.full(ring_intens.size, b, dtype=np.intp))
+    shared = np.concatenate(shared_blocks) if shared_blocks else np.empty((0, n_shared))
+    row_band_arr = np.concatenate(row_band) if row_band else np.empty(0, dtype=np.intp)
+    shared_columns = np.arange(n_bands, n_bands + n_shared, dtype=np.intp)
+    if coupled:
+        indicators = (row_band_arr[:, None] == solve_bands[None, :]).astype(np.float64)
+        design = np.hstack([indicators, shared])
+        columns = np.concatenate([solve_bands, shared_columns])
+    else:
+        design, columns = shared, shared_columns
+    return _SolveRows(
+        design=design,
+        columns=columns,
+        weights=np.concatenate(weights) if weights else np.empty(0),
+        variances=np.concatenate(variances) if variances else None,
+        row_band=row_band_arr,
+        solve_bands=solve_bands,
+        band_noise=np.array(band_noise, dtype=np.float64) if band_noise else None,
+        band_noise_rms=np.array(band_noise_rms, dtype=np.float64) if band_noise_rms else None,
+    )
+
+
+def _sandwich_covariance(
+    design: NDArray[np.float64],
+    weights: NDArray[np.float64],
+    bread: NDArray[np.float64],
+    row_noise: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Covariance of a weighted least-squares solution for any choice of weights.
+
+    ``(A^T W A)^-1 (A^T W S W A) (A^T W A)^-1`` with ``S`` the noise variance of
+    each row. ``(A^T W A)^-1`` alone is the covariance only when ``W`` is exactly
+    ``S^-1``; with band weights other than 1 or the per-band-count normalization
+    it is off by the weights' scale (C3). This form does not change when every
+    weight is multiplied by the same factor.
+    """
+    scaled = design * (weights * np.sqrt(row_noise))[:, None]
+    return bread @ (scaled.T @ scaled) @ bread
+
+
+def _joint_coefficient_covariance(
+    bread: Optional[NDArray[np.float64]],
+    angles: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    intens_per_band: Union[NDArray[np.float64], List[NDArray[np.float64]]],
+    variances_per_band: Union[None, NDArray[np.float64], List[NDArray[np.float64]]],
+    band_weights_arr: NDArray[np.float64],
+    *,
+    n_bands: int,
+    coupled: bool = True,
+    band_indices: Optional[Sequence[int]] = None,
+    harmonic_orders: Optional[Sequence[int]] = None,
+    band_scale: Optional[NDArray[np.float64]] = None,
+    normalize: bool = False,
+    floor: Optional[float] = None,
+    intercept_rms_convention: bool = False,
+) -> Optional[NDArray[np.float64]]:
+    """Covariance of a joint solve's coefficients, from each band's own noise.
+
+    ``bread`` is the ``(A^T W A)^-1`` the solver returned, in the units and layout
+    of ``coeffs`` (after the geometry rescale), with zero rows for bands dropped
+    from the solve. The noise of each sample is its pixel variance when a
+    variance map was given, and otherwise its band's own noise variance
+    (:func:`_band_noise_variance`). The covariance is the sandwich
+    (:func:`_sandwich_covariance`), so it is right for any band weights and for the
+    per-band-count normalization, and it does not change when all weights are
+    multiplied by one factor: the weights choose how the bands are combined, the
+    noise sets the error.
+
+    When the weights are the inverse variances times one common factor ``c``
+    (variance maps, equal band weights, no count normalization) the sandwich is
+    exactly ``c (A^T W A)^-1``, which is returned directly: the default
+    variance-map fit keeps the covariance it always had, bit for bit.
+
+    Without a variance map the noise is counted as single-band counts it for its
+    geometry errors, ``sum(r**2)/(N - p)``. ``intercept_rms_convention=True``
+    recounts it as ``sum(r**2)/N`` for the intercepts' own variances (the diagonal
+    entries ``[b, b]``), the ``rms**2`` of single-band ``intens_err =
+    rms/sqrt(N)``: on a complete ring a band's intercept error is then exactly that
+    band's single-band ``intens_err``. No other entry changes.
+
+    ``coupled=False`` (intercepts not co-fitted) replaces only the shared block;
+    the band entries keep what the solver wrote there (the reported intensity
+    errors of that mode are computed from each band's own ring statistic, in
+    :func:`_best_iteration_row`). Arguments as in :func:`_joint_solve_rows`.
+    Returns ``None`` when there is no ``bread`` or no sample.
+    """
+    if bread is None:
+        return None
+    solve_bands = np.array(
+        [ring[0] for ring in _solve_rings(angles, intens_per_band, variances_per_band, n_bands, band_indices)],
+        dtype=np.intp,
+    )
+    if solve_bands.size == 0:
+        return None
+    solve_weights = np.asarray(band_weights_arr, dtype=np.float64)[solve_bands]
+    if variances_per_band is not None and not normalize and np.all(solve_weights == solve_weights[0]):
+        # Checked before the rows are built: the default variance-map fit
+        # needs nothing else.
+        shared_columns = np.arange(n_bands, n_bands + 4 + 2 * len(harmonic_orders or []), dtype=np.intp)
+        columns = np.concatenate([solve_bands, shared_columns]) if coupled else shared_columns
+        block = np.ix_(columns, columns)
+        covariance = bread.copy() if not coupled else np.zeros_like(bread)
+        covariance[block] = bread[block] * solve_weights[0]
+        return covariance
+    rows = _joint_solve_rows(
+        angles,
+        intens_per_band,
+        variances_per_band,
+        band_weights_arr,
+        n_bands=n_bands,
+        coupled=coupled,
+        band_indices=band_indices,
+        harmonic_orders=harmonic_orders,
+        band_scale=band_scale,
+        normalize=normalize,
+        floor=floor,
+    )
+    block = np.ix_(rows.columns, rows.columns)
+    covariance = bread.copy() if not coupled else np.zeros_like(bread)
+    if rows.variances is not None:
+        covariance[block] = _sandwich_covariance(rows.design, rows.weights, bread[block], rows.variances)
+        return covariance
+
+    def per_row(band_values):
+        values = np.zeros(n_bands, dtype=np.float64)
+        values[rows.solve_bands] = band_values
+        return values[rows.row_band]
+
+    # The sandwich as L^T S L, with L = W A (A^T W A)^-1: L also gives the
+    # intercepts' variances under the other noise count without a second build.
+    influence = (rows.design @ bread[block]) * rows.weights[:, None]
+    covariance[block] = influence.T @ (influence * per_row(rows.band_noise)[:, None])
+    if intercept_rms_convention and coupled:
+        n_solve = rows.solve_bands.size
+        intercept = influence[:, :n_solve]
+        covariance[rows.solve_bands, rows.solve_bands] = (intercept**2 * per_row(rows.band_noise_rms)[:, None]).sum(
+            axis=0
+        )
+    return covariance
+
+
 def _compute_parameter_errors_from_joint(
     coeffs: NDArray[np.float64],
-    cov_full: Optional[NDArray[np.float64]],
+    covariance: Optional[NDArray[np.float64]],
+    *,
     n_bands: int,
     sma: float,
     eps: float,
     pa: float,
     gradient: float,
     gradient_error: Optional[float],
-    angles: NDArray[np.float64],
-    intens_per_band: NDArray[np.float64],
-    use_exact_covariance: bool,
-    var_residual_floor: Optional[float],
-    band_weights_arr: Optional[NDArray[np.float64]] = None,
-    band_indices: Optional[Sequence[int]] = None,
-    harmonic_orders: Optional[Sequence[int]] = None,
-    residual_variance: Optional[float] = None,
-    band_scale: Optional[NDArray[np.float64]] = None,
 ) -> Tuple[float, float, float, float]:
     """
-    Map the joint (B+4)x(B+4) covariance into geometric parameter errors.
+    Map the covariance of the shared geometric coefficients into geometry errors.
 
-    The shared geometric coefficients (A1, B1, A2, B2) live at indices
-    ``[n_bands : n_bands+4]`` of the joint coefficient vector. Their
-    diagonal variances (after residual-variance scaling in OLS mode)
-    feed the standard Jedrzejewski-1987 error propagation, identical
-    to single-band. Returns (x0_err, y0_err, eps_err, pa_err).
-
-    ``band_weights_arr``: per-band weights of the joint solve, needed for
-    the weight-aware OLS residual-variance rescale (review M2). Full
-    (unsubsetted) array. ``band_indices``: full-list band index for each
-    jagged entry under loose validity with dropped bands (review M3).
-
-    ``harmonic_orders`` must be passed whenever the iteration loop solved the
-    wider ``simultaneous_in_loop`` system, so this rescale measures the same
-    model, and counts the same parameters, as the higher-order attacher does.
-    Without it the geometry errors and the harmonic errors from one solve were
-    scaled by two different residual variances.
-
-    ``residual_variance`` supplies the OLS scale directly, already floored, for
-    callers whose covariance did not come from a pooled all-band solve —
-    ``harmonic_combination='ref'`` being the case that needs it. The pooled
-    helper is then not called at all. Same role as the ``residual_variance=``
-    keyword on single-band ``compute_parameter_errors``.
+    The shared coefficients (A1, B1, A2, B2) live at indices
+    ``[n_bands : n_bands+4]`` of the joint coefficient vector, and ``covariance``
+    must already be their covariance (:func:`_joint_coefficient_covariance`, or the
+    scaled reference-band covariance in ``harmonic_combination='ref'``). Their
+    variances feed the standard Jedrzejewski-1987 error propagation, identical to
+    single-band. Returns (x0_err, y0_err, eps_err, pa_err); zeros when there is no
+    covariance or no usable gradient.
     """
     # Zero or non-finite gradient only: a fixed floor such as 1e-10 is a flux
     # level, and in small flux units it zeroed the errors of real rings.
-    if cov_full is None or gradient is None or not np.isfinite(gradient) or gradient == 0:
-        return 0.0, 0.0, 0.0, 0.0
-    # `intens_per_band` may be a rectangular ndarray (shared validity)
-    # or a list of jagged per-band arrays (loose validity). Both shapes
-    # carry a meaningful total pixel count; we accept either.
-    if isinstance(intens_per_band, np.ndarray):
-        n_pixels = int(intens_per_band.size)
-    else:
-        n_pixels = int(sum(arr.size for arr in intens_per_band))
-    # Fitted-parameter count for the OLS degrees of freedom: surviving
-    # per-band intercepts, 4 shared geometric coefficients, and the shared
-    # higher-order pair per order when the loop solved the wider system.
-    n_higher_params = 2 * len(harmonic_orders) if harmonic_orders else 0
-    n_geom_params = (len(band_indices) if band_indices is not None else n_bands) + 4 + n_higher_params
-    if n_pixels <= n_geom_params:
+    if covariance is None or gradient is None or not np.isfinite(gradient) or gradient == 0:
         return 0.0, 0.0, 0.0, 0.0
 
     g_err_sq = gradient_error**2 if gradient_error is not None else 0.0
     g_sq = gradient**2
 
     try:
-        if use_exact_covariance:
-            covariance = cov_full
-        elif residual_variance is not None:
-            # Caller-supplied scale, already floored: the covariance did not come
-            # from a pooled all-band solve, so pooling residuals here would let
-            # bands outside the solve set its noise level.
-            if not np.isfinite(residual_variance):
-                return 0.0, 0.0, 0.0, 0.0
-            covariance = cov_full * float(residual_variance)
-        else:
-            # OLS: scale the inverse normal equations by the weight-aware
-            # residual variance from the shared helper (review M2/M3).
-            # Previously the shared-validity branch used an unweighted
-            # np.var (mis-scaled by ~1/w under non-unit band weights) and
-            # the loose-validity branch skipped the rescale entirely.
-            var_residual = _compute_joint_residual_variance(
-                coeffs,
-                angles,
-                intens_per_band,
-                band_weights_arr,
-                n_bands=n_bands,
-                n_geom_params=n_geom_params,
-                jagged=not isinstance(intens_per_band, np.ndarray),
-                band_indices=band_indices,
-                floor=var_residual_floor,
-                harmonic_orders=harmonic_orders,
-                band_scale=band_scale,
-            )
-            if var_residual is None or not np.isfinite(var_residual):
-                return 0.0, 0.0, 0.0, 0.0
-            covariance = cov_full * var_residual
         errors = np.sqrt(np.diagonal(covariance))
 
         sig_a1_sq = float(errors[n_bands] ** 2)
@@ -1656,6 +1925,60 @@ def _compute_parameter_errors_from_joint(
 # ---------------------------------------------------------------------------
 
 
+def _reported_covariance(
+    *,
+    config: IsosterConfigMB,
+    n_bands: int,
+    loose_validity: bool,
+    use_ref_only: bool,
+    eval_orders_in_loop: Optional[Sequence[int]],
+    band_weights_arr: NDArray[np.float64],
+    coeffs: NDArray[np.float64],
+    cov_full: Optional[NDArray[np.float64]],
+    wls_mode: bool,
+    angles,
+    phi_solve,
+    intens_per_band,
+    variances_per_band,
+    surviving_idx,
+    band_geometry_scale: NDArray[np.float64],
+    ref_ols_var_residual: Optional[float],
+    intercept_rms_convention: bool = False,
+) -> Optional[NDArray[np.float64]]:
+    """Covariance of the coefficients one iteration solved for, in the units of ``coeffs``.
+
+    Reference mode fitted the geometry from the reference band alone, without band
+    weights: its ``(A^T W A)^-1`` is the covariance under WLS, and under OLS it is
+    scaled by that band's own residual variance (:func:`_reference_residual_variance`).
+    Every joint mode goes through :func:`_joint_coefficient_covariance`, with the
+    samples, weights and model of the solve that produced ``coeffs``;
+    ``intercept_rms_convention`` as there.
+    """
+    if cov_full is None:
+        return None
+    if use_ref_only:
+        if wls_mode:
+            return cov_full
+        if ref_ols_var_residual is None or not np.isfinite(ref_ols_var_residual):
+            return None
+        return cov_full * float(ref_ols_var_residual)
+    return _joint_coefficient_covariance(
+        cov_full,
+        phi_solve if loose_validity else angles,
+        intens_per_band,
+        variances_per_band,
+        band_weights_arr,
+        n_bands=n_bands,
+        coupled=config.fit_per_band_intens_jointly,
+        band_indices=surviving_idx if loose_validity else None,
+        harmonic_orders=eval_orders_in_loop,
+        band_scale=band_geometry_scale,
+        normalize=loose_validity and config.loose_validity_band_normalization == "per_band_count",
+        floor=_sigma_bg_variance_floor(config),
+        intercept_rms_convention=intercept_rms_convention,
+    )
+
+
 def _best_iteration_row(
     *,
     config,
@@ -1692,7 +2015,7 @@ def _best_iteration_row(
     last_intens_per_band_loose,
     last_variances_per_band_loose,
     last_phi_per_band_loose=None,
-) -> Dict[str, object]:
+) -> Tuple[Dict[str, object], Optional[NDArray[np.float64]]]:
     """Output row of one iteration: geometry and its errors, per-band intensity, error and scatter.
 
     ``fit_isophote_mb`` records the arguments each time an iteration becomes the
@@ -1701,8 +2024,35 @@ def _best_iteration_row(
     and only the last one was ever used. The arguments are the values that
     iteration had; none of them is modified afterwards, so the row is the one
     that iteration would have written.
+
+    Returns the row and the covariance its errors came from
+    (:func:`_reported_covariance`), which the ``simultaneous_in_loop`` harmonics
+    reuse.
     """
     n_bands = len(bands)
+    # Without a variance map single-band reports intens_err = rms/sqrt(N), with
+    # the squared residuals over N, and its geometry errors with them over N - p.
+    # The fitted intercepts take the first count, the geometry the second, so a
+    # complete ring reproduces both single-band numbers exactly.
+    covariance = _reported_covariance(
+        config=config,
+        n_bands=n_bands,
+        loose_validity=loose_validity,
+        use_ref_only=use_ref_only,
+        eval_orders_in_loop=eval_orders_in_loop,
+        band_weights_arr=band_weights_arr,
+        coeffs=coeffs,
+        cov_full=cov_full,
+        wls_mode=wls_mode,
+        angles=angles,
+        phi_solve=phi_solve,
+        intens_per_band=intens_per_band,
+        variances_per_band=variances_per_band,
+        surviving_idx=surviving_idx,
+        band_geometry_scale=band_geometry_scale,
+        ref_ols_var_residual=ref_ols_var_residual,
+        intercept_rms_convention=True,
+    )
     if model_per_band is None:
         # The compiled iterations do not return the model; see fit_isophote_mb.
         if loose_validity:
@@ -1715,32 +2065,14 @@ def _best_iteration_row(
             )
     if config.compute_errors:
         x0_err, y0_err, eps_err, pa_err = _compute_parameter_errors_from_joint(
-            coeffs=coeffs,
-            cov_full=cov_full,
+            coeffs,
+            covariance,
             n_bands=n_bands,
             sma=sma,
             eps=eps,
             pa=pa,
             gradient=grad_joint,
             gradient_error=grad_err_joint if config.use_corrected_errors else None,
-            # Under loose validity the OLS rescale needs the full
-            # jagged per-band angle lists plus the surviving bands'
-            # positions in the full vectors (review M3).
-            angles=phi_solve if loose_validity else angles,
-            intens_per_band=intens_per_band,
-            use_exact_covariance=wls_mode,
-            var_residual_floor=config.sigma_bg**2 if config.sigma_bg is not None else None,
-            band_weights_arr=band_weights_arr,
-            band_indices=surviving_idx if loose_validity else None,
-            # Under simultaneous_in_loop the loop solved the wider
-            # system, so the geometry rescale must measure that same
-            # model and count those same parameters.
-            harmonic_orders=eval_orders_in_loop,
-            # In ref mode the geometry came from the reference band
-            # alone, so its scale must too. None in joint mode, where
-            # the pooled estimate is correct.
-            residual_variance=ref_ols_var_residual,
-            band_scale=band_geometry_scale,
         )
     else:
         x0_err = y0_err = eps_err = pa_err = 0.0
@@ -1767,38 +2099,10 @@ def _best_iteration_row(
         "npix_c": 0,
     }
     ref_idx_for_err = bands.index(config.reference_band) if use_ref_only else -1
-    # Pooled weight-aware OLS residual variance for the coupled
-    # intens_err_<b> branch below (review M2: the per-band unweighted
-    # np.var mis-scaled errors by ~1/w under non-unit band weights).
-    # Only meaningful for the joint (non-ref) shared-validity path.
-    ols_var_residual_joint: Optional[float] = None
-    if (
-        not wls_mode
-        and cov_full is not None
-        and not loose_validity
-        and not use_ref_only
-        and config.fit_per_band_intens_jointly
-    ):
-        ols_var_residual_joint = _compute_joint_residual_variance(
-            coeffs,
-            angles,
-            intens_per_band,
-            band_weights_arr,
-            n_bands=n_bands,
-            # Same model, parameter count, and floor as the geometry
-            # errors above: one solve, one scale.
-            n_geom_params=n_bands + 4 + (2 * len(eval_orders_in_loop) if eval_orders_in_loop else 0),
-            jagged=False,
-            floor=_sigma_bg_variance_floor(config),
-            harmonic_orders=eval_orders_in_loop,
-            band_scale=band_geometry_scale,
-        )
     # When the per-band intercept is computed post-fit (ref mode for
     # non-ref bands, or fit_per_band_intens_jointly=False for every
     # band), `intens_err_b` is the band's own SEM and does NOT flow
-    # through the joint covariance.  Routing it through
-    # cov_full[b_idx, b_idx] in OLS would double-apply the residual
-    # variance (B3 regression).
+    # through the joint covariance (B3 regression).
     for b_idx, b in enumerate(bands):
         # Loose-validity dropped bands: NaN every per-band field.
         if loose_validity and b_idx in last_dropped_band_indices:
@@ -1817,9 +2121,9 @@ def _best_iteration_row(
                     best_geometry[f"{key}_{b}"] = float("nan")
             continue
         intens_b = float(coeffs[b_idx])
-        # Per-band rms from band b residuals; intens_err_b from
-        # diagonal of the joint covariance at row b (already an
-        # exact covariance under WLS, residual-scaled under OLS).
+        # Per-band rms from band b residuals; intens_err_b from the
+        # diagonal of the solve's covariance at row b, or from the band's
+        # own ring statistic (below).
         if loose_validity:
             band_intens_kept = (
                 last_intens_per_band_loose[b_idx]
@@ -1864,15 +2168,16 @@ def _best_iteration_row(
             if int(band_intens_kept.size) <= 0:
                 intens_err_b = float("nan")
             else:
-                # rms_b already holds this band's residuals around the
-                # fitted model, which is the OLS scatter single-band uses.
+                # Without a variance map the scatter is that of the band's
+                # samples about its own harmonic fit, the rms a single-band fit
+                # of these samples reports. The joint model's residual would
+                # carry shared terms another band set.
+                band_angles = last_phi_per_band_loose[b_idx] if loose_validity else angles
                 residuals_b = (
-                    band_intens_kept - band_model_kept
-                    if loose_validity
-                    else intens_per_band[b_idx] - model_per_band[b_idx]
+                    _own_fit_residuals(band_angles, band_intens_kept, eval_orders_in_loop)[0]
+                    if band_angles is not None and np.size(band_angles) == band_intens_kept.size
+                    else None
                 )
-                if residuals_b.size != band_intens_kept.size:
-                    residuals_b = None
                 intens_err_b = float(
                     np.sqrt(
                         _per_band_intercept_variance(
@@ -1883,32 +2188,11 @@ def _best_iteration_row(
                         )
                     )
                 )
-        elif cov_full is not None:
-            if wls_mode:
-                intens_err_b = float(np.sqrt(max(cov_full[b_idx, b_idx], 0.0)))
-            else:
-                # OLS: scale the (A^T A)^-1 diagonal by a residual
-                # variance. Joint mode uses the pooled weight-aware
-                # estimate (review M2); ref mode keeps the band's own
-                # (the ref solve is unweighted).
-                if use_ref_only:
-                    # Only the reference band reaches here: the others
-                    # take the direct-SEM branch above. `intens_<ref>`
-                    # is the fitted intercept coeffs_ref[0], so it is
-                    # scaled by the same reference-only residual
-                    # variance as the geometry errors from that solve —
-                    # one solve, one scale, floor included.
-                    if ref_ols_var_residual is not None:
-                        var_res_b = ref_ols_var_residual
-                    else:
-                        ddof_eff = 1 + 4  # one I0_b + 4 shared geometric
-                        if len(intens_per_band[b_idx]) > ddof_eff:
-                            var_res_b = float(np.var(intens_per_band[b_idx] - model_per_band[b_idx], ddof=ddof_eff))
-                        else:
-                            var_res_b = 0.0
-                else:
-                    var_res_b = ols_var_residual_joint if ols_var_residual_joint is not None else 0.0
-                intens_err_b = float(np.sqrt(max(cov_full[b_idx, b_idx], 0.0) * var_res_b))
+        elif covariance is not None:
+            # A fitted intercept (coupled joint mode, or the reference band in
+            # reference mode): its variance is the diagonal entry of the
+            # covariance of the solve, built from each band's own noise.
+            intens_err_b = float(np.sqrt(max(covariance[b_idx, b_idx], 0.0)))
         else:
             intens_err_b = float("nan")
         best_geometry[f"intens_{b}"] = intens_b
@@ -1942,7 +2226,7 @@ def _best_iteration_row(
         # that consumes ``iso['grad']`` works on multi-band too.
         best_geometry["grad"] = float(grad_joint) if grad_joint is not None else float("nan")
         best_geometry["grad_error"] = float(grad_err_joint) if grad_err_joint is not None else float("nan")
-    return best_geometry
+    return best_geometry, covariance
 
 
 def _loose_model_per_band(
@@ -2147,15 +2431,6 @@ def fit_isophote_mb(
     # higher-order refit can subtract the frozen geometric model. ``None``
     # while the loop has not yet reached the joint solver.
     last_joint_coeffs: Optional[NDArray[np.float64]] = None
-    # Captures the most recent iteration's joint-solve covariance so the
-    # simultaneous_in_loop dispatcher can read shared higher-order standard
-    # errors directly without re-running the solve.
-    last_joint_cov: Optional[NDArray[np.float64]] = None
-    # Tracks whether the most recent joint-solve was WLS or OLS. Required
-    # so the simultaneous_in_loop dispatcher knows whether ``last_joint_cov``
-    # is the exact MLE covariance (WLS) or raw ``(A^T A)^-1`` that needs
-    # rescaling by the residual variance (OLS) before sqrt for SE.
-    last_joint_wls_mode: bool = False
 
     # ISOFIT and forced-photometry handling are out of scope; we always
     # fit a 5-param model in joint or ref form.
@@ -2440,7 +2715,7 @@ def fit_isophote_mb(
             # the joint solve is meaningless.
             if surviving_idx.size < 2:
                 if best_row_inputs is not None:
-                    best_geometry = _best_iteration_row(**best_row_inputs)
+                    best_geometry, _ = _best_iteration_row(**best_row_inputs)
                     best_geometry["stop_code"] = 3
                     best_geometry["niter"] = niter
                     # M13: the end-of-fit n_valid_<b> stamping is bypassed
@@ -2492,7 +2767,7 @@ def fit_isophote_mb(
 
         if total_points > 0 and actual_points < total_points * (1.0 - config.fflag):
             if best_row_inputs is not None:
-                best_geometry = _best_iteration_row(**best_row_inputs)
+                best_geometry, _ = _best_iteration_row(**best_row_inputs)
                 best_geometry["stop_code"] = 1
                 best_geometry["niter"] = niter
                 # M13: the end-of-fit n_valid_<b> stamping is bypassed on
@@ -2511,7 +2786,7 @@ def fit_isophote_mb(
         # Both modes share validation against `min_points`.
         ref_min_points = 6
         # Set by the reference-only solve below; stays None in joint mode, where
-        # the pooled residual variance is the correct scale.
+        # each band's own noise sets the scale (_joint_coefficient_covariance).
         ref_ols_var_residual: Optional[float] = None
         if use_ref_only:
             if actual_points < ref_min_points:
@@ -2537,7 +2812,7 @@ def fit_isophote_mb(
                     # isophote: the ref-mode solve is undefined — skip with
                     # a clear stop code instead of fitting the wrong band.
                     if best_row_inputs is not None:
-                        best_geometry = _best_iteration_row(**best_row_inputs)
+                        best_geometry, _ = _best_iteration_row(**best_row_inputs)
                         best_geometry["stop_code"] = 3
                         best_geometry["niter"] = niter
                         # Stamped here like the other early returns, which
@@ -2733,8 +3008,6 @@ def fit_isophote_mb(
         A2 = float(coeffs[n_bands + 2])
         B2 = float(coeffs[n_bands + 3])
         last_joint_coeffs = coeffs
-        last_joint_cov = cov_full
-        last_joint_wls_mode = bool(wls_mode)
 
         # Combined gradient.
         if (
@@ -2822,7 +3095,6 @@ def fit_isophote_mb(
             A2 = float(coeffs[n_bands + 2])
             B2 = float(coeffs[n_bands + 3])
             last_joint_coeffs = coeffs
-            last_joint_cov = cov_full
 
         last_per_band_grad = per_band_grad
 
@@ -2997,30 +3269,36 @@ def fit_isophote_mb(
         sigma_amp = 0.0
         if uses_amplitude_noise:
             n_ring_samples = sum(int(np.size(band_intens)) for band_intens in intens_per_band)
-            if cov_full is not None:
+            if cov_full is not None and use_ref_only:
+                # Reference mode: the reference band's own solve, exact under
+                # WLS, scaled by that band's residual variance under OLS.
                 sigma_amp = float(np.sqrt(np.mean(np.diagonal(cov_full)[n_bands : n_bands + 4])))
                 if not wls_mode:
-                    # OLS returns (A^T W A)^-1, not yet a covariance: scale by
-                    # the residual variance of the solve that produced it
-                    # (reference band alone in ref mode, pooled otherwise).
-                    ols_var_residual = ref_ols_var_residual
-                    if ols_var_residual is None:
-                        ols_var_residual = _compute_joint_residual_variance(
-                            coeffs,
-                            phi_solve if loose_validity else angles,
-                            intens_per_band,
-                            band_weights_arr,
-                            n_bands=n_bands,
-                            n_geom_params=(int(surviving_idx.size) if loose_validity else n_bands)
-                            + 4
-                            + (2 * len(eval_orders_in_loop) if eval_orders_in_loop else 0),
-                            jagged=loose_validity,
-                            band_indices=surviving_idx if loose_validity else None,
-                            floor=_sigma_bg_variance_floor(config),
-                            harmonic_orders=eval_orders_in_loop,
-                            band_scale=band_geometry_scale,
-                        )
-                    sigma_amp *= float(np.sqrt(ols_var_residual)) if ols_var_residual is not None else rms
+                    sigma_amp *= float(np.sqrt(ref_ols_var_residual)) if ref_ols_var_residual is not None else rms
+            elif cov_full is not None:
+                # The covariance the reported geometry errors come from: each
+                # band's own noise, and independent of the overall weight scale.
+                # Identical to (A^T W A)^-1 for variance maps with equal band
+                # weights of 1.
+                amplitude_covariance = _joint_coefficient_covariance(
+                    cov_full,
+                    phi_solve if loose_validity else angles,
+                    intens_per_band,
+                    variances_per_band,
+                    band_weights_arr,
+                    n_bands=n_bands,
+                    coupled=config.fit_per_band_intens_jointly,
+                    band_indices=surviving_idx if loose_validity else None,
+                    harmonic_orders=eval_orders_in_loop,
+                    band_scale=band_geometry_scale,
+                    normalize=loose_normalize,
+                    floor=_sigma_bg_variance_floor(config),
+                )
+                sigma_amp = (
+                    float(np.sqrt(np.mean(np.diagonal(amplitude_covariance)[n_bands : n_bands + 4])))
+                    if amplitude_covariance is not None
+                    else rms * float(np.sqrt(2.0 / max(n_ring_samples, 1)))
+                )
             else:
                 sigma_amp = rms * float(np.sqrt(2.0 / max(n_ring_samples, 1)))
 
@@ -3088,8 +3366,6 @@ def fit_isophote_mb(
                 intens=last_intens_per_band_loose if best_jagged else intens_per_band,
                 variances=last_variances_per_band_loose if best_jagged else variances_per_band,
                 jagged=best_jagged,
-                cov=last_joint_cov,
-                wls_mode=last_joint_wls_mode,
                 band_scale=band_geometry_scale,
                 dropped=set(last_dropped_band_indices),
                 gradient_relative_error=gradient_relative_error,
@@ -3248,8 +3524,9 @@ def fit_isophote_mb(
         prev_geom = (x0, y0, eps, pa)
 
     # Wrap up.
+    best_covariance: Optional[NDArray[np.float64]] = None
     if best_row_inputs is not None:
-        best_geometry = _best_iteration_row(**best_row_inputs)
+        best_geometry, best_covariance = _best_iteration_row(**best_row_inputs)
     if best_geometry is None:
         best_geometry = _empty_isophote_dict(
             sma,
@@ -3318,8 +3595,7 @@ def fit_isophote_mb(
                 [gradient if gradient is not None else 0.0 for gradient in harmonic_gradients],
                 band_weights_arr,
                 jagged=kept["jagged"],
-                last_cov=kept["cov"],
-                last_wls_mode=kept["wls_mode"],
+                covariance=best_covariance,
                 band_scale=kept["band_scale"],
                 dropped_band_indices=kept["dropped"],
             )
@@ -3621,6 +3897,9 @@ def _attach_shared_higher_harmonics(
     rows_a: List[NDArray[np.float64]] = []
     rows_y: List[NDArray[np.float64]] = []
     rows_w: List[NDArray[np.float64]] = []
+    # Each row's noise variance: the pixel variance, or the band's own noise.
+    rows_variance: List[NDArray[np.float64]] = []
+    solve_band_weights: List[float] = []
     wls_mode = variances_per_band is not None
 
     for b_idx in range(n_bands):
@@ -3685,6 +3964,14 @@ def _attach_shared_higher_harmonics(
         rows_a.append(a_b)
         rows_y.append(residual_b)
         rows_w.append(row_w)
+        solve_band_weights.append(w_band)
+        if var_b is not None:
+            rows_variance.append(np.asarray(var_b, dtype=np.float64))
+        else:
+            # The band's own noise: its samples about its own fit with the
+            # geometric and these higher orders (single-band convention).
+            band_noise = _band_noise_variance(ang_b, int_b, orders_list, var_residual_floor)
+            rows_variance.append(np.full(ang_b.size, band_noise))
 
     if not rows_a:
         return
@@ -3705,19 +3992,18 @@ def _attach_shared_higher_harmonics(
     try:
         coeffs_higher = np.linalg.solve(atwa, atwy)
         atwa_inv = np.linalg.inv(atwa)
-        if wls_mode:
-            cov_higher = atwa_inv
-        else:
-            # OLS: scale (A^T A)^-1 by residual variance with the row weights
-            # the same way the joint solver does. Effective DOF = n_rows - 2L.
-            model = a_full @ coeffs_higher
-            ddof = max(n_rows - 2 * L, 1)
-            var_res = float(np.sum(w_full * (y_full - model) ** 2) / ddof)
-            # Same sigma_bg floor as every other OLS error scale on this row.
-            cov_higher = atwa_inv * _apply_variance_floor(var_res, var_residual_floor)
-        errors_higher = np.sqrt(np.maximum(np.diagonal(cov_higher), 0.0))
     except np.linalg.LinAlgError:
         return
+    if wls_mode and all(weight == solve_band_weights[0] for weight in solve_band_weights):
+        # Weights are the inverse variances times one factor: the sandwich below
+        # reduces exactly to this.
+        cov_higher = atwa_inv * solve_band_weights[0]
+    else:
+        # Each band's own noise (pixel variances, or its own residual variance
+        # with the same sigma_bg floor as every other error of the row), and a
+        # covariance that does not depend on the overall scale of the weights.
+        cov_higher = _sandwich_covariance(a_full, w_full, atwa_inv, np.concatenate(rows_variance))
+    errors_higher = np.sqrt(np.maximum(np.diagonal(cov_higher), 0.0))
 
     # The solve returned dimensionless shared shape coefficients. Schema 1 stores
     # *raw* per-band amplitudes (plotting applies the Bender normalisation), so
@@ -3739,143 +4025,28 @@ def _attach_shared_higher_harmonics(
             geom[f"b{int(n_order)}_err_{b}"] = shared_b_err * abs(scale)
 
 
-def _compute_joint_residual_variance(
-    coeffs: NDArray[np.float64],
-    angles: Union[NDArray[np.float64], List[NDArray[np.float64]]],
-    intens_per_band: Union[NDArray[np.float64], List[NDArray[np.float64]]],
-    band_weights_arr: NDArray[np.float64],
-    *,
-    n_bands: int,
-    n_geom_params: int,
-    jagged: bool,
-    band_indices: Optional[Sequence[int]] = None,
-    floor: Optional[float] = None,
-    harmonic_orders: Optional[Sequence[int]] = None,
-    band_scale: Optional[NDArray[np.float64]] = None,
-) -> Optional[float]:
-    """Residual variance of a joint solve, weighted by per-band band weights.
-
-    ``band_scale`` multiplies the shared block per band, and is required when the
-    solve used the geometry parameterisation — see :func:`evaluate_joint_model`.
-    Without it this measures the residual of a model that was never fitted.
-
-    Mirrors the OLS rescale used in :func:`_compute_parameter_errors_from_joint`
-    (rectangular shared-validity case) but extended to handle the loose-
-    validity jagged case as well: every surviving sample contributes
-    ``w_b * (intens - model)**2`` and ``ddof = n_geom_params``.
-
-    ``band_indices``: optional full-list band index for each jagged entry.
-    Required under loose validity when bands have been dropped, so the
-    per-band intercept and weight are read at the correct positions of the
-    full ``coeffs`` / ``band_weights_arr`` vectors.
-
-    ``harmonic_orders`` must be supplied whenever ``coeffs`` carries a trailing
-    simultaneous higher-order block, so the residual is measured against the
-    *complete* fitted model. Omitting them evaluates a truncated model and
-    charges the fitted m=n structure to the noise: on a noiseless synthetic
-    built from its own coefficients — where the residual variance must be
-    exactly zero — the truncated form returned 30.5. The retired comment here
-    called that "conservative", which is true only in sign. This mirrors the
-    single-band fix in ``fit_isophote``, where the residual variance comes from
-    the exact fitted model with ``ddof = len(coeffs)``.
-
-    ``floor`` is the ``sigma_bg**2`` background-noise floor. It is applied here,
-    once, so that every consumer of a given solve's residual variance shares one
-    error scale — see :func:`_sigma_bg_variance_floor`.
-
-    An exactly-determined or under-determined solve returns ``0.0``, not
-    ``None``: the model passes through every point, so the data carry no
-    information about the noise. Returning ``None`` there made callers skip the
-    OLS rescale entirely and publish a raw ``(A^T A)^-1`` diagonal, which is an
-    arbitrary scale rather than an error. ``None`` now means only that an input
-    was malformed. Matches single-band ``fit_isophote``.
-    """
-    try:
-        if jagged:
-            assert isinstance(angles, list) and isinstance(intens_per_band, list)
-            sse = 0.0
-            n_samples = 0
-            for pos, (ang_b, int_b) in enumerate(zip(angles, intens_per_band)):
-                if ang_b is None or int_b is None or ang_b.size == 0:
-                    continue
-                b_idx = int(band_indices[pos]) if band_indices is not None else pos
-                # Build per-band model over this band's surviving angles.
-                I0_b = float(coeffs[b_idx])
-                A1 = float(coeffs[n_bands])
-                B1 = float(coeffs[n_bands + 1])
-                A2 = float(coeffs[n_bands + 2])
-                B2 = float(coeffs[n_bands + 3])
-                s_b = 1.0 if band_scale is None else float(np.asarray(band_scale)[b_idx])
-                model = I0_b + s_b * (
-                    A1 * np.sin(ang_b) + B1 * np.cos(ang_b) + A2 * np.sin(2.0 * ang_b) + B2 * np.cos(2.0 * ang_b)
-                )
-                # Trailing simultaneous higher-order block, when the caller
-                # fitted one. These terms are part of the model, so they belong
-                # in the residual too.
-                if harmonic_orders:
-                    for j, n_order in enumerate(harmonic_orders):
-                        a_n = float(coeffs[n_bands + 4 + 2 * j])
-                        b_n = float(coeffs[n_bands + 4 + 2 * j + 1])
-                        model = model + s_b * (a_n * np.sin(int(n_order) * ang_b) + b_n * np.cos(int(n_order) * ang_b))
-                w_b = float(band_weights_arr[b_idx]) if band_weights_arr is not None else 1.0
-                sse += float(np.sum(w_b * (int_b - model) ** 2))
-                n_samples += int(ang_b.size)
-            var_residual = 0.0 if n_samples <= n_geom_params else sse / float(n_samples - n_geom_params)
-            return _apply_variance_floor(var_residual, floor)
-        else:
-            # Rectangular shared-validity: all bands share the same angles.
-            # ``intens_per_band`` is shape (B, N).
-            assert isinstance(intens_per_band, np.ndarray) and isinstance(angles, np.ndarray)
-            model_full = evaluate_joint_model(
-                angles, coeffs, n_bands, harmonic_orders=harmonic_orders, band_scale=band_scale
-            )
-            res = intens_per_band - model_full
-            # Apply per-band weights row-wise so the OLS rescale matches
-            # the row-weighted normal-equation solve.
-            if band_weights_arr is not None:
-                w = np.asarray(band_weights_arr, dtype=np.float64).reshape(-1)
-                res = res * np.sqrt(np.maximum(w, 0.0))[:, None]
-            flat = res.reshape(-1)
-            var_residual = (
-                0.0 if flat.size <= n_geom_params else float(np.sum(flat * flat) / (flat.size - n_geom_params))
-            )
-            return _apply_variance_floor(var_residual, floor)
-    except Exception:  # noqa: BLE001 — defensive fallback
-        return None
-
-
 def _attach_simultaneous_higher_harmonics_from_coeffs(
     geom: Dict[str, object],
     bands: Sequence[str],
     last_coeffs: Optional[NDArray[np.float64]],
-    last_cov: Optional[NDArray[np.float64]],
+    covariance: Optional[NDArray[np.float64]],
     *,
     harmonic_orders: Sequence[int],
     dropped_band_indices: Optional[set] = None,
-    wls_mode: bool = False,
-    angles: Union[None, NDArray[np.float64], List[NDArray[np.float64]]] = None,
-    intens_per_band: Union[None, NDArray[np.float64], List[NDArray[np.float64]]] = None,
-    band_weights_arr: Optional[NDArray[np.float64]] = None,
-    jagged: bool = False,
-    var_residual_floor: Optional[float] = None,
-    band_scale: Optional[NDArray[np.float64]] = None,
 ) -> None:
     """Stamp shared higher-order coefficients straight from the wider iteration coeffs.
 
     Used by ``simultaneous_in_loop`` mode where the iteration-loop joint
-    solver already returned a ``(B + 4 + 2*L,)`` coefficient vector and a
-    ``(B + 4 + 2*L, B + 4 + 2*L)`` covariance matrix every iteration. No
-    additional solve is needed at convergence; we only need to write the
-    shared coefficients into per-band columns so Schema 1 stays
+    solver already returned a ``(B + 4 + 2*L,)`` coefficient vector every
+    iteration. No additional solve is needed at convergence; we only need to
+    write the shared coefficients into per-band columns so Schema 1 stays
     bit-compatible.
 
-    OLS rescale (review fix B1): when ``wls_mode=False``, the joint solver
-    returns the raw ``(A^T A)^-1`` covariance and the caller must scale by
-    the residual variance before taking the diagonal sqrt to recover
-    standard errors. ``angles`` / ``intens_per_band`` /
-    ``band_weights_arr`` / ``jagged`` enable this rescale; if any are
-    ``None`` the rescale is skipped and the (incorrectly-scaled) raw
-    diagonal is used. WLS path keeps the exact MLE covariance unchanged.
+    ``covariance`` is the covariance of ``last_coeffs``, the one the row's
+    geometry and intensity errors came from (:func:`_reported_covariance`): each
+    band's own noise, the complete fitted model, the ``sigma_bg`` floor, and no
+    dependence on the overall weight scale. One solve, one error scale. Without
+    it (or with the wrong shape) the errors are zero.
 
     Per-band columns ``a{n}_{b}``, ``b{n}_{b}`` carry the identical shared
     value across bands; corresponding error columns carry the joint-solve
@@ -3889,40 +4060,8 @@ def _attach_simultaneous_higher_harmonics_from_coeffs(
     if last_coeffs is None or last_coeffs.size < n_bands + 4 + 2 * L:
         return
 
-    if last_cov is not None and last_cov.shape == (
-        n_bands + 4 + 2 * L,
-        n_bands + 4 + 2 * L,
-    ):
-        cov_for_errs = last_cov
-        # OLS rescale by residual variance, mirroring the joint solver's
-        # contract (caller scales by σ²). WLS already returns exact cov.
-        if not wls_mode and angles is not None and intens_per_band is not None and band_weights_arr is not None:
-            # Under loose validity with dropped bands, restrict the residual
-            # variance to the surviving bands and map their positions in the
-            # full vectors (review M3); otherwise the dropped bands' NaN
-            # intercepts silently killed the rescale.
-            res_angles, res_intens, res_idx = angles, intens_per_band, None
-            if jagged and dropped_band_indices:
-                res_idx = [b for b in range(n_bands) if b not in dropped_band_indices]
-                res_angles = [angles[b] for b in res_idx]  # type: ignore[index]
-                res_intens = [intens_per_band[b] for b in res_idx]  # type: ignore[index]
-            var_residual = _compute_joint_residual_variance(
-                last_coeffs,
-                res_angles,
-                res_intens,
-                band_weights_arr,
-                n_bands=n_bands,
-                n_geom_params=(len(res_idx) if res_idx is not None else n_bands) + 4 + 2 * L,
-                jagged=jagged,
-                band_indices=res_idx,
-                floor=var_residual_floor,
-                harmonic_orders=orders,
-                band_scale=band_scale,
-            )
-            if var_residual is not None and np.isfinite(var_residual):
-                cov_for_errs = last_cov * var_residual
-        diag = np.maximum(np.diagonal(cov_for_errs), 0.0)
-        errs = np.sqrt(diag)
+    if covariance is not None and covariance.shape == (n_bands + 4 + 2 * L, n_bands + 4 + 2 * L):
+        errs = np.sqrt(np.maximum(np.diagonal(covariance), 0.0))
     else:
         errs = np.zeros(n_bands + 4 + 2 * L, dtype=np.float64)
 
@@ -3977,59 +4116,35 @@ def _attach_simultaneous_original_post_hoc(
         return
 
     dropped: set = dropped_band_indices or set()
+    normalize = jagged and config.loose_validity_band_normalization == "per_band_count"
     if jagged:
         # Surviving-band subset for the loose-validity post-hoc solve.
         surviving_idx = [b for b in range(n_bands) if b not in dropped]
         if not surviving_idx:
             return
-        phi_sub = [angles[b] for b in surviving_idx]  # type: ignore[index]
-        int_sub = [intens_per_band[b] for b in surviving_idx]  # type: ignore[index]
-        var_sub = (
+        solve_angles = [angles[b] for b in surviving_idx]  # type: ignore[index]
+        solve_intens = [intens_per_band[b] for b in surviving_idx]  # type: ignore[index]
+        solve_variances = (
             [variances_per_band[b] for b in surviving_idx]  # type: ignore[index]
             if variances_per_band is not None
             else None
         )
-        sub_weights = band_weights_arr[np.array(surviving_idx, dtype=np.int64)]
-        coeffs_sub, _cov_sub, _wls = fit_simultaneous_joint_loose(
-            phi_sub,
-            int_sub,
-            sub_weights,
+        solve_weights = band_weights_arr[np.array(surviving_idx, dtype=np.int64)]
+        coeffs_post, bread_post, _wls = fit_simultaneous_joint_loose(
+            solve_angles,
+            solve_intens,
+            solve_weights,
             orders,
-            var_sub,
-            normalize=(config.loose_validity_band_normalization == "per_band_count"),
+            solve_variances,
+            normalize=normalize,
             fit_per_band_intens_jointly=config.fit_per_band_intens_jointly,
             integrator=config.integrator,
         )
-        # Errors come from the surviving-bands cov; we just need the shared
-        # higher-order block diagonal for the per-band column writes.
-        n_surv = len(surviving_idx)
-        a_n_block = coeffs_sub[n_surv + 4 :]  # 2L entries
-        # Error stamping: use the cov diagonal of the surviving-bands solve.
-        cov_sub_full = _cov_sub
-        if cov_sub_full is not None and cov_sub_full.shape[0] >= n_surv + 4 + 2 * L:
-            cov_for_errs = cov_sub_full
-            # OLS rescale (review fix B1): solver returns (A^T A)^-1; scale
-            # by surviving-bands residual variance before sqrt.
-            if not _wls:
-                var_res = _compute_joint_residual_variance(
-                    coeffs_sub,
-                    phi_sub,
-                    int_sub,
-                    sub_weights,
-                    n_bands=n_surv,
-                    n_geom_params=n_surv + 4 + 2 * L,
-                    jagged=True,
-                    floor=_sigma_bg_variance_floor(config),
-                    harmonic_orders=orders,
-                )
-                if var_res is not None and np.isfinite(var_res):
-                    cov_for_errs = cov_sub_full * var_res
-            diag = np.maximum(np.diagonal(cov_for_errs)[n_surv + 4 :], 0.0)
-            errs_block = np.sqrt(diag)
-        else:
-            errs_block = np.zeros(2 * L, dtype=np.float64)
+        n_solve = len(surviving_idx)
     else:
-        coeffs_full, cov_full, _wls = fit_simultaneous_joint(
+        solve_angles, solve_intens, solve_variances = angles, intens_per_band, variances_per_band
+        solve_weights = band_weights_arr
+        coeffs_post, bread_post, _wls = fit_simultaneous_joint(
             angles,
             intens_per_band,
             band_weights_arr,
@@ -4038,29 +4153,30 @@ def _attach_simultaneous_original_post_hoc(
             fit_per_band_intens_jointly=config.fit_per_band_intens_jointly,
             integrator=config.integrator,
         )
-        a_n_block = coeffs_full[n_bands + 4 :]
-        if cov_full is not None and cov_full.shape[0] >= n_bands + 4 + 2 * L:
-            cov_for_errs = cov_full
-            # OLS rescale (review fix B1): solver returns (A^T A)^-1; scale
-            # by residual variance before sqrt for true SE.
-            if not _wls:
-                var_res = _compute_joint_residual_variance(
-                    coeffs_full,
-                    angles,
-                    intens_per_band,
-                    band_weights_arr,
-                    n_bands=n_bands,
-                    n_geom_params=n_bands + 4 + 2 * L,
-                    jagged=False,
-                    floor=_sigma_bg_variance_floor(config),
-                    harmonic_orders=orders,
-                )
-                if var_res is not None and np.isfinite(var_res):
-                    cov_for_errs = cov_full * var_res
-            diag = np.maximum(np.diagonal(cov_for_errs)[n_bands + 4 :], 0.0)
-            errs_block = np.sqrt(diag)
-        else:
-            errs_block = np.zeros(2 * L, dtype=np.float64)
+        n_solve = n_bands
+    a_n_block = coeffs_post[n_solve + 4 :]
+    # Errors from the covariance of this solve, built from each band's own noise
+    # (the rule of the iteration loop; see _joint_coefficient_covariance).
+    covariance = (
+        _joint_coefficient_covariance(
+            bread_post,
+            solve_angles,
+            solve_intens,
+            solve_variances,
+            solve_weights,
+            n_bands=n_solve,
+            coupled=config.fit_per_band_intens_jointly,
+            harmonic_orders=orders,
+            normalize=normalize,
+            floor=_sigma_bg_variance_floor(config),
+        )
+        if bread_post is not None and bread_post.shape[0] >= n_solve + 4 + 2 * L
+        else None
+    )
+    if covariance is not None:
+        errs_block = np.sqrt(np.maximum(np.diagonal(covariance)[n_solve + 4 :], 0.0))
+    else:
+        errs_block = np.zeros(2 * L, dtype=np.float64)
 
     for j, n_order in enumerate(orders):
         a_n = float(a_n_block[2 * j])
@@ -4089,12 +4205,14 @@ def _attach_higher_harmonics_dispatch(
     band_weights_arr: NDArray[np.float64],
     *,
     jagged: bool,
-    last_cov: Optional[NDArray[np.float64]] = None,
-    last_wls_mode: bool = False,
+    covariance: Optional[NDArray[np.float64]] = None,
     dropped_band_indices: Optional[set] = None,
     band_scale: Optional[NDArray[np.float64]] = None,
 ) -> None:
     """Pick the higher-order harmonic attachment path based on config.
+
+    ``covariance`` is the covariance of ``last_coeffs`` (:func:`_reported_covariance`);
+    only ``simultaneous_in_loop`` reads it.
 
     Routing per Section 6:
 
@@ -4131,16 +4249,9 @@ def _attach_higher_harmonics_dispatch(
             geom,
             bands,
             last_coeffs,
-            last_cov,
+            covariance,
             harmonic_orders=config.harmonic_orders,
             dropped_band_indices=dropped_band_indices,
-            wls_mode=last_wls_mode,
-            angles=angles,
-            intens_per_band=intens_per_band,
-            band_weights_arr=band_weights_arr,
-            jagged=jagged,
-            var_residual_floor=_sigma_bg_variance_floor(config),
-            band_scale=band_scale,
         )
     elif mode == "simultaneous_original":
         _attach_simultaneous_original_post_hoc(
