@@ -47,6 +47,15 @@ results = fit_image(image, mask=None, config=config)
 isophote_results_to_fits(results, "outputs/m51_isophotes.fits")
 ```
 
+What `fit_image` and `fit_image_multiband` accept (1.6.0):
+
+- The image must be 2-D. A list is read as an array; integer pixels are fitted as
+  float64 (off-image samples of an integer image used to read as 0). `+inf` and `-inf`
+  pixels are bad pixels, like `NaN`. The caller's array is never changed.
+- The mask must have the image's shape. Any non-zero value is a bad pixel, in boolean,
+  integer and float masks alike (a float mask of 0.3 used to count as good).
+- A NumPy masked array brings its mask: it is merged with `mask`.
+
 ### Command Line
 
 ```bash
@@ -495,6 +504,7 @@ Present only when `compute_cog=True` (regular fitting mode only).
 | `area_annulus` | float | Area this ring adds beyond the largest ellipse inside it (never negative) |
 | `flag_cross` | bool | True when the previous (inner) isophote is not entirely inside this one: the two ellipses intersect, or do not enclose one another. Computed from centre, ellipticity and position angle. A diagnostic of the fitted rings; it does not constrain the fit. |
 | `flag_negative_area` | bool | The ellipse area decreases from the previous ring to this one (geometry divergence indicator) |
+| `flag_cog_interpolated` | bool | The ring had no finite intensity; the curve used one interpolated in SMA between its measured neighbours (1.6.0) |
 
 ### Per-Isophote Fields: Automatic LSB Geometry Lock
 
@@ -579,7 +589,7 @@ This section is the canonical stop-code reference for the current `isoster` impl
 | `0` | Success | Converged fit, or successful forced extraction | Keep |
 | `1` | Too many sigma-clipped samples | `actual_points < total_points * (1.0 - fflag)`, both counted after masked samples are removed | Mask the contaminant or adjust clipping; treat cautiously |
 | `2` | Max-iteration fallback | Reached `maxit` without convergence criterion | Keep with caution; geometry is best-so-far |
-| `3` | Too few points | `< 6` valid points for harmonic fit | Discard this radius |
+| `3` | Too few points | `< 6` valid points for harmonic fit, or a singular harmonic solve (1.6.0) | Discard this radius |
 | `-1` | Gradient failure | Gradient checks fail (or zero gradient) | Treat as boundary/failure |
 
 ### Notes by Path
@@ -587,7 +597,10 @@ This section is the canonical stop-code reference for the current `isoster` impl
 - Regular mode (`fit_isophote`) emits `0`, `1`, `2`, `3`, `-1`.
 - In regular `fit_image` growth, stop codes `0`, `1`, and `2` are treated as acceptable for outward/inward propagation.
 - `fit_central_pixel` emits `0` for a usable center and `-1` for a masked, non-finite or out-of-image center.
-- Forced extraction (`extract_forced_photometry`) emits `0` or `3`.
+- Forced extraction (`extract_forced_photometry`) emits `0` or `3`. Since 1.6.0 it applies
+  the free fit's rule: fewer than six usable samples after clipping give `3` and
+  `valid=False`; the ring's statistic is still reported, its harmonics are `NaN`, and a
+  single sample has `intens_err=NaN`.
 
 ### Gradient-Failure Detail (`-1`)
 

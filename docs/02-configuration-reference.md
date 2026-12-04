@@ -13,6 +13,16 @@ Pydantic validation enforces type constraints, value ranges, and cross-parameter
 consistency (e.g., `minit <= maxit`, `integrator='adaptive'` requires `lsb_sma_threshold`,
 all `harmonic_orders >= 3`).
 
+Since 1.6.0 the checks are stricter, in `IsosterConfig` and `IsosterConfigMB` alike:
+
+- An unknown field is an error. A misspelt option used to be dropped without a word.
+  Files written by an older version still load: the readers keep only known fields.
+- Assignment after construction is validated as construction is, couplings included:
+  `config.use_outer_center_regularization = True` turns on `geometry_convergence` with
+  the same warning as passing it to the constructor.
+- `x0`, `y0`, `pa`, `minsma` and `maxsma` must be finite (`maxsma=inf` never ended).
+- `harmonic_orders` may not repeat an order.
+
 ---
 
 ## Units and Conventions
@@ -604,8 +614,9 @@ config parameters have no effect in forced mode:
 - `compute_errors` (the geometry errors `x0_err`, `y0_err`, `eps_err`, `pa_err` are 0.0;
   `intens_err` and the harmonic errors are still computed)
 - `compute_cog` (curve-of-growth not computed in forced extraction)
-- `integrator='adaptive'` (treated as `'mean'`); with a variance map the intensity is the
-  inverse-variance weighted mean whatever the integrator
+- `integrator='adaptive'` (treated as `'mean'`, with one warning per fit since 1.6.0);
+  with a variance map the intensity is the inverse-variance weighted mean whatever the
+  integrator
 - `maxgerr` (the regular fit's rule that zeroes the harmonics of a ring with a poorly
   measured gradient is not applied; a forced harmonic is the measured value or `NaN`)
 
@@ -646,6 +657,7 @@ Output fields added to each isophote dict:
 | `area_annulus` | Area this ring adds beyond the largest ellipse inside it; never negative, so a ring smaller than an inner one adds nothing and the next ring is not counted twice (1.2.4) |
 | `flag_cross` | True when the previous (inner) isophote is not entirely inside this one: the two ellipses intersect, or do not enclose one another. Computed from centre, ellipticity and position angle. A diagnostic of the fitted rings; it does not constrain the fit. |
 | `flag_negative_area` | True when the ellipse area decreases from the previous ring to this one |
+| `flag_cog_interpolated` | True when the ring had no finite intensity and the curve used one interpolated in `sma` between its measured neighbours (1.6.0). Before, one such ring made every later `cog` NaN. Rings beyond the last measured one stay NaN. |
 
 The crossing test reads `pa`, `x0` and `y0` on every row as well as `sma` and `eps`, so a
 row list passed to `isoster.cog.compute_cog` directly must carry all five.

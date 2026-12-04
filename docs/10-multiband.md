@@ -554,7 +554,9 @@ result['multiband_higher_harmonics']  : 'independent' | 'shared' |
                                         'simultaneous_in_loop' |
                                         'simultaneous_original'
 result['harmonic_orders']             : list[int]    # default [3, 4]
-result['harmonics_shared']            : bool          # True iff non-'independent'; always False in forced mode
+result['harmonics_shared']            : bool          # True iff non-'independent'; always False in forced mode.
+                                                      # Saved with the result (FITS META, ASDF) since 1.6.0 and
+                                                      # read back in preference to the config.
 ```
 
 Optional, present only when the caller post-processed with
@@ -1415,18 +1417,21 @@ the Schema-1 ``ISOPHOTES`` table, since
 | ``area_annulus`` | no | Area (px²) each ring adds beyond the largest ellipse inside it; shared because geometry is shared. Never negative: a ring smaller than an inner one adds nothing, and the ring after it is not counted twice. |
 | ``flag_cross`` | no | Boolean; True when the previous (inner) isophote is not entirely inside this one (geometric test on centre, ellipticity and position angle). |
 | ``flag_negative_area`` | no | Boolean; True where the raw annular area went negative before clamping. |
+| ``flag_cog_interpolated_<b>`` | yes | Boolean (1.6.0); True where band ``b`` had no intensity and the curve used the interpolated one. |
 
 The shared columns mirror single-band semantics. Per-band columns
 are unique to multi-band and use each band's ``intens_<b>``
 trapezoidal-averaged across the inner / outer ring of the annulus
 (the first annulus uses the innermost isophote's ``intens_<b>``
-alone). NaN ``intens_<b>`` (e.g. a band dropped under
-``loose_validity=True`` at a given isophote) propagates into
-``cog_annulus_<b>`` / ``cog_<b>`` for that row — by design, so
-downstream consumers can detect band-drops. The one exception is the
-central pixel: a row with no area (``sma = 0``) adds no flux, and a
-non-finite central ``intens_<b>`` does not turn the rest of the curve
-NaN.
+alone). Since 1.6.0 a row whose ``intens_<b>`` is NaN (a band dropped
+under ``loose_validity=True``, a masked central pixel, a stop-code-3
+ring) inside the band's last measured ring takes the intensity
+interpolated linearly in ``sma`` between its measured neighbours (the
+first measured ring's intensity inside it), and is marked in
+``flag_cog_interpolated_<b>``. Before, the NaN ran through the
+cumulative sum and turned every later ``cog_<b>`` NaN. Rows beyond the
+band's last measured ring stay NaN. A row with no area (``sma = 0``)
+adds no flux.
 
 The B=1 multi-band CoG is bit-identical to the single-band CoG when
 ``intens_<b>`` matches the single-band ``intens`` (verified in
