@@ -179,8 +179,8 @@ outside the public docs tree.
     ``grad_joint`` so downstream consumers keep their units, but band
     ``b``'s fitted amplitude is ``delta*grad_b``, so every site that
     *reconstructs the model* must apply ``band_scale[b] =
-    grad_b/grad_joint`` — per-band residuals, convergence RMS, OLS error
-    scaling, and harmonic subtraction. Omitting it leaves the geometry
+    grad_b/grad_joint`` — per-band residuals, convergence RMS, the error
+    covariance (which rebuilds the solved design), and harmonic subtraction. Omitting it leaves the geometry
     step exact while making every residual-derived quantity wrong.
   - **Joint gradient pooling weights:** the per-band gradients are
     pooled with the weight each band carried *in the harmonic solve*,
@@ -189,8 +189,27 @@ outside the public docs tree.
     variance arrays. Pooling with the bare ``w_b`` recovers the wrong
     geometry step and the error is not one-signed. Reference mode uses a
     one-hot pooling weight so the reference band's own gradient is used.
+    A band that loose validity dropped from the solve gets weight 0 (1.6.0,
+    review C12), so it enters neither the pooled gradient nor its error.
     Full derivation and the exactness caveat: ``docs/10-multiband.md``,
     "Joint gradient weighting".
+  - **Error model (1.6.0):** every joint mode reports the covariance
+    ``(A^T W A)^-1 A^T W S W A (A^T W A)^-1`` of its own solve, where ``S`` is
+    each sample's noise: the pixel variance with a variance map, otherwise the
+    band's own scatter about its own harmonic fit (``_band_noise_variance``),
+    floored at ``sigma_bg**2``. It does not change when all ``band_weights``
+    are multiplied by one factor; with variance maps and equal weights it is
+    ``(A^T W A)^-1`` times that weight, bit for bit. The noise is counted with
+    ``N - p`` degrees of freedom for the geometry and harmonic errors and with
+    ``N`` for the fitted intercepts (single-band's ``rms/sqrt(N)``).
+    ``_joint_coefficient_covariance`` builds it, ``_reported_covariance``
+    picks reference mode's scaled covariance instead, and
+    ``_compute_parameter_errors_from_joint(coeffs, covariance, ...)`` only
+    propagates a finished covariance; the pooled ``_compute_joint_residual_variance``
+    was removed. ``_attach_simultaneous_higher_harmonics_from_coeffs`` and
+    ``_attach_higher_harmonics_dispatch`` take that covariance
+    (``covariance=``) in place of the raw solver output and its OLS flag.
+    Details and calibration: ``docs/10-multiband.md``, "Error model (1.6.0)".
 
 ## Key Constants
 
@@ -666,7 +685,7 @@ Each isophote row includes geometry/intensity fields and optional blocks dependi
 - Inward growth starts only when the first fitted isophote has an acceptable stop code (`0`, `1`, or `2`).
 - **Inward-first loop order**: the regular-mode driver unconditionally runs the inward loop *before* the outward loop. The order does not affect the output: the inward loop uses no outward result, and the result list is assembled in sma-sorted order, so consumers that iterate over `results['isophotes']` by index are unaffected. (The order was introduced for an earlier design of the outer regularization, removed in 1.3.0, that built a reference geometry from the inner rings.)
 - Automatic LSB geometry lock (`lsb_auto_lock=True`): the outward growth loop maintains a one-way state machine (free → locked). The detector inspects `stop_code`, `grad` and `grad_error` on each new outward isophote, debounced by `lsb_auto_lock_debounce`. On commit, the driver clones the config with `fix_center=fix_pa=fix_eps=True`, `integrator=lsb_auto_lock_integrator`, geometry carried from the isophote *before* the trigger streak, and continues outward growth with the locked clone. Inward growth always uses the original free config. `debug=True` is auto-enabled internally when the caller leaves it off (with a `UserWarning`). The lock is only wired into the regular-mode driver — template-based forced photometry emits a `UserWarning` and the feature is silently inactive. It is agnostic to `use_eccentric_anomaly`, `simultaneous_harmonics`, and isofit-style modes because the detector reads only per-isophote gradient diagnostics.
-- Outer regularization (`use_outer_center_regularization=True`, redesigned in 1.3.0): a step damping measured against the ring's own noise, applied inside `fit_isophote` on outward rings only. Once per ring the fitter reads `outer_reg_tolerance` (the centre's is a fraction of sma) and `outer_reg_strength` (times the optional logistic ramp `1 / (1 + exp(-(sma - onset) / width))` when `outer_reg_sma_onset` is set). On every iteration it computes `sigma_amp`, the 1-sigma error of a geometry harmonic amplitude: the root mean of the four geometry-harmonic variances, from the exact covariance under WLS and from `(A^T A)^-1` times the ring's scatter about the harmonic model under OLS. Each geometry step is then multiplied by `1 - alpha`, with `alpha = lam*s^2 / (1 + lam*s^2)` and `s = |step-per-amplitude factor| * sigma_amp / tolerance` (`_tikhonov_alpha(coeff, lambda_sma)` in `isoster/_shared.py`; the name is historical). An infinite tolerance gives `s = 0` and leaves that parameter undamped; there are no per-parameter weights (`outer_reg_weights` was removed in 1.3.0 because it duplicated the tolerances). `s` is a ratio of two numbers in the same units, so the fit does not change when the image is multiplied by a constant. The damping is applied before the `clip_max_*` caps and is skipped under `simultaneous_harmonics=True` (announced at config time). The driver has no code for the feature beyond writing the result flag; there is no reference geometry and no term in `effective_amp` any more (`outer_reg_mode`, `outer_reg_ref_sma_factor`, `outer_reg_weights` and the reference builder were removed; passing a removed option raises). The central regularization keeps its penalty in `effective_amp`, now multiplied by `sigma_amp`. After the automatic LSB lock, `fix_center=True`, `fix_pa=True`, and `fix_eps=True` leave no step to damp. The feature is only wired into the regular-mode driver — template-based forced photometry emits a `UserWarning` and the feature is silently inactive. The multi-band fitter uses the same rule, with `sigma_amp` from the covariance of the four shared geometry harmonics of the joint fit. Full reference: `docs/08-outer-regularization.md`.
+- Outer regularization (`use_outer_center_regularization=True`, redesigned in 1.3.0): a step damping measured against the ring's own noise, applied inside `fit_isophote` on outward rings only. Once per ring the fitter reads `outer_reg_tolerance` (the centre's is a fraction of sma) and `outer_reg_strength` (times the optional logistic ramp `1 / (1 + exp(-(sma - onset) / width))` when `outer_reg_sma_onset` is set). On every iteration it computes `sigma_amp`, the 1-sigma error of a geometry harmonic amplitude: the root mean of the four geometry-harmonic variances, from the exact covariance under WLS and from `(A^T A)^-1` times the ring's scatter about the harmonic model under OLS. Each geometry step is then multiplied by `1 - alpha`, with `alpha = lam*s^2 / (1 + lam*s^2)` and `s = |step-per-amplitude factor| * sigma_amp / tolerance` (`_tikhonov_alpha(coeff, lambda_sma)` in `isoster/_shared.py`; the name is historical). An infinite tolerance gives `s = 0` and leaves that parameter undamped; there are no per-parameter weights (`outer_reg_weights` was removed in 1.3.0 because it duplicated the tolerances). `s` is a ratio of two numbers in the same units, so the fit does not change when the image is multiplied by a constant. The damping is applied before the `clip_max_*` caps and is skipped under `simultaneous_harmonics=True` (announced at config time). The driver has no code for the feature beyond writing the result flag; there is no reference geometry and no term in `effective_amp` any more (`outer_reg_mode`, `outer_reg_ref_sma_factor`, `outer_reg_weights` and the reference builder were removed; passing a removed option raises). The central regularization keeps its penalty in `effective_amp`, now multiplied by `sigma_amp`. After the automatic LSB lock, `fix_center=True`, `fix_pa=True`, and `fix_eps=True` leave no step to damp. The feature is only wired into the regular-mode driver — template-based forced photometry emits a `UserWarning` and the feature is silently inactive. The multi-band fitter uses the same rule, with `sigma_amp` from the covariance of the four shared geometry harmonics of the joint fit (since 1.6.0 the covariance built from each band's own noise, so it does not depend on the overall scale of `band_weights`). Full reference: `docs/08-outer-regularization.md`.
 
 ## Huang2013 Campaign Workflow
 
