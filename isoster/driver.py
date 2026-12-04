@@ -9,7 +9,7 @@ from ._shared import (
     _prepare_input_image,
     _prepare_input_mask,
 )
-from .config import IsosterConfig
+from .config import IsosterConfig, revalidate_config
 from .fitting import fit_isophote
 from .sampling import mask_non_finite_pixels, prepare_sampling_image
 
@@ -413,7 +413,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     elif isinstance(config, dict):
         cfg = IsosterConfig(**config)
     else:
-        cfg = config
+        # A config changed through model_copy(update=...) has skipped validation.
+        cfg = revalidate_config(config)
 
     # One float image and one boolean mask for every read path, in free and forced
     # mode alike: infinite pixels become NaN, integer pixels float64, a masked

@@ -51,6 +51,21 @@ def _rings(images, masks=None, **overrides):
     return _fit(images, masks, **overrides)["isophotes"]
 
 
+@pytest.mark.parametrize(
+    "update, match",
+    [
+        ({"maxsma": float("inf")}, "finite"),
+        ({"reference_band": "z"}, "reference_band"),
+        ({"sclip_hihg": 1.0}, "sclip_hihg"),
+    ],
+)
+def test_a_config_changed_by_model_copy_is_validated_when_the_fit_starts(update, match):
+    """model_copy(update=...) skips validation; the multi-band fit validates the config again (U7)."""
+    config = _config().model_copy(update=update)
+    with pytest.raises(ValidationError, match=match):
+        fit_image_multiband(_images(), config=config)
+
+
 def _assert_same_rings(got, expected):
     assert len(got) == len(expected) > 5
     for new, old in zip(got, expected):

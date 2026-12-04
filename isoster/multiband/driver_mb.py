@@ -34,7 +34,7 @@ from .._shared import (
     _prepare_input_image,
     _prepare_input_mask,
 )
-from ..config import IsosterConfig
+from ..config import IsosterConfig, revalidate_config
 from ..driver import fit_image
 from .config_mb import IsosterConfigMB
 from .fitting_mb import (
@@ -931,6 +931,8 @@ def fit_image_multiband(
     """
     if config is None:
         raise ValueError("config is required (IsosterConfigMB with bands and reference_band)")
+    # A config changed through model_copy(update=...) has skipped validation.
+    config = revalidate_config(config)
     # One float image and one boolean mask per band for every read path, in free and
     # forced mode alike (see _prepare_band_images / _prepare_band_masks).
     images, masked_pixels = _prepare_band_images(images)

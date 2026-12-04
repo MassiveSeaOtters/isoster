@@ -34,6 +34,22 @@ def _set_field_quietly(model, name, value):
     model.__pydantic_fields_set__.add(name)
 
 
+def revalidate_config(config):
+    """Validate a config object once more, at the start of a fit, and return the checked copy.
+
+    ``model_copy(update=...)`` and edits of ``__dict__`` skip pydantic's validation, so a
+    copied config can carry a value the constructor rejects (``maxsma=inf``, which never
+    ends the outward growth; ``minsma > maxsma``; repeated harmonic orders; a
+    ``reference_band`` outside ``bands``) or a misspelt key, which the fit would ignore.
+    Every stored entry, misspelt keys included (``model_dump`` would drop them), is
+    validated again. For a config the constructor accepted the copy is equal to it. The
+    soft warnings were given when the config was built and are not repeated here.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return type(config).model_validate(dict(config.__dict__))
+
+
 def _check_unique_harmonic_orders(orders):
     """Raise when an order appears twice: the design matrix would have two equal columns.
 

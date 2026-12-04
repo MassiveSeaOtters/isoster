@@ -174,6 +174,34 @@ def test_duplicate_harmonic_orders_are_refused():
         IsosterConfig(harmonic_orders=[3, 4, 4])
 
 
+@pytest.mark.parametrize(
+    "update, match",
+    [
+        ({"maxsma": float("inf")}, "finite"),
+        ({"minsma": 50.0}, "greater than minsma"),
+        ({"harmonic_orders": [4, 4]}, "duplicates"),
+        ({"sclip_hihg": 1.0}, "sclip_hihg"),
+    ],
+)
+def test_a_config_changed_by_model_copy_is_validated_when_the_fit_starts(update, match):
+    """model_copy(update=...) skips validation: maxsma=inf ran the growth loop to sma 1e8 (U7)."""
+    config = _config().model_copy(update=update)
+    with pytest.raises(ValidationError, match=match):
+        fit_image(_galaxy(), config=config)
+
+
+def test_validating_again_returns_an_equal_config_and_keeps_its_coupling():
+    from isoster.config import revalidate_config
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        config = _config(use_outer_center_regularization=True)
+        assert revalidate_config(config) == config
+        copied = _config().model_copy(update={"use_outer_center_regularization": True})
+    assert copied.geometry_convergence is False
+    assert revalidate_config(copied).geometry_convergence is True
+
+
 # --- rings that are not measurements --------------------------------------
 
 
