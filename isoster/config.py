@@ -85,10 +85,10 @@ class IsosterConfig(BaseModel):
 
     # Geometry initialization
     x0: Optional[float] = Field(
-        None, allow_inf_nan=False, description="Initial center x coordinate. If None, uses image center."
+        None, allow_inf_nan=False, description="Initial center x coordinate. If None, uses the middle of the pixel grid, (w - 1) / 2."
     )
     y0: Optional[float] = Field(
-        None, allow_inf_nan=False, description="Initial center y coordinate. If None, uses image center."
+        None, allow_inf_nan=False, description="Initial center y coordinate. If None, uses the middle of the pixel grid, (h - 1) / 2."
     )
     eps: float = Field(0.2, ge=0.0, lt=1.0, allow_inf_nan=False, description="Initial ellipticity.")
     pa: float = Field(0.0, allow_inf_nan=False, description="Initial position angle in radians.")

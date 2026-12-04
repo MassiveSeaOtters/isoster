@@ -47,12 +47,12 @@ Quantities in result dicts and per-isophote rows use the following units through
 
 ### 1. Geometry Initialization
 
-Initial ellipse geometry. When `x0` or `y0` is `None`, the image center is used.
+Initial ellipse geometry. When `x0` or `y0` is `None`, the middle of the pixel grid is used. Pixel centres sit at integer coordinates, so an image `w` pixels wide spans `-0.5` to `w - 0.5` and its middle is `(w - 1) / 2` (1.6.0; `w / 2` before, half a pixel off). The same rule applies to the multi-band fitter.
 
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
-| `x0` | `None` | `Optional[float]` | Initial center x coordinate. `None` uses `image.shape[1] / 2`. |
-| `y0` | `None` | `Optional[float]` | Initial center y coordinate. `None` uses `image.shape[0] / 2`. |
+| `x0` | `None` | `Optional[float]` | Initial center x coordinate. `None` uses `(image.shape[1] - 1) / 2`. |
+| `y0` | `None` | `Optional[float]` | Initial center y coordinate. `None` uses `(image.shape[0] - 1) / 2`. |
 | `eps` | `0.2` | `float` (0 <= eps < 1) | Initial ellipticity. |
 | `pa` | `0.0` | `float` | Initial position angle in radians. |
 

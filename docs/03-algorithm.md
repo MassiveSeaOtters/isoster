@@ -6,9 +6,9 @@ This document describes the behavior of the current code path in `isoster/sampli
 
 Regular mode in `fit_image` (`isoster/driver.py`) runs:
 
-1. Central pixel estimate (`fit_central_pixel`). The `sma = 0` row is returned only when `minsma <= 0`; it gets stop code `-1` (and `valid=False`) when the pixel is masked, non-finite, or outside the image.
-2. First free-geometry isophote at `sma0` (`fit_isophote`).
-3. Optional inward growth until `max(minsma, 0.5)`, but only when `minsma < sma0` and the anchor isophote stop code is acceptable (`0`, `1`, or `2`).
+1. First free-geometry isophote at `sma0` (`fit_isophote`), started at `x0`, `y0`; when they are `None`, at the middle of the pixel grid, `((w - 1) / 2, (h - 1) / 2)` (pixel centres sit at integer coordinates; `(w / 2, h / 2)` until 1.6.0, half a pixel off).
+2. Optional inward growth until `max(minsma, 0.5)`, but only when `minsma < sma0` and the anchor isophote stop code is acceptable (`0`, `1`, or `2`).
+3. Central pixel (`fit_central_pixel`), the `sma = 0` row, returned only when `minsma <= 0`. Since 1.6.0 it is read at the centre of the innermost fitted ring (the ring the inward growth would seed the next one from, as photutils does); with `fix_center=True`, or when no ring was usable, at the starting centre. Before 1.6.0 it was always read at the starting centre, which can be pixels from the fitted one. It gets stop code `-1` (and `valid=False`) when the pixel is masked, non-finite, or outside the image.
 4. Outward growth until `maxsma`.
 5. Optional CoG attachment (`compute_cog`) in regular mode.
 

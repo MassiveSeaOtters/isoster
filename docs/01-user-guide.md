@@ -476,6 +476,8 @@ The central pixel (sma=0) and every forced-photometry row additionally include:
 |-------|------|-------------|
 | `valid` | bool | Central pixel: whether it is unmasked, finite and within image bounds. Forced row: whether the ring had any usable sample |
 
+The central pixel is the image value at the pixel nearest the centre of the innermost fitted ring (1.6.0; before, the pixel under the starting centre), or at the given centre with `fix_center=True`. Its `x0` and `y0` say which pixel was read.
+
 ### Per-Isophote Fields: Higher-Order Harmonics
 
 Present when `compute_deviations=True` or `simultaneous_harmonics=True`. For each order *n* in `harmonic_orders` (default `[3, 4]`):

@@ -535,6 +535,12 @@ anything else (astropy ``Table.write`` of the per-isophote table).
   `intens_r`, ...).
 - `reference_band`: string in `bands`. Used for diagnostics only; does
   not affect joint geometry.
+- `x0`, `y0` (config): the starting centre. `None` means the middle of
+  the pixel grid, `((W - 1) / 2, (H - 1) / 2)` (1.6.0; `(W / 2, H / 2)`
+  before, half a pixel off), as in single-band. The `sma = 0` row reads
+  each band's pixel nearest the centre of the innermost fitted ring
+  (with `fix_center=True`, or without a usable ring, the starting
+  centre), as single-band does since 1.6.0.
 - `band_weights`: dict (every band as key) or list (length B) of
   positive finite floats. Default uniform 1.0.
 

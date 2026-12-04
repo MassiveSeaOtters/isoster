@@ -934,23 +934,14 @@ def fit_image_multiband(
     sampling_stack, interpolation_order = prepare_sampling_stack(image_stack, config.sampling_interpolation)
 
     h, w = np.asarray(images[0]).shape
-    x0 = config.x0 if config.x0 is not None else w / 2.0
-    y0 = config.y0 if config.y0 is not None else h / 2.0
+    # Default centre: the middle of the pixel grid, (w - 1) / 2 (w / 2 until 1.6.0).
+    x0 = config.x0 if config.x0 is not None else (w - 1) / 2.0
+    y0 = config.y0 if config.y0 is not None else (h - 1) / 2.0
     sma0 = config.sma0
     minsma = config.minsma
     maxsma = config.maxsma if config.maxsma is not None else float(np.hypot(h, w) / 2.0)
     astep = config.astep
     linear_growth = config.linear_growth
-
-    # Central-pixel record (when minsma <= 0).
-    central_result = _fit_central_pixel_mb(
-        images,
-        masks,
-        x0,
-        y0,
-        config,
-        variance_maps=variance_maps,
-    )
 
     # First isophote at sma0.
     start_geometry = {"x0": x0, "y0": y0, "eps": config.eps, "pa": config.pa}
@@ -1082,6 +1073,22 @@ def fit_image_multiband(
             inwards_results.append(next_iso)
             if _is_acceptable(next_iso) or config.permissive_geometry:
                 current_iso = next_iso
+
+    # Central-pixel record (when minsma <= 0), read at the centre of the innermost
+    # fitted ring, as single-band does (1.6.0; the starting centre before). With
+    # fix_center, or without a usable ring, the starting centre.
+    central_x0, central_y0 = x0, y0
+    if not config.fix_center and anchor_iso is not None:
+        innermost = current_iso if inwards_results else anchor_iso
+        central_x0, central_y0 = float(innermost["x0"]), float(innermost["y0"])  # type: ignore[arg-type]
+    central_result = _fit_central_pixel_mb(
+        images,
+        masks,
+        central_x0,
+        central_y0,
+        config,
+        variance_maps=variance_maps,
+    )
 
     # Outward growth.
     outwards_results: List[Dict[str, object]] = []

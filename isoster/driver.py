@@ -524,17 +524,20 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # Regular fitting mode
     h, w = image.shape
 
-    # Initial Parameters
-    x0 = cfg.x0 if cfg.x0 is not None else w / 2.0
-    y0 = cfg.y0 if cfg.y0 is not None else h / 2.0
+    # Initial Parameters. The default centre is the middle of the pixel grid: pixel
+    # centres sit at integer coordinates, so an image of width w spans -0.5 .. w - 0.5
+    # and its middle is (w - 1) / 2 (w / 2 until 1.6.0, half a pixel off).
+    x0 = cfg.x0 if cfg.x0 is not None else (w - 1) / 2.0
+    y0 = cfg.y0 if cfg.y0 is not None else (h - 1) / 2.0
     sma0 = cfg.sma0
     minsma = cfg.minsma
     maxsma = cfg.maxsma if cfg.maxsma is not None else max(h, w) / 2.0
     astep = cfg.astep
     linear_growth = cfg.linear_growth
 
-    # 1. Fit Central Pixel (Approximation)
-    central_result = fit_central_pixel(image, mask, x0, y0, debug=cfg.debug, config=cfg, variance_map=variance_map)
+    # The central pixel (sma = 0) is read after the inward growth, at the centre of
+    # the innermost fitted ring (see below); it reads the mask as given.
+    input_mask = mask
 
     # Image (or its cubic spline coefficients) that every ring sample reads from. Non-finite
     # pixels exclude themselves from a bilinear read but not from the coefficients, so a
@@ -666,6 +669,23 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
             # In permissive mode, always update to prevent cascading failures
             if _is_acceptable_stop_code(next_iso["stop_code"]) or cfg.permissive_geometry:
                 current_iso = next_iso
+
+    # 1. Central pixel (sma = 0), read at the centre of the innermost fitted ring, the
+    # ring the inward growth would seed the next one from (as photutils does). Until
+    # 1.6.0 it was read at the starting centre, which can be pixels away from the
+    # fitted centre. With fix_center every ring keeps the given centre, and so does
+    # this row; without a usable ring the starting centre is all there is.
+    central_x0, central_y0 = x0, y0
+    if not cfg.fix_center and anchor_iso is not None:
+        innermost = current_iso if inwards_results else anchor_iso
+        central_x0, central_y0 = float(innermost["x0"]), float(innermost["y0"])
+    central_result = (
+        fit_central_pixel(
+            image, input_mask, central_x0, central_y0, debug=cfg.debug, config=cfg, variance_map=variance_map
+        )
+        if minsma <= 0.0
+        else None
+    )
 
     # 4. Grow Outwards
     outwards_results = []
