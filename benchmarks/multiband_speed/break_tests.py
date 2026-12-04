@@ -1,6 +1,6 @@
 """Apply one deliberate one-line breakage at a time and report whether the multi-band tests notice.
 
-Each entry replaces one piece of the multi-band speed code (1.5.1 and 1.5.2) by a wrong
+Each entry replaces one piece of the multi-band speed code (1.5.1 to 1.5.3) by a wrong
 one, runs ``tests/multiband`` until the first failure, and restores the file. An entry
 whose text is no longer in the source prints NOT APPLIED and must be updated. Run from
 the repository root, on a clean working tree::
@@ -69,8 +69,8 @@ BREAKS = [
     (
         "output row: the model is evaluated without the per-band factors",
         F,
-        "            angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=band_geometry_scale\n        )\n    if config.compute_errors:",
-        "            angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=None\n        )\n    if config.compute_errors:",
+        "                angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=band_geometry_scale\n            )\n    if config.compute_errors:",
+        "                angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=None\n            )\n    if config.compute_errors:",
     ),
     (
         "ring read: an infinite variance is accepted",
@@ -99,20 +99,20 @@ BREAKS = [
     (
         "iteration: per-band factor of the shared terms ignored in the fit",
         K,
-        "scaled = basis[k] * shared_scale[b]",
-        "scaled = basis[k]",
+        "right_side[b] += weight * value\n                for k in range(4):\n                    scaled = basis[k] * shared_scale[b]",
+        "right_side[b] += weight * value\n                for k in range(4):\n                    scaled = basis[k]",
     ),
     (
         "iteration: per-band factor ignored in the residuals",
         K,
-        "residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)",
-        "residual = intens[b, i] - (coeffs[b] + shared)",
+        "residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)\n                residuals[b, i] = residual",
+        "residual = intens[b, i] - (coeffs[b] + shared)\n                residuals[b, i] = residual",
     ),
     (
         "iteration: weighted scatter not weighted",
         K,
-        "weighted_squares += weight * residual * residual",
-        "weighted_squares += residual * residual",
+        "\n                    weighted_squares += weight * residual * residual",
+        "\n                    weighted_squares += residual * residual",
     ),
     ("iteration: a ring with 6 or 7 samples is fitted", K, "    if count >= 6 + n_bands:", "    if count >= 6:"),
     (
@@ -124,14 +124,14 @@ BREAKS = [
     (
         "fit: compiled iteration used in reference mode",
         F,
-        "        and not use_ref_only\n        and not simul_in_loop",
-        "        and not simul_in_loop",
+        "        and not loose_validity\n        and not use_ref_only\n        and not simul_in_loop",
+        "        and not loose_validity\n        and not simul_in_loop",
     ),
     (
         "fit: compiled iteration used with harmonics fitted in the loop",
         F,
-        "        and not use_ref_only\n        and not simul_in_loop",
-        "        and not use_ref_only",
+        "        and not loose_validity\n        and not use_ref_only\n        and not simul_in_loop",
+        "        and not loose_validity\n        and not use_ref_only",
     ),
     (
         "fit: compiled iteration used with decoupled intercepts",
@@ -159,10 +159,10 @@ BREAKS = [
     ),
     ("fit: compiled iteration ignores nclip", F, "                    int(config.nclip),", "                    1,"),
     (
-        "fit: compiled iteration never solves in geometry steps",
+        "fit: compiled iterations never solve in geometry steps",
         F,
-        "                    kernel_unit_scale\n                    if geometry_gradients is None",
-        "                    kernel_unit_scale\n                    if True",
+        "            kernel_unit_scale\n            if geometry_gradients is None",
+        "            kernel_unit_scale\n            if True",
     ),
     (
         "fit: convergence uses the plain scatter, not the weighted one",
@@ -191,8 +191,8 @@ BREAKS = [
     (
         "fit: a band without a finite gradient is not given zero weight in the shared terms",
         F,
-        "                    else np.where(np.isfinite(geometry_gradients), geometry_gradients, 0.0),\n                )\n            except",
-        "                    else geometry_gradients,\n                )\n            except",
+        "            else np.where(np.isfinite(geometry_gradients), geometry_gradients, 0.0)\n        )",
+        "            else geometry_gradients\n        )",
     ),
     (
         "fit: compiled scatter used even when the geometry-step solution was not converted back",
@@ -246,14 +246,14 @@ BREAKS = [
     (
         "ring means: variance of the mean divided by n, not n squared",
         K,
-        "_pairwise_sum(values, 0, count) / (count * count)",
-        "_pairwise_sum(values, 0, count) / count",
+        "_pairwise_sum(values, 0, count) / (count * count)\n    return count, means",
+        "_pairwise_sum(values, 0, count) / count\n    return count, means",
     ),
     (
         "ring means: scatter not squared without a variance map",
         F,
-        "float(scatters[b] ** 2 / count)",
-        "float(scatters[b] / count)",
+        "float(scatters[b] ** 2 / n)",
+        "float(scatters[b] / n)",
     ),
     (
         "pooled gradient: its rings are clipped",
@@ -270,8 +270,8 @@ BREAKS = [
     (
         "pooled gradient: compiled means used with the median",
         F,
-        'if ring_statistics is not None and not loose_validity and config.integrator != "median" and 0.0 <= eps < 1.0:',
-        "if ring_statistics is not None and not loose_validity and 0.0 <= eps < 1.0:",
+        'if config.integrator != "median" and 0.0 <= eps < 1.0:\n        if loose_validity and ring_statistics_loose',
+        "if 0.0 <= eps < 1.0:\n        if loose_validity and ring_statistics_loose",
     ),
     (
         "masks: only the first of several per-band masks is applied",
@@ -337,21 +337,21 @@ BREAKS = [
     (
         "loose read: always bilinear",
         SM,
-        "            3 if cubic else 1,\n            tuple(m if m is not None",
-        "            1,\n            tuple(m if m is not None",
+        "        3 if cubic else 1,\n        tuple(m if m is not None",
+        "        1,\n        tuple(m if m is not None",
     ),
     # ---- from the review of 1.5.2
     (
         "ring means: scatter squared as a product, not as NumPy squares a scalar",
         F,
-        "float(scatters[b] ** 2 / count)",
-        "float(scatters[b] * scatters[b] / count)",
+        "float(scatters[b] ** 2 / n)",
+        "float(scatters[b] * scatters[b] / n)",
     ),
     (
         "harmonics: a fit flagged by the compiled call is stored anyway",
         F,
-        "if compiled_values is not None and compiled_usable[b_idx, order_index]:",
-        "if compiled_values is not None:",
+        "if compiled[b_idx] is not None and compiled[b_idx][1][order_index]:",
+        "if compiled[b_idx] is not None:",
     ),
     (
         "harmonic gradient: lower clipping limit taken from the upper one",
@@ -382,6 +382,151 @@ BREAKS = [
         SM,
         "mask.dtype == np.float64 and mask.flags.c_contiguous and mask.flags.writeable",
         "mask.dtype == np.float64 and mask.flags.c_contiguous",
+    ),
+    # ---- 1.5.3: loose validity
+    (
+        "loose samples: lower and upper clipping limits swapped",
+        K,
+        "variances[b : b + 1], use_variance, count, clip_low, clip_high, nclip",
+        "variances[b : b + 1], use_variance, count, clip_high, clip_low, nclip",
+    ),
+    (
+        "loose samples: no clipping",
+        K,
+        "variances[b : b + 1], use_variance, count, clip_low, clip_high, nclip",
+        "variances[b : b + 1], use_variance, count, clip_low, clip_high, 0",
+    ),
+    (
+        "loose samples: a variance gathered from another sample",
+        K,
+        "variances[b, count] = variances_full[b, i]",
+        "variances[b, count] = variances_full[b, count]",
+    ),
+    (
+        "loose samples: an angle gathered from another sample",
+        K,
+        "angles[b, count] = angle_full[i]",
+        "angles[b, count] = angle_full[count]",
+    ),
+    (
+        "loose samples: usable count before clipping set to the samples tried",
+        K,
+        "        n_valid[b] = count\n",
+        "        n_valid[b] = n_samples\n",
+    ),
+    (
+        "loose samples: position angle instead of eccentric anomaly",
+        K,
+        "    x_coords, y_coords, angle_full, _ = _compute_ellipse_coords_numba(",
+        "    x_coords, y_coords, _, angle_full = _compute_ellipse_coords_numba(",
+    ),
+    (
+        "loose ring means: variance of the mean divided by n, not n squared",
+        K,
+        "_pairwise_sum(values, 0, count) / (count * count)\n    return n_kept, means",
+        "_pairwise_sum(values, 0, count) / count\n    return n_kept, means",
+    ),
+    (
+        "loose ring means: every band given the first band's count",
+        F,
+        "counts = [int(n) for n in count] if loose else [count] * len(means)",
+        "counts = [int(count[0])] * len(means) if loose else [count] * len(means)",
+    ),
+    (
+        "fit (loose): samples counted after clipping for the flagged fraction",
+        F,
+        "total_points = int(np.sum(n_valid_before_clip))",
+        "total_points = int(np.sum(n_kept))",
+    ),
+    (
+        "iteration (loose): band-drop test ignores the fraction",
+        K,
+        "if n_kept[b] >= min_count and n_kept[b] / n_attempted >= min_fraction:",
+        "if n_kept[b] >= min_count:",
+    ),
+    (
+        "iteration (loose): count normalization not applied in the solve",
+        K,
+        "                if normalize:\n                    weight = weight * count_factor",
+        "                if False:\n                    weight = weight * count_factor",
+    ),
+    (
+        "iteration (loose): weighted scatter ignores the count normalization",
+        K,
+        "band_weight = band_weights[b] / n_kept[b] if normalize else band_weights[b]",
+        "band_weight = band_weights[b]",
+    ),
+    (
+        "iteration (loose): weighted scatter without the variances",
+        K,
+        "weight = band_weight / variances[b, i] if use_variance else band_weight",
+        "weight = band_weight",
+    ),
+    (
+        "iteration (loose): weighted scatter not weighted",
+        K,
+        "\n                weighted_squares += weight * residual * residual",
+        "\n                weighted_squares += residual * residual",
+    ),
+    (
+        "iteration (loose): per-band factor ignored in the residuals",
+        K,
+        "residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)\n                residuals[t] = residual",
+        "residual = intens[b, i] - (coeffs[b] + shared)\n                residuals[t] = residual",
+    ),
+    (
+        "iteration (loose): per-band factor of the shared terms ignored in the fit",
+        K,
+        "right_side[p] += weight * value\n                for k in range(4):\n                    scaled = basis[k] * shared_scale[b]",
+        "right_side[p] += weight * value\n                for k in range(4):\n                    scaled = basis[k]",
+    ),
+    (
+        "iteration (loose): intercept-geometry covariance not written back",
+        K,
+        "covariance[places[p], n_bands + k] = inverse[p, n_kept_bands + k]",
+        "covariance[places[p], n_bands + k] = 0.0",
+    ),
+    (
+        "iteration (loose): a dropped band's intercept is zero, not NaN",
+        K,
+        "    coeffs = np.full(n_full, np.nan)",
+        "    coeffs = np.zeros(n_full)",
+    ),
+    (
+        "fit (loose): compiled scatters used when the solve was not converted back",
+        F,
+        "if loose_fit is not None and (geometry_rescaled or not solved_in_geometry_units):",
+        "if loose_fit is not None:",
+    ),
+    (
+        "fit (loose): compiled iteration used in reference mode",
+        F,
+        "        and joint_ring_iteration_loose is not None\n        and not use_ref_only",
+        "        and joint_ring_iteration_loose is not None",
+    ),
+    (
+        "output row (loose): model evaluated without the per-band factors",
+        F,
+        "            model_per_band = _loose_model_per_band(\n                coeffs, last_phi_per_band_loose, n_bands, band_geometry_scale, eval_orders_in_loop",
+        "            model_per_band = _loose_model_per_band(\n                coeffs, last_phi_per_band_loose, n_bands, np.ones(n_bands), eval_orders_in_loop",
+    ),
+    (
+        "output row (loose): the bands' angles are not handed over",
+        F,
+        "                last_phi_per_band_loose=last_phi_per_band_loose,\n",
+        "",
+    ),
+    (
+        "harmonics (loose): every band normalized by the first band's gradient",
+        F,
+        "                    gradients[first:last],",
+        "                    gradients[: last - first],",
+    ),
+    (
+        "harmonics (loose): variances not passed",
+        F,
+        "variances_per_band[b_idx].reshape(1, -1) if variances_per_band is not None else None,",
+        "None,",
     ),
 ]
 caught = 0

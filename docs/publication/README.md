@@ -85,6 +85,12 @@ Supporting documents, in order of events:
   compiled read under loose validity. Joint / separate 0.78 to 0.59 for g + r, 0.64 to 0.49
   for g + r + z. Closes the open items of the first speed record except the loose-validity
   iteration.
+- [Speed of the multi-band fit, part 3](reference/2026-12-03-multiband-speed-part-3.md):
+  isoster 1.5.3. The loose-validity iteration (each band keeps its own good samples) in one
+  compiled call, with compiled gradient rings and harmonics: the 40 g + r SGA fits from
+  4.810 to 1.936 s (default setting 1.630 s). Read and clipping identical to 1.5.2; the
+  solve agrees to rounding, judged against four controls on SGA-2020 and on masked
+  three-band mocks; default and per-band-mask results unchanged bit for bit.
 - [Harmonic normalization by a centred gradient](reference/2026-12-02-harmonic-gradient.md):
   isoster 1.4.0. The one-sided gradient made stored harmonics 10 to 25 % too large
   (mocks with a known answer, 200 SGA-2020 galaxies, photutils on the same mocks); the

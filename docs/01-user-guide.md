@@ -24,9 +24,8 @@ settled rings), not bit for bit; set `NUMBA_DISABLE_JIT=1` to reproduce the no-n
 
 The multi-band fit has the same kind of compiled iteration since 1.5.1; a joint fit of two or
 three bands is now faster than fitting the bands separately (about half the time for g, r, z
-since 1.5.2). It applies with one mask or per-band masks; with `loose_validity=True` only the
-ring read is compiled and a fit takes about three times as long. See
-`docs/10-multiband.md`, "Joint fit against separate single-band fits".
+since 1.5.2). It applies with one mask, per-band masks and, since 1.5.3, `loose_validity=True`.
+See `docs/10-multiband.md`, "Joint fit against separate single-band fits".
 
 ## Basic Fit Workflow
 

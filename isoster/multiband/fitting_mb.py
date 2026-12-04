@@ -41,10 +41,14 @@ from .numba_kernels_mb import (
     build_joint_design_matrix_jagged_higher,
     harmonic_deviations,
     joint_ring_iteration,
+    joint_ring_iteration_loose,
+    loose_ring_samples,
     ring_statistics,
+    ring_statistics_loose,
 )
 from .sampling_mb import (
     MultiIsophoteData,
+    compiled_loose_read_arguments,
     compiled_read_arguments,
     extract_isophote_data_multi_prepared,
     prepare_inputs,
@@ -1144,22 +1148,33 @@ def joint_gradient_pooling_weights(
     return weights
 
 
-def _compiled_ring_means(compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, use_variance):
+def _compiled_ring_means(compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, use_variance, loose=False):
     """Per band (mean, variance of the mean, sample count) of an unclipped ring, from the compiled call.
 
     The numbers of ``_ring_statistic_and_variance`` with the mean integrator, bit
-    for bit; ``None`` for an empty ring. Without a variance map the variance is
-    ``std**2 / n`` and the square is taken here, on a NumPy scalar, as that
-    function takes it (see ``numba_kernels_mb.ring_statistics``).
+    for bit; ``None`` for an empty ring (under loose validity: no band has a
+    sample). Without a variance map the variance is ``std**2 / n`` and the square
+    is taken here, on a NumPy scalar, as that function takes it (see
+    ``numba_kernels_mb.ring_statistics``). ``loose`` selects the loose-validity
+    call (``compiled`` then holds its arguments), where each band has its own
+    count and a band without samples gets ``(nan, inf, 0)``.
     """
-    count, means, mean_variances, scatters = ring_statistics(
+    statistics = ring_statistics_loose if loose else ring_statistics
+    count, means, mean_variances, scatters = statistics(
         *compiled, float(x0), float(y0), float(sma), float(eps), float(pa), use_eccentric_anomaly, 0.0, 0.0, 0
     )
-    if count == 0:
+    counts = [int(n) for n in count] if loose else [count] * len(means)
+    if not any(counts):
         return None
-    if use_variance:
-        return [(float(means[b]), float(mean_variances[b]), count) for b in range(len(means))]
-    return [(float(means[b]), float(scatters[b] ** 2 / count), count) for b in range(len(means))]
+    rows = []
+    for b, n in enumerate(counts):
+        if n == 0:
+            rows.append((float("nan"), float("inf"), 0))
+        elif use_variance:
+            rows.append((float(means[b]), float(mean_variances[b]), n))
+        else:
+            rows.append((float(means[b]), float(scatters[b] ** 2 / n), n))
+    return rows
 
 
 def compute_joint_gradient(
@@ -1221,20 +1236,35 @@ def compute_joint_gradient(
     loose_validity = bool(config.loose_validity)
 
     n_bands = image_stack.shape[0]
-    # With numba, shared validity and the mean, each ring is reduced to its
-    # per-band mean and the variance of that mean in one compiled call
-    # (numba_kernels_mb.ring_statistics), bit for bit the numbers the separate
-    # calls below give. Loose validity, the median, an ellipticity outside
-    # [0, 1) and a missing numba keep the separate calls.
+    # With numba and the mean, each ring is reduced to its per-band mean and the
+    # variance of that mean in one compiled call (numba_kernels_mb.ring_statistics,
+    # or ring_statistics_loose under loose validity), bit for bit the numbers the
+    # separate calls below give. The median, an ellipticity outside [0, 1) and a
+    # missing numba keep the separate calls.
     compiled = None
-    if ring_statistics is not None and not loose_validity and config.integrator != "median" and 0.0 <= eps < 1.0:
-        compiled = compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+    if config.integrator != "median" and 0.0 <= eps < 1.0:
+        if loose_validity and ring_statistics_loose is not None:
+            compiled = compiled_loose_read_arguments(
+                image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
+            )
+        elif not loose_validity and ring_statistics is not None:
+            compiled = compiled_read_arguments(
+                image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
+            )
 
     def _ring_statistics(ring_sma, data=None):
         """Per band (mean, variance of the mean, sample count) on one ring; ``None`` for an empty ring."""
         if data is None and compiled is not None:
             return _compiled_ring_means(
-                compiled, x0, y0, ring_sma, eps, pa, bool(config.use_eccentric_anomaly), var_stack is not None
+                compiled,
+                x0,
+                y0,
+                ring_sma,
+                eps,
+                pa,
+                bool(config.use_eccentric_anomaly),
+                var_stack is not None,
+                loose=loose_validity,
             )
         if data is None:
             data = extract_isophote_data_multi_prepared(
@@ -1420,20 +1450,18 @@ def compute_harmonic_gradient_mb(
     n_bands = image_stack.shape[0]
 
     # As in compute_joint_gradient: one compiled call per ring where it applies,
-    # here with the clipping of the fit.
+    # here with the clipping of the fit. Under loose validity a band without
+    # samples gets a NaN mean, as below.
     compiled = None
-    if (
-        ring_statistics is not None
-        and not loose_validity
-        and config.integrator != "median"
-        and 0.0 <= geometry["eps"] < 1.0
-    ):
-        compiled = compiled_read_arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
+    statistics = ring_statistics_loose if loose_validity else ring_statistics
+    if statistics is not None and config.integrator != "median" and 0.0 <= geometry["eps"] < 1.0:
+        arguments = compiled_loose_read_arguments if loose_validity else compiled_read_arguments
+        compiled = arguments(image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order)
 
     ring_values = []
     for ring_sma in (inner_sma, outer_sma):
         if compiled is not None:
-            _, means, _, _ = ring_statistics(
+            _, means, _, _ = statistics(
                 *compiled,
                 float(geometry["x0"]),
                 float(geometry["y0"]),
@@ -1661,6 +1689,7 @@ def _best_iteration_row(
     last_dropped_band_indices,
     last_intens_per_band_loose,
     last_variances_per_band_loose,
+    last_phi_per_band_loose=None,
 ) -> Dict[str, object]:
     """Output row of one iteration: geometry and its errors, per-band intensity, error and scatter.
 
@@ -1673,10 +1702,15 @@ def _best_iteration_row(
     """
     n_bands = len(bands)
     if model_per_band is None:
-        # The compiled iteration does not return the model; see fit_isophote_mb.
-        model_per_band = evaluate_joint_model(
-            angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=band_geometry_scale
-        )
+        # The compiled iterations do not return the model; see fit_isophote_mb.
+        if loose_validity:
+            model_per_band = _loose_model_per_band(
+                coeffs, last_phi_per_band_loose, n_bands, band_geometry_scale, eval_orders_in_loop
+            )
+        else:
+            model_per_band = evaluate_joint_model(
+                angles, coeffs, n_bands, harmonic_orders=eval_orders_in_loop, band_scale=band_geometry_scale
+            )
     if config.compute_errors:
         x0_err, y0_err, eps_err, pa_err = _compute_parameter_errors_from_joint(
             coeffs=coeffs,
@@ -1907,6 +1941,47 @@ def _best_iteration_row(
         best_geometry["grad"] = float(grad_joint) if grad_joint is not None else float("nan")
         best_geometry["grad_error"] = float(grad_err_joint) if grad_err_joint is not None else float("nan")
     return best_geometry
+
+
+def _loose_model_per_band(
+    coeffs: NDArray[np.float64],
+    phi_per_band: Optional[List[NDArray[np.float64]]],
+    n_bands: int,
+    band_scale: NDArray[np.float64],
+    harmonic_orders: Optional[Sequence[int]] = None,
+) -> List[NDArray[np.float64]]:
+    """Each band's fitted model on its own kept angles, under loose validity.
+
+    ``I0_b + s_b * (A1 sin + B1 cos + A2 sin 2phi + B2 cos 2phi)``, plus the
+    shared higher orders of ``simultaneous_in_loop`` when ``harmonic_orders`` is
+    given, with ``s_b = band_scale[b]``. A band without samples, or dropped at
+    this ring (NaN intercept), gets an empty array.
+    """
+    A1c, B1c, A2c, B2c = (
+        float(coeffs[n_bands]),
+        float(coeffs[n_bands + 1]),
+        float(coeffs[n_bands + 2]),
+        float(coeffs[n_bands + 3]),
+    )
+    higher_terms = [
+        (int(n_order), float(coeffs[n_bands + 4 + 2 * j]), float(coeffs[n_bands + 4 + 2 * j + 1]))
+        for j, n_order in enumerate(harmonic_orders or [])
+    ]
+    phi_per_band = phi_per_band or []
+    models: List[NDArray[np.float64]] = []
+    for b_idx in range(n_bands):
+        if b_idx >= len(phi_per_band) or phi_per_band[b_idx].size == 0 or np.isnan(coeffs[b_idx]):
+            models.append(np.empty(0, dtype=np.float64))
+            continue
+        p_b = phi_per_band[b_idx]
+        s_b = float(band_scale[b_idx])
+        m_b = float(coeffs[b_idx]) + s_b * (
+            A1c * np.sin(p_b) + B1c * np.cos(p_b) + A2c * np.sin(2.0 * p_b) + B2c * np.cos(2.0 * p_b)
+        )
+        for n_order, an, bn in higher_terms:
+            m_b = m_b + s_b * (an * np.sin(n_order * p_b) + bn * np.cos(n_order * p_b))
+        models.append(m_b)
+    return models
 
 
 def _stamp_n_valid_per_band(geom: Dict[str, object], bands: Sequence[str], counts: NDArray[np.int64]) -> None:
@@ -2154,10 +2229,27 @@ def fit_isophote_mb(
             image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
         )
     compiled_iteration = kernel_images is not None
-    if compiled_iteration:
-        kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)
-        kernel_clip_high = float(config.sclip_high if config.sclip_high is not None else config.sclip)
-        kernel_unit_scale = np.ones(n_bands, dtype=np.float64)
+    kernel_clip_low = float(config.sclip_low if config.sclip_low is not None else config.sclip)
+    kernel_clip_high = float(config.sclip_high if config.sclip_high is not None else config.sclip)
+    kernel_unit_scale = np.ones(n_bands, dtype=np.float64)
+    # Under loose validity the read and the per-band clipping of an iteration run
+    # in one compiled call (numba_kernels_mb.loose_ring_samples), whose samples are
+    # those of the separate calls bit for bit; a missing numba and masks the
+    # compiled code cannot take keep the separate calls. For the settings the
+    # compiled shared-validity iteration supports, the band-drop test, joint solve
+    # and scatters join them (numba_kernels_mb.joint_ring_iteration_loose).
+    loose_kernel_images = None
+    if loose_validity and loose_ring_samples is not None:
+        loose_kernel_images = compiled_loose_read_arguments(
+            image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
+        )
+    loose_compiled_iteration = (
+        loose_kernel_images is not None
+        and joint_ring_iteration_loose is not None
+        and not use_ref_only
+        and not simul_in_loop
+        and config.fit_per_band_intens_jointly
+    )
 
     for i in range(config.maxit):
         niter = i + 1
@@ -2187,6 +2279,13 @@ def fit_isophote_mb(
         # Set when the geometry-step solution was converted back to amplitudes.
         geometry_rescaled = False
         # An ellipticity outside [0, 1) is left to the sampler, which rejects it.
+        # The factors of _geometry_row_scaling: a band without a finite gradient
+        # carries no geometric leverage.
+        kernel_shared_scale = (
+            kernel_unit_scale
+            if geometry_gradients is None
+            else np.where(np.isfinite(geometry_gradients), geometry_gradients, 0.0)
+        )
         if compiled_iteration and 0.0 <= eps < 1.0:
             try:
                 kernel_fit = joint_ring_iteration(
@@ -2201,15 +2300,41 @@ def fit_isophote_mb(
                     kernel_clip_high,
                     int(config.nclip),
                     band_weights_arr,
-                    # The factors of _geometry_row_scaling: a band without a
-                    # finite gradient carries no geometric leverage.
-                    kernel_unit_scale
-                    if geometry_gradients is None
-                    else np.where(np.isfinite(geometry_gradients), geometry_gradients, 0.0),
+                    kernel_shared_scale,
                 )
             except np.linalg.LinAlgError:
                 kernel_fit = None  # singular fit: the separate functions handle it
-        if kernel_fit is None:
+        loose_samples = None
+        loose_fit = None
+        if loose_kernel_images is not None and 0.0 <= eps < 1.0:
+            ring_arguments = (
+                float(x0),
+                float(y0),
+                float(sma),
+                float(eps),
+                float(pa),
+                bool(config.use_eccentric_anomaly),
+                kernel_clip_low,
+                kernel_clip_high,
+                int(config.nclip),
+            )
+            if loose_compiled_iteration:
+                try:
+                    loose_fit = joint_ring_iteration_loose(
+                        *loose_kernel_images,
+                        *ring_arguments,
+                        int(config.loose_validity_min_per_band_count),
+                        float(config.loose_validity_min_per_band_frac),
+                        band_weights_arr,
+                        kernel_shared_scale,
+                        loose_normalize,
+                    )
+                except np.linalg.LinAlgError:
+                    loose_fit = None  # singular fit: the separate functions solve this iteration
+            loose_samples = (
+                loose_fit[:6] if loose_fit is not None else loose_ring_samples(*loose_kernel_images, *ring_arguments)
+            )
+        if kernel_fit is None and loose_samples is None:
             data = extract_isophote_data_multi_prepared(
                 image_stack,
                 masks_resolved,
@@ -2254,30 +2379,51 @@ def fit_isophote_mb(
             intens_solve = []
             vars_solve = None
         elif loose_validity:
-            # Per-band independent sigma clip on jagged arrays.
-            phi_pb, intens_pb, vars_pb, _n_clipped_loose = _per_band_sigma_clip_loose(
-                data.phi_per_band,  # type: ignore[arg-type]
-                data.intens_per_band,  # type: ignore[arg-type]
-                data.variances_per_band,
-                config.sclip,
-                config.nclip,
-                config.sclip_low,
-                config.sclip_high,
-            )
-            # M8: express total/actual in matching units under loose
-            # validity — sums over bands. data.valid_count is the
-            # intersection count; mixing it with the per-band kept sums
-            # made nflag negative and left the fflag guard inert.
-            total_points = int(np.sum(data.n_valid_per_band))
+            if loose_samples is not None:
+                # The unclipped ring is not kept: the pooled gradient reads it
+                # again (same samples) on the iterations that recompute it.
+                data = None
+                sample_angles, sample_intens, sample_variances, n_valid_before_clip, n_kept, n_samples_tried = (
+                    loose_samples
+                )
+                phi_pb = [sample_angles[b_idx, : n_kept[b_idx]] for b_idx in range(n_bands)]
+                intens_pb = [sample_intens[b_idx, : n_kept[b_idx]] for b_idx in range(n_bands)]
+                vars_pb = (
+                    [sample_variances[b_idx, : n_kept[b_idx]] for b_idx in range(n_bands)]
+                    if var_stack is not None
+                    else None
+                )
+                total_points = int(np.sum(n_valid_before_clip))
+            else:
+                # Per-band independent sigma clip on jagged arrays.
+                phi_pb, intens_pb, vars_pb, _n_clipped_loose = _per_band_sigma_clip_loose(
+                    data.phi_per_band,  # type: ignore[arg-type]
+                    data.intens_per_band,  # type: ignore[arg-type]
+                    data.variances_per_band,
+                    config.sclip,
+                    config.nclip,
+                    config.sclip_low,
+                    config.sclip_high,
+                )
+                # M8: express total/actual in matching units under loose
+                # validity — sums over bands. data.valid_count is the
+                # intersection count; mixing it with the per-band kept sums
+                # made nflag negative and left the fflag guard inert.
+                total_points = int(np.sum(data.n_valid_per_band))
+                n_samples_tried = data.n_samples
             n_valid_after_clip = np.array([int(p.size) for p in phi_pb], dtype=np.int64)
             # Per-band drop logic: a band falling below either the
             # absolute count or the fraction threshold is dropped from
             # the joint solve at this isophote.
             min_count = int(config.loose_validity_min_per_band_count)
             min_frac = float(config.loose_validity_min_per_band_frac)
-            n_attempted = max(int(data.n_samples), 1)
-            surviving_mask = np.array(
-                [(n_b >= min_count) and (n_b / n_attempted >= min_frac) for n_b in n_valid_after_clip], dtype=bool
+            n_attempted = max(int(n_samples_tried), 1)
+            surviving_mask = (
+                loose_fit[6]  # the same test, made by the compiled call on the same counts
+                if loose_fit is not None
+                else np.array(
+                    [(n_b >= min_count) and (n_b / n_attempted >= min_frac) for n_b in n_valid_after_clip], dtype=bool
+                )
             )
             surviving_idx = np.where(surviving_mask)[0]
             dropped_idx_list: List[int] = [int(i_b) for i_b in range(n_bands) if not surviving_mask[i_b]]
@@ -2477,7 +2623,11 @@ def fit_isophote_mb(
                 solved_in_geometry_units = True
             else:
                 solve_gradients = None
-            if simul_in_loop:
+            if loose_fit is not None:
+                # Solved by the compiled call, widened to all bands already.
+                coeffs, cov_full = loose_fit[7], loose_fit[8]
+                wls_mode = var_stack is not None
+            elif simul_in_loop:
                 coeffs_sub, cov_sub, wls_mode = fit_simultaneous_joint_loose(
                     phi_solve,
                     intens_solve,
@@ -2500,39 +2650,40 @@ def fit_isophote_mb(
                     integrator=config.integrator,
                     per_band_gradients=solve_gradients,
                 )
-            # Widen the surviving-bands solution back to a full coefficient
-            # vector with NaN for dropped bands. Trailing block is
-            # (B+4) wide for the standard solver, (B+4+2L) for simultaneous.
-            coeffs = np.full(n_bands + tail_width, np.nan, dtype=np.float64)
-            for new_idx, orig_idx in enumerate(surviving_idx):
-                coeffs[orig_idx] = coeffs_sub[new_idx]
-            coeffs[n_bands:] = coeffs_sub[n_surviving:]
-            if cov_sub is not None:
-                # Review fix H2: widen the FULL surviving-bands covariance
-                # block (including the surviving-band cross-correlations
-                # cov_sub[i, j] for i ≠ j) into the full ``(n_bands +
-                # tail_width)``-square matrix. The previous version
-                # dropped the off-diagonals, which would silently bias
-                # downstream cross-band uncertainty propagation. Dropped
-                # bands stay at zero (their I0_b is NaN — no cov
-                # information to propagate). The geometric ↔ surviving-
-                # band cross-block (cov_sub[surviving rows, n_surviving:])
-                # is also preserved at the surviving bands' original-index
-                # rows / cols.
-                cov_full = np.zeros(
-                    (n_bands + tail_width, n_bands + tail_width),
-                    dtype=np.float64,
-                )
-                for new_i, orig_i in enumerate(surviving_idx):
-                    for new_j, orig_j in enumerate(surviving_idx):
-                        cov_full[orig_i, orig_j] = cov_sub[new_i, new_j]
-                    # Cross-block: row orig_i (intercept) ↔ trailing geom.
-                    cov_full[orig_i, n_bands:] = cov_sub[new_i, n_surviving:]
-                    cov_full[n_bands:, orig_i] = cov_sub[n_surviving:, new_i]
-                # Trailing geometric block (shared across bands).
-                cov_full[n_bands:, n_bands:] = cov_sub[n_surviving:, n_surviving:]
-            else:
-                cov_full = None
+            if loose_fit is None:
+                # Widen the surviving-bands solution back to a full coefficient
+                # vector with NaN for dropped bands. Trailing block is
+                # (B+4) wide for the standard solver, (B+4+2L) for simultaneous.
+                coeffs = np.full(n_bands + tail_width, np.nan, dtype=np.float64)
+                for new_idx, orig_idx in enumerate(surviving_idx):
+                    coeffs[orig_idx] = coeffs_sub[new_idx]
+                coeffs[n_bands:] = coeffs_sub[n_surviving:]
+                if cov_sub is not None:
+                    # Review fix H2: widen the FULL surviving-bands covariance
+                    # block (including the surviving-band cross-correlations
+                    # cov_sub[i, j] for i ≠ j) into the full ``(n_bands +
+                    # tail_width)``-square matrix. The previous version
+                    # dropped the off-diagonals, which would silently bias
+                    # downstream cross-band uncertainty propagation. Dropped
+                    # bands stay at zero (their I0_b is NaN — no cov
+                    # information to propagate). The geometric ↔ surviving-
+                    # band cross-block (cov_sub[surviving rows, n_surviving:])
+                    # is also preserved at the surviving bands' original-index
+                    # rows / cols.
+                    cov_full = np.zeros(
+                        (n_bands + tail_width, n_bands + tail_width),
+                        dtype=np.float64,
+                    )
+                    for new_i, orig_i in enumerate(surviving_idx):
+                        for new_j, orig_j in enumerate(surviving_idx):
+                            cov_full[orig_i, orig_j] = cov_sub[new_i, new_j]
+                        # Cross-block: row orig_i (intercept) ↔ trailing geom.
+                        cov_full[orig_i, n_bands:] = cov_sub[new_i, n_surviving:]
+                        cov_full[n_bands:, orig_i] = cov_sub[n_surviving:, new_i]
+                    # Trailing geometric block (shared across bands).
+                    cov_full[n_bands:, n_bands:] = cov_sub[n_surviving:, n_surviving:]
+                else:
+                    cov_full = None
         else:
             if geometry_gradients is not None:
                 solved_in_geometry_units = True
@@ -2688,42 +2839,26 @@ def fit_isophote_mb(
         # pre-clip ``data.phi_per_band`` here silently produces shape
         # mismatches that turn the residual concat into NaN, which then
         # blocks the convergence test from ever firing).
-        if loose_validity:
-            model_per_band_loose: List[NDArray[np.float64]] = []
+        if loose_fit is not None and (geometry_rescaled or not solved_in_geometry_units):
+            # The compiled call measured both scatters about the model it fitted,
+            # as the shared-validity one does below; the model itself is evaluated
+            # for the output row only (_best_iteration_row).
+            model_per_band = None
+            rms = float(loose_fit[9])
+            if np.isfinite(loose_fit[10]):
+                convergence_rms = float(loose_fit[10])
+        elif loose_validity:
+            model_per_band_loose = _loose_model_per_band(
+                coeffs, last_phi_per_band_loose, n_bands, band_geometry_scale, eval_orders_in_loop
+            )
             residual_chunks: List[NDArray[np.float64]] = []
             weight_chunks: List[NDArray[np.float64]] = []
             # Bands are skipped when empty, so chunk order is not band order.
             ref_chunk_index: Dict[int, int] = {}
-            A1c, B1c, A2c, B2c = (
-                float(coeffs[n_bands]),
-                float(coeffs[n_bands + 1]),
-                float(coeffs[n_bands + 2]),
-                float(coeffs[n_bands + 3]),
-            )
-            higher_in_loop_terms: List[Tuple[int, float, float]] = []
-            if eval_orders_in_loop:
-                for j, n_order in enumerate(eval_orders_in_loop):
-                    higher_in_loop_terms.append(
-                        (
-                            int(n_order),
-                            float(coeffs[n_bands + 4 + 2 * j]),
-                            float(coeffs[n_bands + 4 + 2 * j + 1]),
-                        )
-                    )
-            phi_post_clip = last_phi_per_band_loose or []
             intens_post_clip = last_intens_per_band_loose or []
-            for b_idx in range(n_bands):
-                if b_idx >= len(phi_post_clip) or phi_post_clip[b_idx].size == 0 or np.isnan(coeffs[b_idx]):
-                    model_per_band_loose.append(np.empty(0, dtype=np.float64))
-                    continue
-                p_b = phi_post_clip[b_idx]
-                s_b = float(band_geometry_scale[b_idx])
-                m_b = float(coeffs[b_idx]) + s_b * (
-                    A1c * np.sin(p_b) + B1c * np.cos(p_b) + A2c * np.sin(2.0 * p_b) + B2c * np.cos(2.0 * p_b)
-                )
-                for n_order, an, bn in higher_in_loop_terms:
-                    m_b = m_b + s_b * (an * np.sin(n_order * p_b) + bn * np.cos(n_order * p_b))
-                model_per_band_loose.append(m_b)
+            for b_idx, m_b in enumerate(model_per_band_loose):
+                if m_b.size == 0:
+                    continue  # no samples, or dropped at this ring
                 i_b = intens_post_clip[b_idx]
                 # Both arrays now come from the same post-clip kept set
                 # so the size match is guaranteed; the explicit check
@@ -2923,6 +3058,7 @@ def fit_isophote_mb(
                 last_dropped_band_indices=last_dropped_band_indices,
                 last_intens_per_band_loose=last_intens_per_band_loose,
                 last_variances_per_band_loose=last_variances_per_band_loose,
+                last_phi_per_band_loose=last_phi_per_band_loose,
             )
             # The samples and the solve of this iteration. The harmonics of the
             # reported ellipse are measured from them after the loop, so they
@@ -3259,35 +3395,54 @@ def _attach_per_band_harmonics(
     angles_is_list = isinstance(angles, list)
     orders_list = [int(n) for n in harmonic_orders]
     dropped = dropped_band_indices or set()
-    # With numba and one sample set for all bands, every band and order is fitted
-    # in one compiled call (numba_kernels_mb.harmonic_deviations); the fits it
-    # flags, jagged samples and a missing numba use compute_deviations below.
-    compiled_values = compiled_usable = None
-    if (
-        harmonic_deviations is not None
-        and not angles_is_list
-        and isinstance(intens_per_band, np.ndarray)
-        and intens_per_band.ndim == 2
-        and intens_per_band.shape[1] == np.size(angles)
-        and orders_list
-    ):
+    # With numba every band and order is fitted by the compiled call
+    # (numba_kernels_mb.harmonic_deviations): all bands at once when they share one
+    # sample set, one call per band when each has its own (loose validity). The
+    # fits it flags and a missing numba use compute_deviations below.
+    compiled: List[Optional[Tuple[NDArray[np.float64], NDArray[np.bool_]]]] = [None] * len(bands)
+    if harmonic_deviations is not None and orders_list:
         gradients = np.array(
             [float(per_band_grad[b_idx]) if b_idx < len(per_band_grad) else 0.0 for b_idx in range(len(bands))]
         )
-        try:
-            compiled_values, compiled_usable = harmonic_deviations(
-                angles,
-                intens_per_band,
-                variances_per_band if variances_per_band is not None else intens_per_band,
-                variances_per_band is not None,
-                np.array(orders_list, dtype=np.int64),
-                float(sma),
-                gradients,
-            )
-        except np.linalg.LinAlgError:
-            # A singular fit or a non-finite sample: compute_deviations handles every
-            # band and order of this ring (zeros with a warning, or NaN), as in 1.5.1.
-            compiled_values = None
+        orders_array = np.array(orders_list, dtype=np.int64)
+        # (first band, last band + 1, angles, intensities, variances) of each call.
+        if angles_is_list:
+            rings = [
+                (
+                    b_idx,
+                    b_idx + 1,
+                    angles[b_idx],
+                    intens_per_band[b_idx].reshape(1, -1),
+                    variances_per_band[b_idx].reshape(1, -1) if variances_per_band is not None else None,
+                )
+                for b_idx in range(len(bands))
+                if b_idx not in dropped and 0 < np.size(intens_per_band[b_idx]) == np.size(angles[b_idx])
+            ]
+        elif (
+            isinstance(intens_per_band, np.ndarray)
+            and intens_per_band.ndim == 2
+            and intens_per_band.shape[1] == np.size(angles)
+        ):
+            rings = [(0, len(bands), angles, intens_per_band, variances_per_band)]
+        else:
+            rings = []
+        for first, last, ring_angles, ring_intens, ring_variances in rings:
+            try:
+                values, usable = harmonic_deviations(
+                    ring_angles,
+                    ring_intens,
+                    ring_variances if ring_variances is not None else ring_intens,
+                    ring_variances is not None,
+                    orders_array,
+                    float(sma),
+                    gradients[first:last],
+                )
+            except np.linalg.LinAlgError:
+                # A singular fit or a non-finite sample: compute_deviations handles
+                # every order of these bands (zeros with a warning, or NaN), as in 1.5.1.
+                continue
+            for position in range(last - first):
+                compiled[first + position] = (values[position], usable[position])
     for b_idx, b in enumerate(bands):
         if b_idx in dropped:
             continue  # keep the caller's NaN drop marker (M5)
@@ -3306,8 +3461,8 @@ def _attach_per_band_harmonics(
                 geom[f"b{n_order}_err_{b}"] = 0.0
             continue
         for order_index, n_order in enumerate(orders_list):
-            if compiled_values is not None and compiled_usable[b_idx, order_index]:
-                a, c, a_err, b_err = compiled_values[b_idx, order_index]
+            if compiled[b_idx] is not None and compiled[b_idx][1][order_index]:
+                a, c, a_err, b_err = compiled[b_idx][0][order_index]
             else:
                 a, c, a_err, b_err = compute_deviations(
                     ang_b,

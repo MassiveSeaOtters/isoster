@@ -207,9 +207,11 @@ timing statements.
 ## Limits and what was not done
 
 - The iteration under loose validity is still separate NumPy code; only its ring read is
-  compiled (5.55 to 4.80 s for the 40 fits).
+  compiled (5.55 to 4.80 s for the 40 fits). Superseded for 1.5.3 by
+  [the third speed record](2026-12-03-multiband-speed-part-3.md): the whole iteration is
+  one compiled call, and so are the gradient rings and the harmonics under loose validity.
 - The harmonics of the `shared` and `simultaneous_*` modes, and of jagged samples, use the
-  separate functions.
+  separate functions (jagged samples: compiled since 1.5.3, third speed record).
 - A mask that is read-only, not float64 after conversion, or not contiguous uses the
   separate calls (boolean and integer masks are converted and are not affected).
 - With the median the two gradients use the separate calls.

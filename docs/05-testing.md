@@ -10,14 +10,14 @@ Five categories under `tests/`:
 
 | Directory | Tests | Scope |
 |---|---:|---|
-| `unit/` | 715 | Module behaviour and API contracts; fast, no I/O |
+| `unit/` | 758 | Module behaviour and API contracts; fast, no I/O |
 | `integration/` | 154 | Multi-module paths through `fit_image` and the drivers |
 | `validation/` | 8 | Accuracy against analytic truth and against `photutils` |
-| `multiband/` | 473 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
+| `multiband/` | 643 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
 | `real_data/` | 4 | Real images; **deselected by default** (needs bundled data, and LaTeX fonts for the figure tests) |
 
-As of 2026-12-03 (1.5.2) pytest discovers 1497 tests and deselects 5, leaving 1492
-selected (the full run on that date: 1492 passed, none skipped; with `NUMBA_DISABLE_JIT=1` 1359 passed and 133 tests of the compiled paths were skipped). With 1.5.0, the same day, 1392 passed. On 2026-12-02 (1.4.1) 1370 passed, and with `NUMBA_DISABLE_JIT=1`
+As of 2026-12-03 (1.5.3) pytest discovers 1567 tests and deselects 5, leaving 1562
+selected (the full run on that date: 1562 passed, none skipped; with `NUMBA_DISABLE_JIT=1` 1359 passed and 203 tests of the compiled paths were skipped). With 1.5.2, the same day, 1492 passed (1359 and 133 skipped without numba). With 1.5.0, the same day, 1392 passed. On 2026-12-02 (1.4.1) 1370 passed, and with `NUMBA_DISABLE_JIT=1`
 1327 passed and the 43 tests of the compiled ring iteration were skipped. The last recorded full run, on 2026-08-23 with 1207 selected, reported
 1206 passed and 1 skipped. These figures drift —
 regenerate rather than trusting them:
