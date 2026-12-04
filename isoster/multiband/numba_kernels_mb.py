@@ -1189,6 +1189,212 @@ ring_statistics_loose = _ring_statistics_loose_numba if NUMBA_AVAILABLE else Non
 
 
 @njit(cache=True)
+def _joint_ring_iteration_loose_numba(
+    sampling_stack,
+    raw_stack,
+    order,
+    band_masks,
+    band_has_mask,
+    var_stack,
+    use_variance,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    use_eccentric_anomaly,
+    clip_low,
+    clip_high,
+    nclip,
+    min_count,
+    min_fraction,
+    band_weights,
+    shared_scale,
+    normalize,
+):
+    """One iteration of the joint multi-band ring fit under loose validity, in one compiled call.
+
+    The loose-validity counterpart of :func:`_joint_ring_iteration_numba`. It
+    does what the loose-validity branch of ``fitting_mb.fit_isophote_mb`` does
+    with separate calls: each band's samples, clipped on their own
+    (:func:`_loose_ring_samples_numba`, the samples of the separate calls bit
+    for bit); the band-drop test (a band is kept when it has at least
+    ``min_count`` samples and at least ``min_fraction`` of the samples tried);
+    the joint solve of ``fit_first_and_second_harmonics_joint_loose`` over the
+    kept bands::
+
+        I_b(phi) = I0_b + s_b * (A1 sin + B1 cos + A2 sin 2phi + B2 cos 2phi)
+
+    where each band contributes its own samples, weighted by ``w_b`` (divided
+    by the variance with a variance map, and by the band's sample count when
+    ``normalize``); and the two scatters about that fit. ``s_b``
+    (``shared_scale``) is 1 for the amplitude form and the band's radial
+    gradient for the geometry-step form.
+
+    The solve uses the same normal equations as the separate function, with the
+    sums taken in another order, so its results agree with it to rounding, not
+    bit for bit.
+
+    Args:
+        sampling_stack, raw_stack, order, band_masks, band_has_mask, var_stack,
+            use_variance, x0, y0, sma, eps, pa, use_eccentric_anomaly,
+            clip_low, clip_high, nclip: as in :func:`_loose_ring_samples_numba`.
+        min_count, min_fraction: the band-drop limits.
+        band_weights: (B,) weight of each band in the fit.
+        shared_scale: (B,) factor ``s_b`` of the shared terms.
+        normalize: divide each band's weights by its sample count.
+
+    Returns:
+        (angles, intens, variances, n_valid, n_kept, n_samples, kept_bands,
+        coeffs, covariance, rms, weighted_rms): the first six as returned by
+        :func:`_loose_ring_samples_numba`; ``kept_bands`` (B,) booleans, the
+        bands that pass the drop test; ``coeffs`` ``[I0_0 .. I0_{B-1}, A1, B1,
+        A2, B2]`` in the units of the solve with NaN for a dropped band, and
+        ``covariance`` the inverse of the normal matrix of the kept bands
+        written at their places, zero for a dropped band. ``rms`` is the
+        scatter of the kept bands' residuals about their mean and
+        ``weighted_rms`` ``sqrt(sum(w r^2) / sum(w))`` with the weights of the
+        fit, ``w_b`` without a variance map (NaN when the weights do not sum
+        to a finite positive number). With fewer than two kept bands, or fewer
+        than ``6 + B`` samples in all bands together, nothing is fitted:
+        ``coeffs`` is NaN, ``covariance`` zero and both scatters NaN. A
+        singular matrix, or one with a non-finite entry, raises
+        ``numpy.linalg.LinAlgError``; the caller then uses the separate
+        functions.
+    """
+    angles, intens, variances, n_valid, n_kept, n_samples = _loose_ring_samples_numba(
+        sampling_stack,
+        raw_stack,
+        order,
+        band_masks,
+        band_has_mask,
+        var_stack,
+        use_variance,
+        x0,
+        y0,
+        sma,
+        eps,
+        pa,
+        use_eccentric_anomaly,
+        clip_low,
+        clip_high,
+        nclip,
+    )
+    n_bands = raw_stack.shape[0]
+    n_attempted = max(n_samples, 1)
+    kept_bands = np.zeros(n_bands, dtype=np.bool_)
+    n_kept_bands = 0
+    for b in range(n_bands):
+        if n_kept[b] >= min_count and n_kept[b] / n_attempted >= min_fraction:
+            kept_bands[b] = True
+            n_kept_bands += 1
+
+    n_full = n_bands + 4
+    coeffs = np.full(n_full, np.nan)
+    covariance = np.zeros((n_full, n_full))
+    rms = np.nan
+    weighted_rms = np.nan
+    if n_kept_bands >= 2 and n_kept.sum() >= 6 + n_bands:
+        # The kept bands, in band order, and their rows of the solve.
+        places = np.empty(n_kept_bands, dtype=np.int64)
+        p = 0
+        for b in range(n_bands):
+            if kept_bands[b]:
+                places[p] = b
+                p += 1
+        n_terms = n_kept_bands + 4
+        normal_matrix = np.zeros((n_terms, n_terms))
+        right_side = np.zeros(n_terms)
+        basis = np.empty(4)
+        for p in range(n_kept_bands):
+            b = places[p]
+            count_factor = 1.0 / max(n_kept[b], 1)
+            for i in range(n_kept[b]):
+                angle = angles[b, i]
+                basis[0] = np.sin(angle)
+                basis[1] = np.cos(angle)
+                basis[2] = np.sin(2.0 * angle)
+                basis[3] = np.cos(2.0 * angle)
+                weight = band_weights[b] / variances[b, i] if use_variance else band_weights[b]
+                if normalize:
+                    weight = weight * count_factor
+                value = intens[b, i]
+                normal_matrix[p, p] += weight
+                right_side[p] += weight * value
+                for k in range(4):
+                    scaled = basis[k] * shared_scale[b]
+                    weighted = scaled * weight
+                    normal_matrix[p, n_kept_bands + k] += weighted
+                    right_side[n_kept_bands + k] += weighted * value
+                    for m in range(k, 4):
+                        normal_matrix[n_kept_bands + k, n_kept_bands + m] += weighted * basis[m] * shared_scale[b]
+        for a in range(n_terms):
+            for c in range(a):
+                normal_matrix[a, c] = normal_matrix[c, a]
+        solution = np.linalg.solve(normal_matrix, right_side)
+        inverse = np.linalg.inv(normal_matrix)
+        # Back to the places of all bands.
+        for p in range(n_kept_bands):
+            coeffs[places[p]] = solution[p]
+            for q in range(n_kept_bands):
+                covariance[places[p], places[q]] = inverse[p, q]
+            for k in range(4):
+                covariance[places[p], n_bands + k] = inverse[p, n_kept_bands + k]
+                covariance[n_bands + k, places[p]] = inverse[n_kept_bands + k, p]
+        for k in range(4):
+            coeffs[n_bands + k] = solution[n_kept_bands + k]
+            for m in range(4):
+                covariance[n_bands + k, n_bands + m] = inverse[n_kept_bands + k, n_kept_bands + m]
+
+        total = 0
+        for p in range(n_kept_bands):
+            total += n_kept[places[p]]
+        residuals = np.empty(total)
+        weight_sum = 0.0
+        weighted_squares = 0.0
+        t = 0
+        for p in range(n_kept_bands):
+            b = places[p]
+            band_weight = band_weights[b] / n_kept[b] if normalize else band_weights[b]
+            for i in range(n_kept[b]):
+                angle = angles[b, i]
+                shared = (
+                    coeffs[n_bands] * np.sin(angle)
+                    + coeffs[n_bands + 1] * np.cos(angle)
+                    + coeffs[n_bands + 2] * np.sin(2.0 * angle)
+                    + coeffs[n_bands + 3] * np.cos(2.0 * angle)
+                )
+                residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)
+                residuals[t] = residual
+                t += 1
+                weight = band_weight / variances[b, i] if use_variance else band_weight
+                weight_sum += weight
+                weighted_squares += weight * residual * residual
+        _, variance = _mean_and_variance(residuals, total, np.empty(total))
+        rms = np.sqrt(variance)
+        if np.isfinite(weight_sum) and weight_sum > 0.0:
+            weighted_rms = np.sqrt(weighted_squares / weight_sum)
+
+    return (
+        angles,
+        intens,
+        variances,
+        n_valid,
+        n_kept,
+        n_samples,
+        kept_bands,
+        coeffs,
+        covariance,
+        rms,
+        weighted_rms,
+    )
+
+
+#: None when numba is not available: loose validity then uses the separate functions.
+joint_ring_iteration_loose = _joint_ring_iteration_loose_numba if NUMBA_AVAILABLE else None
+
+
+@njit(cache=True)
 def _harmonic_deviations_numba(angles, intens, variances, use_variance, orders, sma, gradients):
     """Higher-order harmonics of every band on one ring, in one compiled call.
 
@@ -1351,6 +1557,29 @@ def warmup_numba_mb() -> None:
             1,
             np.ones(2),
             np.ones(2),
+        )
+        _joint_ring_iteration_loose_numba(
+            stack,
+            stack,
+            order,
+            (stack[0], stack[1]),
+            np.array([True, False]),
+            stack,
+            True,
+            4.0,
+            4.0,
+            2.0,
+            0.2,
+            0.3,
+            False,
+            3.0,
+            3.0,
+            1,
+            6,
+            0.2,
+            np.ones(2),
+            np.ones(2),
+            False,
         )
 
     phi = np.linspace(0.0, 2.0 * np.pi, 64)

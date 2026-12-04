@@ -837,6 +837,8 @@ def test_loose_fit_is_the_same_with_and_without_the_compiled_read(bands, monkeyp
     images, mask, variances = bands
     other = np.zeros(SHAPE, dtype=bool)
     other[95:125, 135:150] = True
+    # The exact parts only: the compiled loose iteration (1.5.3) agrees to rounding.
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration_loose", None)
     compiled = _fit(images, [mask, other], variances, loose_validity=True)
     monkeypatch.setattr(sampling_mb, "read_ring_stack_loose", None)
     separate = _fit(images, [mask, other], variances, loose_validity=True)
@@ -1157,6 +1159,8 @@ def _scenario_id(scenario):
 @pytest.mark.parametrize("scenario", LOOSE_SCENARIOS, ids=_scenario_id)
 def test_loose_fit_is_the_same_with_and_without_the_compiled_samples_and_ring_means(bands, monkeypatch, scenario):
     images, masks, variances, settings = _loose_scenario(bands, scenario)
+    # The exact parts only: the compiled loose iteration agrees to rounding (tested below).
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration_loose", None)
     calls = []
     original = fitting_mb.loose_ring_samples
 
@@ -1180,3 +1184,187 @@ def test_loose_fit_is_the_same_with_and_without_the_compiled_samples_and_ring_me
         assert len(dropped) >= 3  # the band was dropped and the other two still fitted the ring
     if scenario == "rings left by all but one band":
         assert any(iso["stop_code"] == 3 for iso in compiled)
+
+
+def _three_band_inputs(bands, use_variance, interpolation="cubic"):
+    """Three bands; the third is masked beyond 40 px except for a wedge, so it is dropped on the outer rings."""
+    images, mask, variances = bands
+    images = [*images, _sersic(0.7, 3)]
+    variances = [*variances, np.full(SHAPE, 0.25)] if use_variance else None
+    return _loose_inputs(images, [mask, _second_mask(), _wedge_mask(40.0)], variances, interpolation)
+
+
+def _separate_loose_iteration(stacks, ring, weights, scale, normalize, clip=(3.0, 1, None, None), limits=(6, 0.2)):
+    """What the separate loose-validity code computes on one ring: kept bands, coefficients, covariance, scatters."""
+    data, (phi_pb, intens_pb, vars_pb, _) = _separate_loose_samples(stacks, ring, False, clip)
+    n_attempted = max(int(data.n_samples), 1)
+    kept = np.array([(p.size >= limits[0]) and (p.size / n_attempted >= limits[1]) for p in phi_pb])
+    places = np.flatnonzero(kept)
+    n_bands = len(phi_pb)
+    if places.size < 2 or sum(p.size for p in phi_pb) < 6 + n_bands:
+        return kept, None
+    coeffs_sub, cov_sub, _ = fitting_mb.fit_first_and_second_harmonics_joint_loose(
+        [phi_pb[b] for b in places],
+        [intens_pb[b] for b in places],
+        weights[places],
+        [vars_pb[b] for b in places] if vars_pb is not None else None,
+        normalize=normalize,
+        per_band_gradients=None if scale is None else scale[places],
+    )
+    index = np.concatenate([places, n_bands + np.arange(4)])
+    coeffs = np.full(n_bands + 4, np.nan)
+    coeffs[index] = coeffs_sub
+    covariance = np.zeros((n_bands + 4, n_bands + 4))
+    covariance[np.ix_(index, index)] = cov_sub
+    factors = np.ones(n_bands) if scale is None else np.where(np.isfinite(scale), scale, 0.0)
+    residuals, weights_all = [], []
+    for b in places:
+        p = phi_pb[b]
+        shared = coeffs[n_bands] * np.sin(p) + coeffs[n_bands + 1] * np.cos(p)
+        shared += coeffs[n_bands + 2] * np.sin(2 * p) + coeffs[n_bands + 3] * np.cos(2 * p)
+        residuals.append(intens_pb[b] - (coeffs[b] + factors[b] * shared))
+        w_b = weights[b] / p.size if normalize else weights[b]
+        weights_all.append(w_b / vars_pb[b] if vars_pb is not None else np.full(p.size, w_b))
+    residuals, weights_all = np.concatenate(residuals), np.concatenate(weights_all)
+    rms = np.std(residuals)
+    weighted_rms = np.sqrt(np.sum(weights_all * residuals**2) / np.sum(weights_all))
+    return kept, (coeffs, covariance, rms, weighted_rms)
+
+
+@needs_numba
+@pytest.mark.parametrize("use_variance", [True, False])
+@pytest.mark.parametrize("normalize", [False, True])
+@pytest.mark.parametrize("geometry_steps", [False, True])
+def test_compiled_loose_iteration_agrees_with_the_separate_functions(bands, use_variance, normalize, geometry_steps):
+    from isoster.multiband.numba_kernels_mb import joint_ring_iteration_loose
+
+    stacks, arguments = _three_band_inputs(bands, use_variance)
+    weights = np.array([0.6, 1.0, 1.9])
+    scale = np.array([-3.0, np.nan, -0.8]) if geometry_steps else None  # a band without a finite gradient
+    kernel_scale = np.ones(3) if scale is None else np.where(np.isfinite(scale), scale, 0.0)
+    rings = [*LOOSE_RINGS, (110.0, 100.0, 60.0, 0.3, 0.6)]  # the last one drops the third band
+    n_dropped = n_solved = 0
+    for ring in rings:
+        kept, expected = _separate_loose_iteration(stacks, ring, weights, scale, normalize)
+        out = joint_ring_iteration_loose(
+            *arguments, *ring, False, 3.0, 3.0, 1, 6, 0.2, weights, kernel_scale, normalize
+        )
+        kept_bands, coeffs, covariance, rms, weighted_rms = out[6:]
+        assert np.array_equal(kept_bands, kept), ring
+        n_dropped += int(np.sum(~kept))
+        if expected is None:
+            assert np.isnan(coeffs).all() and not covariance.any() and np.isnan(rms) and np.isnan(weighted_rms)
+            continue
+        n_solved += 1
+        reference, reference_covariance, reference_rms, reference_weighted_rms = expected
+        assert np.array_equal(np.isnan(coeffs), np.isnan(reference))
+        errors = np.sqrt(np.diag(reference_covariance))
+        solved = ~np.isnan(reference)
+        assert np.all(np.abs(coeffs[solved] - reference[solved]) <= 1e-9 * errors[solved]), ring
+        scale_matrix = np.outer(errors, errors)
+        assert np.all(np.abs(covariance - reference_covariance) <= 1e-9 * scale_matrix), ring
+        assert rms == pytest.approx(reference_rms, rel=1e-9)
+        assert weighted_rms == pytest.approx(reference_weighted_rms, rel=1e-9)
+    assert n_solved >= 4 and n_dropped >= 2  # bands were dropped on some rings that were still solved
+
+
+def _count_compiled_loose_iterations(monkeypatch):
+    calls = []
+    original = fitting_mb.joint_ring_iteration_loose
+
+    def counting(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration_loose", counting)
+    return calls
+
+
+IN_SCOPE_LOOSE_SCENARIOS = [
+    s
+    for s in LOOSE_SCENARIOS
+    if not isinstance(s, dict)
+    or not s.keys() & {"harmonic_combination", "multiband_higher_harmonics", "fit_per_band_intens_jointly"}
+]
+
+
+@needs_numba
+@pytest.mark.parametrize("scenario", IN_SCOPE_LOOSE_SCENARIOS, ids=_scenario_id)
+def test_loose_fit_with_the_compiled_iteration_agrees_with_the_separate_functions(bands, monkeypatch, scenario):
+    images, masks, variances, settings = _loose_scenario(bands, scenario)
+    calls = _count_compiled_loose_iterations(monkeypatch)
+    compiled = _fit(images, masks, variances, **settings)
+    assert len(calls) == sum(int(iso["niter"]) for iso in compiled if iso["sma"] > 0)  # every iteration
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration_loose", None)
+    monkeypatch.setattr(fitting_mb, "loose_ring_samples", None)
+    monkeypatch.setattr(fitting_mb, "ring_statistics_loose", None)
+    separate = _fit(images, masks, variances, **settings)
+    assert len(compiled) == len(separate) > 10
+    _assert_same_fit(compiled, separate)
+
+
+@needs_numba
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"harmonic_combination": "ref"},
+        {"multiband_higher_harmonics": "simultaneous_in_loop"},
+        {"fit_per_band_intens_jointly": False},
+    ],
+    ids=lambda overrides: ",".join(overrides),
+)
+def test_other_loose_settings_keep_the_separate_solve(bands, monkeypatch, overrides):
+    images, mask, variances = bands
+    calls = _count_compiled_loose_iterations(monkeypatch)
+    isophotes = _fit(images, [mask, _second_mask()], variances, loose_validity=True, **overrides)
+    assert len(isophotes) > 20 and not calls
+
+
+@needs_numba
+def test_singular_compiled_loose_fit_falls_back_to_the_separate_functions(bands, monkeypatch):
+    images, mask, variances = bands
+    masks = [mask, _second_mask()]
+
+    def singular(*args):
+        raise np.linalg.LinAlgError("Matrix is singular to machine precision.")
+
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration_loose", singular)
+    fallback = _fit(images, masks, variances, loose_validity=True)
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration_loose", None)
+    separate = _fit(images, masks, variances, loose_validity=True)
+    assert len(fallback) == len(separate) > 20
+    for a, b in zip(fallback, separate):
+        for key in a:
+            assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
+
+
+@needs_numba
+@pytest.mark.parametrize("damage", ["band without a gradient", "pooled gradient not finite"])
+def test_compiled_loose_iteration_follows_the_separate_functions_on_a_failed_gradient(bands, monkeypatch, damage):
+    """As for shared validity: a band without a finite gradient, and a solve that is not converted back."""
+    images, mask, variances = bands
+    original = fitting_mb.compute_joint_gradient
+    calls_per_ring = {}
+
+    def failing(image_stack, masks_resolved, var_stack, geometry, *args, **kwargs):
+        gradient, error, per_band, per_band_errors = original(
+            image_stack, masks_resolved, var_stack, geometry, *args, **kwargs
+        )
+        call = calls_per_ring[geometry["sma"]] = calls_per_ring.get(geometry["sma"], 0) + 1
+        if damage == "band without a gradient" and call == 1 and per_band:
+            per_band = [float("nan"), *per_band[1:]]
+        if damage == "pooled gradient not finite" and call == 2:
+            gradient, error = float("nan"), None
+        return gradient, error, per_band, per_band_errors
+
+    monkeypatch.setattr(fitting_mb, "compute_joint_gradient", failing)
+    settings = dict(use_lazy_gradient=False, maxit=2, minit=1, loose_validity=True)
+    masks = [mask, _second_mask()]
+    calls = _count_compiled_loose_iterations(monkeypatch)
+    compiled = _fit(images, masks, variances, **settings)
+    assert calls
+    calls_per_ring.clear()
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration_loose", None)
+    separate = _fit(images, masks, variances, **settings)
+    assert len(compiled) == len(separate) > 20
+    _assert_same_fit(compiled, separate)
