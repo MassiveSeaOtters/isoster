@@ -28,9 +28,12 @@ from numpy.typing import NDArray
 
 from .._shared import _ring_statistic_and_variance, _tikhonov_alpha, _weighted_mean_variance
 from ..fitting import (
+    MIN_RING_SAMPLES,
     _ring_average,
     compute_aperture_photometry,
     compute_deviations,
+    fit_first_and_second_harmonics,
+    harmonic_function,
     sigma_clip,
 )
 from ..numba_kernels import build_harmonic_matrix
@@ -3836,7 +3839,73 @@ def fit_isophote_mb(
     _stamp_n_valid_per_band(
         best_geometry, bands, last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band
     )
+    if config.fix_center and config.fix_eps and config.fix_pa:
+        _fixed_shape_band_averages(
+            best_geometry, bands, config, image_stack, masks_resolved, var_stack, sampling_stack, interpolation_order
+        )
     return best_geometry
+
+
+def _fixed_shape_band_averages(
+    row: Dict[str, object],
+    bands: Sequence[str],
+    config: IsosterConfigMB,
+    image_stack: NDArray[np.float64],
+    masks_resolved: List[Optional[NDArray[np.float64]]],
+    var_stack: Optional[NDArray[np.float64]],
+    sampling_stack: NDArray[np.float64],
+    interpolation_order: int,
+) -> None:
+    """Per-band numbers of a ring whose shape is fully fixed: a single-band fit of each band (decision 4).
+
+    With the centre, ellipticity and PA all fixed (by the user or by the LSB lock) the
+    bands share nothing but the ellipse, so each band reports what a single-band fit
+    of that band reports on it: its own sigma clipping (no AND across bands), the
+    average of its clipped samples (:func:`isoster.fitting._ring_average`), and the
+    scatter about its own five-term fit. The joint solve, whose shared harmonic terms
+    are in raw flux units on its first iteration, let a bright band's harmonics leak
+    into a faint band's intercept once clipping broke the ring's symmetry (review C4:
+    1671 against 3.71 at flux ratio 1e6). The samples are those the ring read for the
+    band: under shared validity a sample masked in any band is gone from every band,
+    as in the joint fit. ``n_valid_<b>`` and ``usable_fraction_<b>`` follow the band's
+    own clipping. Bands without a finite intensity (dropped, failed ring) are left as
+    they are.
+    """
+    data = extract_isophote_data_multi_prepared(
+        image_stack,
+        masks_resolved,
+        var_stack,
+        float(row["x0"]),  # type: ignore[arg-type]
+        float(row["y0"]),  # type: ignore[arg-type]
+        float(row["sma"]),  # type: ignore[arg-type]
+        float(row["eps"]),  # type: ignore[arg-type]
+        float(row["pa"]),  # type: ignore[arg-type]
+        config.use_eccentric_anomaly,
+        loose_validity=config.loose_validity,
+        sampling_stack=sampling_stack,
+        interpolation_order=interpolation_order,
+    )
+    if data.intens_per_band is not None:
+        angles, intens, variances = data.phi_per_band, data.intens_per_band, data.variances_per_band
+    else:
+        angles = [data.angles] * len(bands)
+        intens = list(data.intens)
+        variances = list(data.variances) if data.variances is not None else None
+    angles, intens, variances, _ = _per_band_sigma_clip_loose(
+        angles, intens, variances, config.sclip, config.nclip, config.sclip_low, config.sclip_high
+    )
+    n_samples = ring_sample_count(float(row["sma"]))  # type: ignore[arg-type]
+    for b_idx, b in enumerate(bands):
+        intens_b = intens[b_idx]
+        if not np.isfinite(row[f"intens_{b}"]) or intens_b.size < MIN_RING_SAMPLES:  # type: ignore[arg-type]
+            continue
+        variances_b = variances[b_idx] if variances is not None else None
+        coeffs, _ = fit_first_and_second_harmonics(angles[b_idx], intens_b, variances=variances_b)
+        rms_b = float(np.std(intens_b - harmonic_function(angles[b_idx], coeffs)))
+        row[f"intens_{b}"], row[f"intens_err_{b}"] = _ring_average(intens_b, variances_b, config.integrator, rms_b)
+        row[f"rms_{b}"] = rms_b
+        row[f"n_valid_{b}"] = int(intens_b.size)
+        row[f"usable_fraction_{b}"] = intens_b.size / n_samples
 
 
 def _attach_per_band_harmonics(

@@ -148,7 +148,11 @@ class IsosterConfigMB(BaseModel):
         "decoupled intercepts, plain and simultaneous higher harmonics — so the "
         "parameterisation does not depend on which other options are set.\n\n"
         "Default ``True`` since 2026-08-15. Set ``False`` to reproduce earlier "
-        "results or to compare the two parameterisations.",
+        "results or to compare the two parameterisations. With ``False`` the "
+        "shared amplitude is in raw flux units, so a bright band's harmonics "
+        "leak into a faint band's intercept on partial rings; the fit warns "
+        "when the bands' intensities at the first ring differ by more than "
+        "``AMPLITUDE_SOLVE_FLUX_RATIO_WARNING`` (30; 1.6.0).",
     )
     fit_per_band_intens_jointly: bool = Field(
         default=True,
@@ -248,10 +252,14 @@ class IsosterConfigMB(BaseModel):
 
     # --- Geometry initialization (copied from IsosterConfig) ---
     x0: Optional[float] = Field(
-        None, allow_inf_nan=False, description="Initial center x coordinate. If None, uses the middle of the pixel grid, (w - 1) / 2."
+        None,
+        allow_inf_nan=False,
+        description="Initial center x coordinate. If None, uses the middle of the pixel grid, (w - 1) / 2.",
     )
     y0: Optional[float] = Field(
-        None, allow_inf_nan=False, description="Initial center y coordinate. If None, uses the middle of the pixel grid, (h - 1) / 2."
+        None,
+        allow_inf_nan=False,
+        description="Initial center y coordinate. If None, uses the middle of the pixel grid, (h - 1) / 2.",
     )
     eps: float = Field(0.2, ge=0.0, lt=1.0, allow_inf_nan=False, description="Initial ellipticity.")
     pa: float = Field(0.0, allow_inf_nan=False, description="Initial position angle in radians.")

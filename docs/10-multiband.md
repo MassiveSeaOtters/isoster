@@ -779,6 +779,39 @@ validity, joint and decoupled intercepts, plain and simultaneous higher
 harmonics — so it does not depend on which other options are set. Set
 `False` to reproduce pre-2026-08-15 results or to compare the two forms.
 
+**Bands of very different flux (1.6.0).** In the amplitude form the
+shared amplitude is in raw flux units, set by the brightest band. On a
+complete ring the sin/cos columns are orthogonal to the intercepts and no
+harm follows; on a partial ring (masked or clipped samples) they are not,
+and a faint band's intercept absorbs the bright band's harmonics. On a
+two-band Sersic mock with a quarter of the image masked, the faint band's
+median intensity error is +7 % over the default solve's at a flux ratio of
+30, +21 % at 100, ×2.3 at 10³ and ×19 at 10⁴
+(`outputs/benchmark_prepaper_fixes/u3/d_flux_ratio.py`). The fit warns
+(`UserWarning`) when `geometry_parameterized_solve=False` meets bands whose
+intensities at the first accepted ring differ by more than 30
+(`driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING`).
+
+### Rings whose shape is fully fixed (1.6.0, decision 4)
+
+With `fix_center`, `fix_eps` and `fix_pa` all set — by the user, or by the
+LSB auto-lock on the rings it freezes — the bands share nothing but the
+ellipse, so each band reports what a single-band fit of that band reports
+on it (`fitting_mb._fixed_shape_band_averages`): its own sigma clipping
+(no AND across bands), the average of its clipped samples (the
+single-band `_ring_average`: weighted mean with a variance map, median
+under the median integrator), its scatter about its own five-term fit,
+and `n_valid_<b>` / `usable_fraction_<b>` from its own clipping. The
+samples are those the ring read for the band: under shared validity a
+sample masked in any band is missing from every band, as in the joint
+fit. Until 1.6.0 these rings reported the joint intercept of the first
+iteration, which every fixed-shape ring keeps as its best and which is
+solved in the amplitude form: with flux scales 10⁻³ / 1 / 10³ the faint
+band read 599.57 (in units of its scale) where a single-band fit reads
+1.6545 at sma 55.60 (`u3/d_probe_mb_fixall.log`; the pre-drafting review
+had 1671 against 3.71 at sma 45.95 on 1.5.3). The equality is tested in
+`tests/multiband/test_fixed_shape_mb.py`, also for LSB-locked rings.
+
 **The `band_scale` invariant.** After the solve, the shared block is
 multiplied by the pooled gradient `grad_joint` so that every downstream
 consumer (`max_amp`, the convergence test, the covariance-based geometry

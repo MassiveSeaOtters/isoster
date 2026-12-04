@@ -469,6 +469,38 @@ def _validate_non_negative_error_fields(isophotes: Sequence[Dict[str, object]]) 
 # ---------------------------------------------------------------------------
 
 
+# Flux ratio between bands above which the opt-in amplitude solve
+# (geometry_parameterized_solve=False) is warned about. Measured on a two-band Sersic mock
+# with a quarter masked (outputs/benchmark_prepaper_fixes/u3/d_flux_ratio.log): the faint
+# band's median intensity error over the default solve's is +7 % at a ratio of 30, +21 %
+# at 100, x2.3 at 1e3 and x19 at 1e4.
+AMPLITUDE_SOLVE_FLUX_RATIO_WARNING = 30.0
+
+
+def _warn_amplitude_solve_flux_ratio(anchor_iso: Dict[str, object], config: IsosterConfigMB) -> None:
+    """Warn when the amplitude solve meets bands whose intensities differ by more than the threshold.
+
+    The shared harmonic amplitude of ``geometry_parameterized_solve=False`` is in raw
+    flux units, set by the brightest band; on a partial ring the sin/cos columns are no
+    longer orthogonal to the intercepts and a faint band's intercept absorbs the
+    bright band's harmonics. The bands' flux scales are their intensities at the first
+    accepted ring.
+    """
+    levels = [abs(float(anchor_iso[f"intens_{b}"])) for b in config.bands]  # type: ignore[arg-type]
+    levels = [level for level in levels if np.isfinite(level) and level > 0.0]
+    if len(levels) >= 2 and max(levels) > AMPLITUDE_SOLVE_FLUX_RATIO_WARNING * min(levels):
+        warnings.warn(
+            f"geometry_parameterized_solve=False with band intensities differing by a factor of "
+            f"{max(levels) / min(levels):.3g} at sma={float(anchor_iso['sma']):.2f} "  # type: ignore[arg-type]
+            f"(more than {AMPLITUDE_SOLVE_FLUX_RATIO_WARNING:g}): the shared amplitude is in raw flux "
+            f"units, so the bright band's harmonics leak into the faint band's intensity on partial "
+            f"rings. Use the default geometry_parameterized_solve=True, or bring the bands to "
+            f"similar flux units.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def _fit_central_pixel_mb(
     images: Sequence[NDArray[np.floating]],
     masks: Union[None, NDArray[np.bool_], Sequence[Optional[NDArray[np.bool_]]]],
@@ -1038,6 +1070,9 @@ def fit_image_multiband(
                 RuntimeWarning,
                 stacklevel=2,
             )
+
+    if anchor_iso is not None and not config.geometry_parameterized_solve:
+        _warn_amplitude_solve_flux_ratio(anchor_iso, config)
 
     # Inward growth.
     inwards_results: List[Dict[str, object]] = []

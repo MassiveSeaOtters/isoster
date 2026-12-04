@@ -37,6 +37,14 @@ band interfaces above are **not** modified.
 `fit_image_multiband` with `len(bands) == 1` delegates to `fit_image` and
 returns the legacy single-band schema unmodified.
 
+A ring whose shape is fully fixed (`fix_center`, `fix_eps`, `fix_pa` all set, which is
+also every ring the LSB lock freezes) reports per band what a single-band fit of that
+band reports on the same ellipse (`fitting_mb._fixed_shape_band_averages`, 1.6.0): the
+band's own clipping and the average of its clipped samples, one extra ring read per ring.
+`geometry_parameterized_solve=False` warns when the bands' intensities at the first
+accepted ring differ by more than `driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING` (30).
+See `docs/10-multiband.md`.
+
 Status: **supported** for the default configuration (shared validity, joint
 intercepts, geometry-parameterised solve, `independent` higher harmonics), in
 both OLS and WLS. Promoted from experimental (beta) on 2026-08-15 after the
