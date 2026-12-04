@@ -218,6 +218,56 @@ def test_forced_rows_carry_ndata_and_nflag_without_debug(forced_shared):
     assert all(row["ndata"] > 0 for row in rows)
 
 
+def _wedge_ring_image():
+    """Round galaxy, and a mask that leaves the sma = 20 ring only a thin wedge (3 samples)."""
+    size = 101
+    centre = (size - 1) / 2.0
+    yy, xx = np.mgrid[:size, :size].astype(float)
+    image = 100.0 * np.exp(-np.hypot(xx - centre, yy - centre) / 8.0)
+    image += np.random.default_rng(0).normal(0.0, 0.5, image.shape)
+    radius = np.hypot(xx - centre, yy - centre)
+    angle = np.arctan2(yy - centre, xx - centre)
+    mask = ~((np.abs(angle) < 0.06) & (radius > 15)) & (radius > 12)
+    template = [{"sma": sma, "x0": centre, "y0": centre, "eps": 0.0, "pa": 0.0} for sma in (5.0, 10.0, 20.0)]
+    return image, mask, template
+
+
+def _forced_rows(images, masks, template, **overrides):
+    config = IsosterConfigMB(bands=["g", "r"], reference_band="g", compute_deviations=True, **overrides)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_image_multiband(images, masks, config, template_isophotes=template)["isophotes"]
+
+
+def test_a_forced_ring_with_too_few_samples_is_stop_code_3_like_single_band():
+    """Multi-band forced rows had no 6-sample minimum: 3 samples gave stop 0, valid, a3 0.0 (U7)."""
+    image, mask, template = _wedge_ring_image()
+    rows = _forced_rows([image, 2.0 * image], mask, template)
+    single = fit_image(image, mask, IsosterConfig(compute_deviations=True), template=template)["isophotes"]
+    short, single_short = rows[-1], single[-1]
+    assert short["n_valid_g"] == short["n_valid_r"] == 3
+    assert short["stop_code"] == single_short["stop_code"] == 3
+    assert short["valid"] is single_short["valid"] is False
+    assert short["intens_g"] == pytest.approx(single_short["intens"], rel=1e-12)
+    assert short["intens_r"] == pytest.approx(2.0 * single_short["intens"], rel=1e-12)
+    for band in ("g", "r"):
+        assert np.isnan(short[f"a3_{band}"]) and np.isnan(short[f"b4_err_{band}"])
+    for row in rows[:2]:
+        assert row["stop_code"] == 0 and row["valid"] is True and np.isfinite(row["a3_g"])
+
+
+def test_a_forced_band_with_too_few_samples_is_dropped_when_the_others_are_measured():
+    """Loose validity: only g falls short; g is dropped as a free fit drops a band, r stays measured."""
+    image, mask, template = _wedge_ring_image()
+    rows = _forced_rows([image, 2.0 * image], [mask, np.zeros_like(mask)], template, loose_validity=True)
+    short = rows[-1]
+    assert short["n_valid_g"] == 3 and short["n_valid_r"] > 100
+    assert short["stop_code"] == 0 and short["valid"] is True
+    assert np.isnan(short["intens_g"]) and np.isnan(short["intens_err_g"]) and np.isnan(short["a3_g"])
+    assert short["usable_fraction_g"] == pytest.approx(3 / 125)
+    assert np.isfinite(short["intens_r"]) and np.isfinite(short["a3_r"])
+
+
 def test_forced_harmonics_shared_survives_a_fits_round_trip(forced_shared, tmp_path):
     """Reloading rebuilt the flag from the config as True, so the QA plot normalized twice (C11)."""
     assert forced_shared["harmonics_shared"] is False

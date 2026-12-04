@@ -4546,6 +4546,16 @@ def _attach_higher_harmonics_dispatch(
 # ---------------------------------------------------------------------------
 
 
+def forced_short_band_indices(intens_per_band: Sequence[NDArray[np.float64]]) -> set:
+    """Bands of a forced ring with fewer than ``MIN_RING_SAMPLES`` clipped samples.
+
+    Such a band has no harmonics (NaN) in forced photometry; see
+    :func:`extract_forced_photometry_mb` for what happens to its statistic and the row.
+    Accepts the rectangular (shared validity) and the jagged (loose validity) layout.
+    """
+    return {b_idx for b_idx, band in enumerate(intens_per_band) if len(band) < MIN_RING_SAMPLES}
+
+
 def extract_forced_photometry_mb(
     images: Sequence[NDArray[np.floating]],
     masks: Union[None, NDArray[np.bool_], Sequence[Optional[NDArray[np.bool_]]]],
@@ -4712,19 +4722,32 @@ def extract_forced_photometry_mb(
         geom["ndata"] = data.valid_count
         geom["nflag"] = data.n_samples - data.valid_count
 
+    # Like a free fit and single-band forced photometry (1.6.0), a band needs
+    # MIN_RING_SAMPLES samples after clipping. When every band falls short (always
+    # the case under shared validity, where the bands share one sample set) the row
+    # is single-band's stop code 3: not valid, each band's statistic still reported
+    # from the samples there are, harmonics NaN. When only some bands fall short
+    # (loose validity), those bands are dropped as the free fit drops a band: NaN
+    # statistic and harmonics, their counts kept; the row stays valid for the rest.
+    short_bands = forced_short_band_indices(intens_c)
+    every_band_short = len(short_bands) == len(band_list)
+    if every_band_short:
+        geom["stop_code"] = 3
+        geom["valid"] = False
+
     for b_idx, b in enumerate(band_list):
         intens_b = intens_c[b_idx]
         n_b = int(len(intens_b))
-        if n_b == 0:
-            # Loose validity only: this band has no usable samples at this
+        if n_b == 0 or (b_idx in short_bands and not every_band_short):
+            # Loose validity only: this band has too few usable samples at this
             # radius while others do. NaN marks the absence, matching the
             # dropped-band convention in the fitted rows (M5); 0.0 would read
             # as a real measurement.
             geom[f"intens_{b}"] = float("nan")
             geom[f"intens_err_{b}"] = float("nan")
             geom[f"rms_{b}"] = float("nan")
-            geom[f"n_valid_{b}"] = 0
-            geom[f"usable_fraction_{b}"] = 0.0
+            geom[f"n_valid_{b}"] = n_b
+            geom[f"usable_fraction_{b}"] = n_b / ring_sample_count(float(geom["sma"]))  # type: ignore[arg-type]
             for n_order in config.harmonic_orders:
                 geom[f"a{int(n_order)}_{b}"] = float("nan")
                 geom[f"b{int(n_order)}_{b}"] = float("nan")
@@ -4759,11 +4782,14 @@ def extract_forced_photometry_mb(
         # Per-band surviving-sample count, matching the fitted rows (M13)
         geom[f"n_valid_{b}"] = n_b
         geom[f"usable_fraction_{b}"] = n_b / ring_sample_count(float(geom["sma"]))  # type: ignore[arg-type]
+        # Too few samples to fit harmonics: NaN, not the 0.0 placeholder that the
+        # orchestrator overwrites on measured bands.
+        placeholder = float("nan") if b_idx in short_bands else 0.0
         for n_order in config.harmonic_orders:
-            geom[f"a{int(n_order)}_{b}"] = 0.0
-            geom[f"b{int(n_order)}_{b}"] = 0.0
-            geom[f"a{int(n_order)}_err_{b}"] = 0.0
-            geom[f"b{int(n_order)}_err_{b}"] = 0.0
+            geom[f"a{int(n_order)}_{b}"] = placeholder
+            geom[f"b{int(n_order)}_{b}"] = placeholder
+            geom[f"a{int(n_order)}_err_{b}"] = placeholder
+            geom[f"b{int(n_order)}_err_{b}"] = placeholder
         if debug:
             geom[f"grad_{b}"] = float("nan")
             geom[f"grad_error_{b}"] = float("nan")

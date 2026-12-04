@@ -43,6 +43,7 @@ from .fitting_mb import (
     compute_harmonic_gradient_mb,
     extract_forced_photometry_mb,
     fit_isophote_mb,
+    forced_short_band_indices,
 )
 from .sampling_mb import prepare_inputs, prepare_sampling_stack, ring_sampling_stack
 
@@ -795,10 +796,8 @@ def _fit_image_template_forced_mb(
                 float(iso["sma"]),  # type: ignore[arg-type]
                 per_band_grad,
                 harmonic_orders=config.harmonic_orders,
-                # A band without samples on this ring (loose validity) keeps its NaN marker.
-                dropped_band_indices={
-                    b_idx for b_idx, band_intens in enumerate(harmonic_intens) if len(band_intens) == 0
-                },
+                # A band with fewer than MIN_RING_SAMPLES samples keeps its NaN marker.
+                dropped_band_indices=forced_short_band_indices(harmonic_intens),
             )
 
     _validate_non_negative_error_fields(isophotes)
