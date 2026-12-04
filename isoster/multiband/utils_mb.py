@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import warnings
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple, Union
 
@@ -113,7 +114,12 @@ def _parse_config_hdu_mb(hdu: fits.BinTableHDU) -> Optional[IsosterConfigMB]:
     try:
         return IsosterConfigMB(**filtered)
     except Exception as e:  # noqa: BLE001 — defensive
-        logger.warning("Could not reconstruct IsosterConfigMB from FITS: %s", e)
+        warnings.warn(
+            f"The configuration saved in this FITS file does not validate with this version "
+            f"of isoster; result['config'] is None (the isophotes are read as saved): {e}",
+            UserWarning,
+            stacklevel=2,
+        )
         return None
 
 
@@ -546,9 +552,11 @@ def isophote_results_mb_from_asdf(filename: Union[str, Path]) -> dict:
         try:
             config = IsosterConfigMB(**filtered)
         except Exception as e:  # noqa: BLE001 — defensive
-            logger.warning(
-                "Could not reconstruct IsosterConfigMB from ASDF: %s",
-                e,
+            warnings.warn(
+                f"The configuration saved in this ASDF file does not validate with this version "
+                f"of isoster; result['config'] is None (the isophotes are read as saved): {e}",
+                UserWarning,
+                stacklevel=2,
             )
 
     # If config reconstruction succeeded, prefer its values for accuracy.

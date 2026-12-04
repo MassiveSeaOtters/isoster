@@ -213,13 +213,14 @@ def extract_forced_photometry(
         return result
 
     # Sigma clipping (clip variances in lockstep when present)
+    n_clipped = 0
     if nclip > 0:
         if variances is not None:
-            phi, intens, _, variances = sigma_clip(
+            phi, intens, n_clipped, variances = sigma_clip(
                 phi, intens, sclip, nclip, sclip_low, sclip_high, extra_arrays=[variances]
             )
         else:
-            phi, intens, _ = sigma_clip(phi, intens, sclip, nclip, sclip_low, sclip_high)
+            phi, intens, n_clipped = sigma_clip(phi, intens, sclip, nclip, sclip_low, sclip_high)
 
     # The same average of the clipped samples as a free fit reports (1.6.0: with a
     # variance map and the median integrator the median, as in a free fit; the
@@ -359,8 +360,9 @@ def extract_forced_photometry(
     if debug:
         result.update(
             {
+                # As in a free fit: samples kept, and samples removed by clipping.
                 "ndata": len(intens),
-                "nflag": 0,
+                "nflag": int(n_clipped),
                 "intens_err_fixed_geometry": intens_err_fixed,
                 "intens_fit_intercept": np.nan,  # no harmonic fit of the intensity here
                 "grad": gradient if gradient is not None else np.nan,

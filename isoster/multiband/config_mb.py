@@ -784,7 +784,9 @@ class IsosterConfigMB(BaseModel):
         # (non-linear); see plan section 7.2 S1 for the rejected Path-B
         # alternative (post-hoc median replacement) and why Path A was
         # chosen instead.
-        if self.integrator == "median" and self.fit_per_band_intens_jointly:
+        # One band is fitted by single-band isoster (no joint solve), where the
+        # median is legal.
+        if self.integrator == "median" and self.fit_per_band_intens_jointly and len(self.bands) > 1:
             raise ValueError(
                 "integrator='median' requires fit_per_band_intens_jointly="
                 "False. The matrix-mode joint LS solve carries per-band "
@@ -946,22 +948,23 @@ class IsosterConfigMB(BaseModel):
                 )
             # Section 7.5 item 3: the locked-region clone would set
             # integrator='median' AND keep fit_per_band_intens_jointly,
-            # which Stage-A's S1 rejects. Catch the illegal combination
-            # at config construction so the lock-fire path cannot trip
-            # the validator at clone time.
-            if self.lsb_auto_lock_integrator == "median" and self.fit_per_band_intens_jointly:
+            # which the median check above rejects. Catch the illegal
+            # combination at config construction so the lock-fire path
+            # cannot trip the validator at clone time. One band is fitted
+            # by single-band isoster (no joint solve), where a median lock
+            # is legal.
+            if self.lsb_auto_lock_integrator == "median" and self.fit_per_band_intens_jointly and len(self.bands) > 1:
                 raise ValueError(
-                    "lsb_auto_lock_integrator='median' with "
-                    "fit_per_band_intens_jointly=True is not supported: "
-                    "the locked-region cfg clone would switch the "
-                    "integrator to median, which Stage-A's S1 rejects "
-                    "for matrix-mode joint LS (median cannot ride "
-                    "inside the design matrix). Set "
-                    "fit_per_band_intens_jointly=False to use the "
-                    "decoupled intercept mode (which legally hosts the "
-                    "median path), or set "
-                    "lsb_auto_lock_integrator='mean' to keep the "
-                    "matrix-mode joint solve."
+                    "lsb_auto_lock=True with lsb_auto_lock_integrator='median' "
+                    "(its default) needs fit_per_band_intens_jointly=False. "
+                    "Beyond the lock radius the rings are reduced with the "
+                    "median, and the joint fit of all bands "
+                    "(fit_per_band_intens_jointly=True, the default) solves "
+                    "for each band's intensity by least squares, which cannot "
+                    "give a median. Set fit_per_band_intens_jointly=False "
+                    "(each band's intensity from its own ring, so the median "
+                    "is possible), or lsb_auto_lock_integrator='mean' (keeps "
+                    "the joint fit)."
                 )
             # Soft warning + auto-enable debug: the lock trigger reads
             # top-level grad / grad_error scalars that the fitter only

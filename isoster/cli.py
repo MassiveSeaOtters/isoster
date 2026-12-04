@@ -47,7 +47,8 @@ from .utils import (
 
 def load_config(config_file):
     with open(config_file, "r") as f:
-        return yaml.safe_load(f)
+        # An empty file loads as None; it means "no settings", as in the multi-band CLI.
+        return yaml.safe_load(f) or {}
 
 
 def main():

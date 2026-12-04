@@ -606,6 +606,14 @@ def _fit_central_pixel_mb(
         # is the most honest report.
         row[f"n_valid_{b}"] = 1 if valid_b else 0
         row[f"usable_fraction_{b}"] = 1.0 if valid_b else 0.0  # one pixel, not a ring
+        if config.full_photometry:
+            # The ring rows carry per-band aperture totals; an aperture of sma 0 has
+            # none, as the shared tflux_e / npix_e above (a column missing on one row is
+            # masked in FITS).
+            row[f"tflux_e_{b}"] = float("nan")
+            row[f"tflux_c_{b}"] = float("nan")
+            row[f"npix_e_{b}"] = 0
+            row[f"npix_c_{b}"] = 0
     return row
 
 

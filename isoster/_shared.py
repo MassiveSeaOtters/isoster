@@ -122,7 +122,10 @@ def _prepare_input_image(image, label="image"):
       ``masked_pixels``, for the caller to merge into the bad-pixel mask; the
       data underneath are used as they are.
     * Anything but a 2-D array raises ``ValueError``.
-    * Boolean, integer and other non-float pixels are converted to float64:
+    * A boolean image raises ``TypeError``: it is almost certainly a mask passed as
+      the image, and its 0/1 pixels have no isophotes (the fit used to fail at the
+      first ring with no word about why).
+    * Integer and other non-float pixels are converted to float64:
       SciPy interpolates in the input dtype, so an integer image would read
       off-image samples as 0 instead of NaN and round every interpolated value.
       float32 and float64 (either byte order) are kept as they are, so their
@@ -142,7 +145,12 @@ def _prepare_input_image(image, label="image"):
     if image.ndim != 2:
         raise ValueError(f"{label} must be a 2-D array; got {image.ndim} dimension(s) with shape {image.shape}")
     kind = image.dtype.kind
-    if kind in "biu" or (kind == "f" and image.dtype.itemsize not in (4, 8)):
+    if kind == "b":
+        raise TypeError(
+            f"{label} is a boolean array, which is a mask, not an image: pass it as the mask, "
+            f"or convert it with .astype(float) if 0/1 pixel values are really meant"
+        )
+    if kind in "iu" or (kind == "f" and image.dtype.itemsize not in (4, 8)):
         image = image.astype(np.float64)
     elif kind != "f":
         raise TypeError(f"{label} must hold real numbers; got dtype {image.dtype}")
