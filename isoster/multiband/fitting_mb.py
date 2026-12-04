@@ -3395,35 +3395,54 @@ def _attach_per_band_harmonics(
     angles_is_list = isinstance(angles, list)
     orders_list = [int(n) for n in harmonic_orders]
     dropped = dropped_band_indices or set()
-    # With numba and one sample set for all bands, every band and order is fitted
-    # in one compiled call (numba_kernels_mb.harmonic_deviations); the fits it
-    # flags, jagged samples and a missing numba use compute_deviations below.
-    compiled_values = compiled_usable = None
-    if (
-        harmonic_deviations is not None
-        and not angles_is_list
-        and isinstance(intens_per_band, np.ndarray)
-        and intens_per_band.ndim == 2
-        and intens_per_band.shape[1] == np.size(angles)
-        and orders_list
-    ):
+    # With numba every band and order is fitted by the compiled call
+    # (numba_kernels_mb.harmonic_deviations): all bands at once when they share one
+    # sample set, one call per band when each has its own (loose validity). The
+    # fits it flags and a missing numba use compute_deviations below.
+    compiled: List[Optional[Tuple[NDArray[np.float64], NDArray[np.bool_]]]] = [None] * len(bands)
+    if harmonic_deviations is not None and orders_list:
         gradients = np.array(
             [float(per_band_grad[b_idx]) if b_idx < len(per_band_grad) else 0.0 for b_idx in range(len(bands))]
         )
-        try:
-            compiled_values, compiled_usable = harmonic_deviations(
-                angles,
-                intens_per_band,
-                variances_per_band if variances_per_band is not None else intens_per_band,
-                variances_per_band is not None,
-                np.array(orders_list, dtype=np.int64),
-                float(sma),
-                gradients,
-            )
-        except np.linalg.LinAlgError:
-            # A singular fit or a non-finite sample: compute_deviations handles every
-            # band and order of this ring (zeros with a warning, or NaN), as in 1.5.1.
-            compiled_values = None
+        orders_array = np.array(orders_list, dtype=np.int64)
+        # (first band, last band + 1, angles, intensities, variances) of each call.
+        if angles_is_list:
+            rings = [
+                (
+                    b_idx,
+                    b_idx + 1,
+                    angles[b_idx],
+                    intens_per_band[b_idx].reshape(1, -1),
+                    variances_per_band[b_idx].reshape(1, -1) if variances_per_band is not None else None,
+                )
+                for b_idx in range(len(bands))
+                if b_idx not in dropped and 0 < np.size(intens_per_band[b_idx]) == np.size(angles[b_idx])
+            ]
+        elif (
+            isinstance(intens_per_band, np.ndarray)
+            and intens_per_band.ndim == 2
+            and intens_per_band.shape[1] == np.size(angles)
+        ):
+            rings = [(0, len(bands), angles, intens_per_band, variances_per_band)]
+        else:
+            rings = []
+        for first, last, ring_angles, ring_intens, ring_variances in rings:
+            try:
+                values, usable = harmonic_deviations(
+                    ring_angles,
+                    ring_intens,
+                    ring_variances if ring_variances is not None else ring_intens,
+                    ring_variances is not None,
+                    orders_array,
+                    float(sma),
+                    gradients[first:last],
+                )
+            except np.linalg.LinAlgError:
+                # A singular fit or a non-finite sample: compute_deviations handles
+                # every order of these bands (zeros with a warning, or NaN), as in 1.5.1.
+                continue
+            for position in range(last - first):
+                compiled[first + position] = (values[position], usable[position])
     for b_idx, b in enumerate(bands):
         if b_idx in dropped:
             continue  # keep the caller's NaN drop marker (M5)
@@ -3442,8 +3461,8 @@ def _attach_per_band_harmonics(
                 geom[f"b{n_order}_err_{b}"] = 0.0
             continue
         for order_index, n_order in enumerate(orders_list):
-            if compiled_values is not None and compiled_usable[b_idx, order_index]:
-                a, c, a_err, b_err = compiled_values[b_idx, order_index]
+            if compiled[b_idx] is not None and compiled[b_idx][1][order_index]:
+                a, c, a_err, b_err = compiled[b_idx][0][order_index]
             else:
                 a, c, a_err, b_err = compute_deviations(
                     ang_b,

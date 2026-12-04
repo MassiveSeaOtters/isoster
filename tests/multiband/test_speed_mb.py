@@ -1368,3 +1368,100 @@ def test_compiled_loose_iteration_follows_the_separate_functions_on_a_failed_gra
     separate = _fit(images, masks, variances, **settings)
     assert len(compiled) == len(separate) > 20
     _assert_same_fit(compiled, separate)
+
+
+def _assert_only_harmonics_differ(compiled, separate):
+    """Harmonic columns within 1e-7 of their error (errors 1e-7 relative); every other column identical."""
+    n_harmonics = 0
+    for a, b in zip(compiled, separate):
+        assert a.keys() == b.keys()
+        for key in a:
+            if key[0] in "ab" and key[1].isdigit():
+                if np.isnan(b[key]):
+                    assert np.isnan(a[key]), (a["sma"], key)
+                elif "_err_" in key:
+                    assert a[key] == pytest.approx(b[key], rel=1e-7, abs=0.0), (a["sma"], key)
+                else:
+                    name, _, band = key.rpartition("_")
+                    assert abs(a[key] - b[key]) <= 1e-7 * b[f"{name}_err_{band}"], (a["sma"], key)
+                    n_harmonics += b[key] != 0.0
+            else:
+                assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
+    return n_harmonics
+
+
+@needs_numba
+@pytest.mark.parametrize("use_variance", [True, False])
+@pytest.mark.parametrize("arcs", [False, True], ids=["masks", "partial arcs and spread variances"])
+def test_loose_fit_harmonics_are_the_same_with_and_without_the_compiled_harmonics(
+    bands, monkeypatch, use_variance, arcs
+):
+    """Per-band sample sets: one compiled harmonic call per band; only the harmonics may move, at rounding."""
+    images, mask, variances = bands
+    images = [*images, _sersic(0.7, 3)]
+    masks = [mask, _second_mask(), _wedge_mask(40.0)]  # band i is dropped beyond 40 px
+    variances = [*variances, np.full(SHAPE, 0.25)]
+    if arcs:
+        # Band r keeps only +-1 rad (a third of each ring) beyond 25 px, and its variance
+        # changes by four decades around the ring.
+        y, x = np.mgrid[: SHAPE[0], : SHAPE[1]]
+        angle = np.arctan2(y - GEOMETRY["y0"], x - GEOMETRY["x0"])
+        masks[1] = (np.hypot(x - GEOMETRY["x0"], y - GEOMETRY["y0"]) > 25.0) & (np.abs(angle) > 1.0)
+        variances[1] = 0.25 * 10.0 ** (2.0 * np.cos(angle))
+    calls = []
+    original = fitting_mb.harmonic_deviations
+
+    def counting(*args):
+        calls.append(args[1].shape[0])  # bands per call
+        return original(*args)
+
+    monkeypatch.setattr(fitting_mb, "harmonic_deviations", counting)
+    settings = dict(bands=["g", "r", "i"], loose_validity=True)
+    compiled = _fit(images, masks, variances if use_variance else None, **settings)
+    assert calls and set(calls) == {1}  # one band per call
+    monkeypatch.setattr(fitting_mb, "harmonic_deviations", None)
+    separate = _fit(images, masks, variances if use_variance else None, **settings)
+    assert len(compiled) == len(separate) > 20
+    assert _assert_only_harmonics_differ(compiled, separate) > 100
+    assert any(np.isnan(iso["a4_i"]) and iso["stop_code"] == 0 for iso in compiled)  # a dropped band stays NaN
+
+
+@needs_numba
+def test_per_band_harmonics_hand_short_arcs_tiny_rings_and_dropped_bands_to_the_separate_function(monkeypatch):
+    random = np.random.default_rng(6)
+    full = np.linspace(0.0, 2.0 * np.pi, 120, endpoint=False)
+    arc = np.linspace(0.0, np.radians(3.0), 40)  # nearly degenerate without a variance map: flagged
+    angles = [full, arc, full[:3], full, np.empty(0)]
+    intens = [10.0 + np.cos(4 * a) + random.normal(0.0, 0.1, a.size) for a in angles]
+    gradients = [-1.5, -2.0, -1.0, -0.7, -1.0]
+    bands = ["a", "b", "c", "d", "e"]
+
+    def harmonics(compiled_call):
+        monkeypatch.setattr(fitting_mb, "harmonic_deviations", compiled_call)
+        geom = {}
+        fitting_mb._attach_per_band_harmonics(
+            geom, bands, angles, intens, None, 10.0, gradients, harmonic_orders=(3, 4), dropped_band_indices={3}
+        )
+        return geom
+
+    calls = []
+    original = fitting_mb.harmonic_deviations
+
+    def counting(*args):
+        calls.append(args[0].size)
+        return original(*args)
+
+    compiled = harmonics(counting)
+    separate = harmonics(None)
+    assert sorted(calls) == [3, 40, 120]  # bands a, b, c; the dropped and the empty band are not fitted
+    assert compiled.keys() == separate.keys()
+    assert not any(key.endswith("_d") for key in compiled)  # the dropped band keeps the caller's marker
+    for key in compiled:
+        if key.endswith(("_b", "_c", "_e")):
+            # Flagged by the compiled call (short arc, 3 samples) or empty: the separate function's values.
+            assert compiled[key] == separate[key], key
+        elif "_err_" in key:
+            assert compiled[key] == pytest.approx(separate[key], rel=1e-7, abs=0.0), key
+        else:
+            name, _, band = key.rpartition("_")
+            assert abs(compiled[key] - separate[key]) <= 1e-7 * separate[f"{name}_err_{band}"], key
