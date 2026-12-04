@@ -35,7 +35,7 @@ Quantities in result dicts and per-isophote rows use the following units through
 | `x0`, `y0` (and `x0_err`, `y0_err`) | pixels | Image center coordinates. |
 | `pa` (and `pa_err`) | radians | `0 <= pa < pi`; QA figures display PA in degrees. |
 | `eps` (and `eps_err`) | dimensionless | `0 <= eps < 1`. |
-| `intens`, `intens_err`, `rms` | image flux units | Same units as the input image pixels. |
+| `intens`, `intens_err`, `intens_err_with_geometry`, `rms` | image flux units | Same units as the input image pixels. `usable_fraction` (1.6.0) is dimensionless. |
 | `a{n}`, `b{n}` (and errors) | dimensionless | Bender-style fractional-radius perturbations: raw harmonic amplitudes divided by `sma * \|gradient\|` (see the User Guide output reference for the sign convention). |
 | `grad`, `grad_error`, `grad_harmonic` | flux per pixel | `grad`: the fit's radial intensity gradient `dI/da` (one-sided); `grad_harmonic`: the centred gradient that normalizes `a{n}`, `b{n}` (1.4.0); `grad_r_error` is dimensionless. |
 | `tflux_e`, `tflux_c`, `cog`, `cog_annulus` | image flux units | Integrated fluxes. |
@@ -377,7 +377,7 @@ Toggle optional output quantities.
 | `compute_deviations` | `True` | `bool` | Calculate higher-order harmonic deviations (a3, b3, a4, b4, etc.) post-hoc. |
 | `full_photometry` | `False` | `bool` | Calculate aperture flux integration metrics (tflux_e, tflux_c, npix_e, npix_c). |
 | `compute_cog` | `False` | `bool` | Calculate curve-of-growth photometry (cog, cog_annulus, area_annulus, flag_cross, flag_negative_area). |
-| `debug` | `False` | `bool` | Include debug fields (ndata, nflag, grad, grad_error, grad_r_error, grad_harmonic) and enable verbose output. |
+| `debug` | `False` | `bool` | Include debug fields (ndata, nflag, grad, grad_error, grad_r_error, grad_harmonic, and since 1.6.0 intens_fit_intercept and intens_err_fixed_geometry) and enable verbose output. |
 
 **Interaction notes:**
 
@@ -408,8 +408,8 @@ Controls how the representative intensity is derived from sampled points.
 - `'mean'` reports the mean of the clipped samples, inverse-variance weighted with a variance map (1.6.0; the harmonic-fit constant term `y0_fit` before, now the debug column `intens_fit_intercept`).
 - `'median'` reports `np.median(intens)` of the sigma-clipped samples.
 - `'adaptive'` uses `'mean'` for SMA <= threshold, `'median'` for SMA > threshold.
-  Inner high-S/N regions benefit from harmonic fit precision; outer low-S/N regions
-  benefit from median robustness.
+  The mean is the more precise estimator where the noise is Gaussian; the median is more
+  robust to contaminating sources in the faint outskirts.
 - Validated: `lsb_sma_threshold` must be provided when `integrator='adaptive'`.
 - See the "Integration Modes" section below for architectural details.
 
@@ -589,7 +589,7 @@ account and a measured real-data example.
 
 ### Interaction with other parameters
 
-- `variance_map=None` (default): pure OLS, byte-identical to pre-WLS code.
+- `variance_map=None` (default): ordinary least squares; the weighted machinery is not engaged.
 - Compatible with all geometry constraints: `fix_center`, `fix_pa`, `fix_eps`.
 - Compatible with `simultaneous_harmonics=True` (isofit mode).
 - Compatible with `template` forced photometry mode.
@@ -637,9 +637,10 @@ config parameters have no effect in forced mode:
 - `compute_errors` (the geometry errors `x0_err`, `y0_err`, `eps_err`, `pa_err` are 0.0;
   `intens_err` and the harmonic errors are still computed)
 - `compute_cog` (curve-of-growth not computed in forced extraction)
-- `integrator='adaptive'` (treated as `'mean'`, with one warning per fit since 1.6.0);
-  with a variance map the intensity is the inverse-variance weighted mean whatever the
-  integrator
+- `integrator='adaptive'` (treated as `'mean'`, with one warning per fit since 1.6.0).
+  Since 1.6.0 the intensity is the same average of the clipped samples a free fit
+  reports (before, with a variance map, the inverse-variance weighted mean whatever the
+  integrator)
 - `maxgerr` (the regular fit's rule that zeroes the harmonics of a ring with a poorly
   measured gradient is not applied; a forced harmonic is the measured value or `NaN`)
 
@@ -698,8 +699,9 @@ row list passed to `isoster.cog.compute_cog` directly must carry all five.
 
 ### Sub-pixel Interpolation
 
-Ring intensities are read through `scipy.ndimage.map_coordinates` with the kernel set by
-`sampling_interpolation`: a prefiltered cubic B-spline (`order=3`) by default since 1.1.0,
+Ring intensities are read with the kernel set by `sampling_interpolation` (inside the
+compiled ring iteration on the default path, through `scipy.ndimage.map_coordinates` on the
+reference path; the two agree to about 1e-15): a prefiltered cubic B-spline (`order=3`) by default since 1.1.0,
 or bilinear (`order=1`) on request. Variance maps are always read bilinearly, masks with
 nearest-neighbour lookup, and aperture photometry always reads the raw image. The
 multi-band path reads with the same kernel through `IsosterConfigMB.sampling_interpolation`.

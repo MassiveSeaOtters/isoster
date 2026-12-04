@@ -251,7 +251,21 @@ is added.
 ## 6. Evidence
 
 All numbers in this section come from the design study of 2026-12-01
-(`docs/specs/2026-12-01-scale-free-regularization.md`). In the tables,
+(`docs/specs/2026-12-01-scale-free-regularization.md`).
+
+:::{admonition} Status of the numbers (2026-12-04)
+:class: note
+
+The pre-drafting review of 2026-12-03 checked these numbers. The mock
+tables were run on the experiment commit `31f5f82`, not on a release, and
+the SGA-2020 fractions with the 1.3.0 harmonics (1.4.0 changed how
+harmonics are normalized). The rescaling test (6.1) re-runs on 1.5.3 with
+a largest change of 5.0e-14. The legacy-rule value 0.203 in 6.1 and the
+nine-galaxy HSC table in 6.5 have no kept printout, and the HSC script
+(`hsc9.py`) uses switches that no longer exist, so neither can be
+reproduced; treat them as recorded, not reproducible. All of them are to
+be re-measured on 1.6.0 before the paper uses them.
+::: In the tables,
 "noise sN" is the rule of this page at strength N with the default
 tolerances and no onset; "legacy default" is the 1.2.4 rule at its
 defaults.
@@ -264,7 +278,7 @@ change of any geometry value against the unscaled fit:
 | rule | largest geometry change |
 |---|---|
 | legacy (1.2.4) | 0.203 |
-| noise (1.3.0) | 4.2e-14 (8.5e-14 with a variance map) |
+| noise (1.3.0) | below 1e-13 with or without a variance map |
 
 The central regularization had the same flaw (image × 0.001 changed
 the ellipticity by 0.17) and received the same cure.
@@ -326,8 +340,8 @@ turns a gain in the faint-zone ellipticity (0.80) into a loss (1.21).
 The "radius" rule is the natural alternative: normalize the harmonic
 amplitude by semi-major axis × gradient and the centre offset by the
 semi-major axis. It is also independent of the flux units
-(largest change 4.2e-14 in the test of section 6.1; 5.9e-14 with a
-variance map), but it does not look at the noise.
+(largest change below 1e-13 in the test of section 6.1, with or
+without a variance map), but it does not look at the noise.
 
 S4G disk mocks, 100 galaxies, "wide" depth. The bright zone is shown at
 the original noise, where a regularization must do no harm. The faint
@@ -390,6 +404,9 @@ Strength 10 roughly halves the wander at a small cost in the residual.
 Strength 30 costs more (inner-zone loss on 15.5 % of galaxies).
 
 ### 6.5 Real galaxies: nine HSC edge cases
+
+No printout of this table was kept and its script no longer runs (see
+the status note at the top of section 6).
 
 Nine HSC images with bright neighbours, haloes and blends (the galaxy
 loaders of `examples/run_cross_galaxy_outer_reg_sweep.py`). The first

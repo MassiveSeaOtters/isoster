@@ -48,9 +48,10 @@ See `docs/10-multiband.md`.
 Status: **supported** for the default configuration (shared validity, joint
 intercepts, geometry-parameterised solve, `independent` higher harmonics), in
 both OLS and WLS. Promoted from experimental (beta) on 2026-08-15 after the
-maturity pass recorded in `docs/agent/plans/2026-08-14-multiband-maturity.md` (agent-internal, not published):
-consistent WLS gradient weighting, a geometry-parameterised solve, full-fit
-unit invariance, planted-truth WLS coverage, repaired loose validity, a
+maturity pass (recorded in the authors' internal notes, `docs/agent/`, which is not in the repository):
+consistent WLS gradient weighting, a geometry-parameterised solve, unit
+invariance of the ring solve with variance maps (a whole fit still moves when one
+band's units change; `docs/technical/1.4.5-multiband.md`), planted-truth WLS coverage, repaired loose validity, a
 known-truth colour-gradient demonstration, and a B=1 parity harness over a
 16-cell config matrix that pins agreement with single-band at machine
 precision. Individual features still carry their own warnings — see
@@ -68,7 +69,10 @@ outside the public docs tree.
 
 - `isoster/driver.py`: image-level orchestration and mode routing.
 - `isoster/fitting.py`: per-isophote fitting loop, gradient checks, geometry updates. Harmonics are stored only on rings with stop 0 or 2 whose relative gradient error is within `maxgerr`; other rings store zeros (`_zero_harmonics`, 1.1.2 and 1.2.0). Stored harmonics are measured on the samples and gradient of the best iteration, the one whose geometry and intensity the ring reports (`_compute_posthoc_harmonics`, 1.2.4; before, on the last iteration's samples except in ISOFIT `original` mode).
-- `isoster/sampling.py`: vectorized ellipse sampling via `scipy.ndimage.map_coordinates`.
+- `isoster/sampling.py`: vectorized ellipse sampling via `scipy.ndimage.map_coordinates`, the
+  reference read and the path for eccentric-anomaly sampling, in-loop ISOFIT, gradient rings
+  and forced photometry; the default free-fit iteration reads its ring inside the compiled
+  `numba_kernels.ring_iteration` instead (see "Compiled ring iteration").
   Cubic B-spline by default since 1.1.0 (`IsosterConfig.sampling_interpolation="cubic"`;
   `"bilinear"` restores the pre-1.1.0 read): the driver prefilters the image once
   (`prepare_sampling_image`) and passes the spline coefficients plus
@@ -98,7 +102,7 @@ outside the public docs tree.
 - `isoster/utils.py`: serialization to/from FITS and Astropy tables.
 - `isoster/plotting.py`: QA visualization (`plot_qa_summary`, `plot_qa_summary_extended`, `plot_comparison_qa_figure`). Multi-method comparison figures support three auto-detected layout modes (solo, 1v1, 3-way), cross-method PA anchoring, errorbars, stop-code markers, mask overlays, contour-gated isophote overlays, model iso-brightness contours, and optional asinh SB-profile scaling with an intensity-zero reference line. Isophote contours dispatch by tool and harmonic convention: isoster phi-mode uses image-azimuth contours, isoster EA/psi-mode and photutils use eccentric-anomaly contours, and AutoProf deliberately falls back to pure ellipses until its coefficient scale is ported. `build_method_profile()` standardizes isophote lists or array dicts into a common profile format. `METHOD_STYLES` provides default visual styles for isoster/photutils/autoprof.
 - `isoster/cli.py`: command-line interface entry point.
-- `isoster/numba_kernels.py`: optional Numba-accelerated kernels with NumPy fallback, and `ring_iteration`, the compiled routine that does one whole iteration of the ring fit (1.4.1; see "Compiled ring iteration"), and `ring_intensity_error`, one call per ring for `intens_err_with_geometry` (1.6.0).
+- `isoster/numba_kernels.py`: Numba kernels, each with a NumPy fallback that runs when numba cannot be imported or `NUMBA_DISABLE_JIT=1` (numba is a required dependency since 1.4.1; the compiled ring iteration halved the default fit's time then, median ratio 0.51 on SGA-2020 galaxies, `docs/publication/reference/2026-12-02-speed-review.md`), and `ring_iteration`, the compiled routine that does one whole iteration of the ring fit (1.4.1; see "Compiled ring iteration"), and `ring_intensity_error`, one call per ring for `intens_err_with_geometry` (1.6.0).
 - `isoster/intensity_error.py`: `intens_err_with_geometry` (1.6.0): the interpolation kernel as pixel weights, the geometry derivatives, the NumPy reference `intensity_error_numpy` and the dispatcher `intensity_error_with_geometry`, which calls the compiled kernel when numba is available. See "Gradient error and ring statistics" below and `docs/03-algorithm.md`, "Intensity error with the geometry refit".
 - `isoster/output_paths.py`: output directory and file path construction helpers.
 - `isoster/optimize.py`: compatibility facade re-exporting driver/fitting APIs.
@@ -125,7 +129,8 @@ outside the public docs tree.
     optional jagged per-band lists (`intens_per_band` /
     `phi_per_band` / `variances_per_band`) populated only under
     `loose_validity=True`. `n_valid_per_band` is always populated.
-    The shared-validity path is byte-identical to Stage 1; the
+    The shared-validity path was left byte-identical to Stage 1 when
+    loose validity was added (later releases changed it); the
     loose-validity path uses the numba-JIT
     `build_joint_design_matrix_jagged` builder (with a NumPy fallback),
     and since 1.5.3 the compiled loose routines of "Compiled multi-band
@@ -229,7 +234,7 @@ outside the public docs tree.
 `fit_image` selects exactly one mode in this priority order:
 
 1. `template` provided -> template-based forced photometry (`_fit_image_template_forced`).
-2. Otherwise -> regular iterative fitting (central pixel, anchor isophote, optional inward growth, outward growth).
+2. Otherwise -> regular iterative fitting (anchor isophote, optional inward growth, central pixel, outward growth; the central pixel is read after the inward growth at the innermost fitted ring's centre since 1.6.0).
 
 (`template_isophotes` is supported as a deprecated alias for `template`).
 
@@ -249,7 +254,8 @@ geometry solve. The intensity reduction is its own and differs from regular mode
   harmonic model.
 - `integrator='adaptive'` is treated as the mean, `sclip_low` / `sclip_high`
   are ignored (only `sclip` and `nclip` apply), and `fflag` is not tested, so
-  stop code 1 does not occur. A ring with no valid sample gets stop code 3.
+  stop code 1 does not occur. A ring with fewer than 6 samples gets stop code 3 and
+  `valid=False` (1.6.0; before, only a ring with no valid sample).
 - The 1.2.0 `maxgerr` rule is not applied: a harmonic is the measured value or
   `NaN` (below), never a withheld zero.
 - `intens_err_with_geometry` (1.6.0) has no geometry term, since the geometry is
@@ -353,7 +359,8 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
   `None` or a boolean array of the image's shape. Cubic and bilinear reads, fits with and
   without a variance map, and `isofit_mode='original'` are covered.
 - **When it is not.** Eccentric-anomaly sampling, `simultaneous_harmonics=True` with
-  `isofit_mode='in_loop'`, an integer or float mask, a bilinear read of an image that is not
+  `isofit_mode='in_loop'`, an integer or float mask in a direct call of `fit_isophote`
+  (`fit_image` hands every mask over as boolean since 1.6.0), a bilinear read of an image that is not
   native float64 (float32, or a big-endian array taken straight from a FITS file; the cubic
   read is not affected, its coefficients are always float64), a variance map passed to `fit_isophote`
   without `variance_map_prepared=True`, and no numba. These keep the separate functions
@@ -371,7 +378,9 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
   and the fitted coefficients with `numpy.linalg.lstsq` to 1e-14 of the scatter; a whole fit
   agrees to a median of 1e-13 of the reported errors, not bit for bit. Forced photometry on a
   free fit's own rings reproduces its harmonics to rounding for the same reason. Without
-  numba the results are those of 1.4.0, bit for bit.
+  numba the separate functions run, so a fit agrees with the compiled one to the rounding
+  above (in 1.4.1 that meant the 1.4.0 results bit for bit; later releases changed both
+  paths alike).
 - **Evidence and limits**: `docs/publication/reference/2026-12-02-speed-review.md`.
 
 ### Compiled multi-band iteration
@@ -491,7 +500,9 @@ band): the array to read, the pixels, the order, the masks, the variances.
   the reported errors, largest 3.9e-4 on the 96 SGA three-band fits), which is less than
   1.5.0 itself moves when the images are changed by 1e-13. `harmonic_deviations` moves the
   stored harmonics by at most 3.4e-13 of their error on those fits and nothing else.
-  Without numba the results are those of 1.5.0, bit for bit.
+  Without numba the separate functions run, which then gave the 1.5.0 results bit for
+  bit; later releases (1.6.0) changed both paths alike, so the two still agree to the
+  rounding above.
 - **Evidence and limits**: `docs/publication/reference/2026-12-03-multiband-speed.md` (1.5.1)
   and `2026-12-03-multiband-speed-part-2.md` (1.5.2).
 
@@ -638,8 +649,8 @@ uncertainty; it is exactly 1.00x only for uniform variance.
 are byte-identical before and after this fix, so one might expect only the error bars to
 change. That is not quite true: `gradient_error` also gates two control-flow decisions in
 `fitting.compute_gradient` that select *which* ring's gradient gets reported — the
-`need_second_gradient` decision (`isoster/fitting.py:1072`) and the final baseline-selection
-override (`isoster/fitting.py:1107`), both of which compare a candidate gradient, or its
+`need_second_gradient` decision and the final slope guard that replaces a too-shallow
+gradient by 0.8 times the previous one (status `GRADIENT_SLOPE_GUARD`), both of which compare a candidate gradient, or its
 relative error, against a threshold. A corrected — typically larger — error can therefore
 push a borderline case across one of these thresholds and change which baseline (one-step
 or two-step) is reported, and hence the numeric gradient value itself, not only its
@@ -742,7 +753,7 @@ Each isophote row includes geometry/intensity fields and optional blocks dependi
 - Harmonic deviations (`compute_deviations` or `simultaneous_harmonics`): `a{n}`, `b{n}`, `a{n}_err`, `b{n}_err` for requested `harmonic_orders`.
 - Full aperture photometry (`full_photometry` or `debug`): `tflux_e`, `tflux_c`, `npix_e`, `npix_c`.
 - CoG (`compute_cog` in regular mode): `cog`, `cog_annulus`, `area_annulus`, `flag_cross`, `flag_negative_area`, `flag_cog_interpolated`. Since 1.2.4 `area_annulus` is the area a ring adds beyond the largest ellipse inside it (never negative, and a ring after a shrunken one is not counted twice), and a NaN central pixel no longer turns the whole curve NaN. Since 1.6.0 any ring without a finite intensity inside the last measured ring takes the intensity interpolated in sma (`cog.fill_unmeasured_intensities`, shared with `cog_mb`) and is flagged in `flag_cog_interpolated` (`flag_cog_interpolated_<b>` in multi-band).
-- Debug diagnostics (`debug`): `ndata`, `nflag`, `grad`, `grad_error`, `grad_r_error`, `grad_harmonic` (1.4.0: the centred gradient that normalizes the harmonics; NaN where they are not measured).
+- Debug diagnostics (`debug`): `ndata`, `nflag`, `grad`, `grad_error`, `grad_r_error`, `grad_harmonic` (1.4.0: the centred gradient that normalizes the harmonics; NaN where they are not measured), `intens_fit_intercept` (1.6.0: the harmonic fit's constant term, the reported intensity before 1.6.0) and `intens_err_fixed_geometry` (1.6.0: the shared-pixel part of `intens_err_with_geometry`).
 - Automatic LSB geometry lock (`lsb_auto_lock`): per-isophote `lsb_locked` (bool) and a single `lsb_auto_lock_anchor=True` marker on the first locked isophote (`False` everywhere else, including inward isophotes and the central pixel, so the schema is uniform). Top-level result dict also gains `lsb_auto_lock`, `lsb_auto_lock_sma`, `lsb_auto_lock_anchor_sma` (the true geometry anchor, which the marker does not identify), and `lsb_auto_lock_count`.
 - Outer regularization (`use_outer_center_regularization`): the top-level result dict gains `use_outer_center_regularization` (echo) and nothing else. No per-isophote fields are added. The reference keys `outer_reg_x0_ref`, `outer_reg_y0_ref`, `outer_reg_eps_ref`, `outer_reg_pa_ref` of 1.2.x were removed in 1.3.0.
 

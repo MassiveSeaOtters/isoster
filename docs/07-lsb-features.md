@@ -538,7 +538,7 @@ regularization, single- and multi-band, with and without a variance
 map), that bright rings are not damped, and that the removed options
 raise.
 
-The full suite collects 1326 tests (5 deselected) as of 2026-12-01; regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
+The full suite collects 1870 tests (5 deselected, 1865 selected) as of 2026-12-04 (isoster 1.6.0); regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
 
 ## 7. Future work
 

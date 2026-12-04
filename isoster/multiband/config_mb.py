@@ -94,11 +94,13 @@ class IsosterConfigMB(BaseModel):
     )
     reference_band: str = Field(
         ...,
-        description="Name of the band used for diagnostic and driver scalar "
-        "decisions: ``sma0`` initial-guess fallback, first-isophote-retry "
-        "intensity interpretation, single-scalar gradient/SNR for QA "
-        "plotting. Must be one of ``bands``. Does not affect joint geometry "
-        "or per-band intensity columns.",
+        description="Name of the band used for driver scalar decisions: ``sma0`` "
+        "initial-guess fallback, first-isophote-retry intensity interpretation, the "
+        "image and mask of the first-isophote moment rescue, single-scalar "
+        "gradient/SNR for QA plotting. Must be one of ``bands``. Under the default "
+        "harmonic_combination='joint' it does not affect the joint geometry or the "
+        "per-band intensity columns; under harmonic_combination='ref' the geometry, "
+        "the gradient and its maxgerr test come from this band alone.",
     )
     band_weights: Optional[Union[Dict[str, float], List[float]]] = Field(
         default=None,
@@ -681,9 +683,8 @@ class IsosterConfigMB(BaseModel):
                 f"`fix_per_band_background_to_zero` has been renamed to "
                 f"`fit_per_band_intens_jointly` with inverted polarity. "
                 f"Replace `fix_per_band_background_to_zero={old!r}` with "
-                f"`{new}`. See Section 6 of "
-                f"docs/agent/plan-2026-04-29-multiband-feasibility.md "
-                f"for the rationale."
+                f"`{new}`. See `fit_per_band_intens_jointly` in "
+                f"docs/10-multiband.md for the rationale."
             )
         # Options removed in 1.3.0 raise the same error as in single-band.
         return _reject_removed_options(data)

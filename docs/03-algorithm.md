@@ -27,7 +27,7 @@ Mode selection priority is:
 
 ## Sampling and Angle Spaces
 
-`extract_isophote_data` uses `map_coordinates` to sample intensities along ellipse coordinates computed by `compute_ellipse_coords`.
+`extract_isophote_data` uses `map_coordinates` to sample intensities along ellipse coordinates computed by `compute_ellipse_coords`. It is the reference read. A default free-fit iteration (polar-angle sampling, no in-loop ISOFIT, numba available) does not call it: one compiled call, `numba_kernels.ring_iteration` (1.4.1), reads the ring with the same interpolation, drops the same samples, clips, and solves the five-term fit through its normal equations; the samples agree with `map_coordinates` to about 1e-15 relative on float64 input. See `docs/04-architecture.md`, "Compiled ring iteration", for when each path runs.
 
 Sampling density:
 
@@ -75,9 +75,11 @@ The returned structure is `IsophoteData(angles, phi, intens, radii, variances)` 
      on iteration 0 and reused for subsequent iterations. It is re-evaluated if
      convergence stalls (3 iterations without amplitude improvement), when the cached
      gradient has no error estimate, and after a first failed gradient check (step 6). Measured on the
-     reference fit: **60 gradient evaluations against 414** for the classical path, a
-     median wall-clock saving of 24% (IQR 23.0-24.1%) over eighteen sessions. The
-     iteration count is unchanged; the saving is in sampling passes per iteration.
+     reference fit: **61 gradient evaluations against 423** for the classical path, a
+     median wall-clock saving of 21% (IQR 20.0-21.6%) over eighteen sessions (archived
+     with isoster 1.1.0 on 2026-10-11; the counts reproduce on 1.5.3, the times are to be
+     re-measured on 1.6.0). The iteration count is essentially unchanged (424 against 423);
+     the saving is in sampling passes per iteration.
      See `docs/technical/1.3-why-fast.md`, whose numbers are produced and checked by
      `benchmarks/draft_timings/`.
 6. Apply gradient quality checks (outward mode only):
@@ -103,7 +105,7 @@ With the default `geometry_update_mode="largest"`, the dominant first/second har
 - max index `0` (`A1`) -> center shift (minor-axis direction component).
 - max index `1` (`B1`) -> center shift (major-axis direction component).
 - max index `2` (`A2`) -> position-angle update.
-- max index `3` (`B2`) -> ellipticity update with bounds/wrap handling.
+- max index `3` (`B2`) -> ellipticity update with bounds/wrap handling: the new eps is capped at 0.95, a negative eps is reflected (and the PA turned by 90°), and an eps of exactly 0 becomes 0.05.
 
 Constraint flags (`fix_center`, `fix_pa`, `fix_eps`) zero the corresponding harmonic terms in the dominance selection step.
 
@@ -159,7 +161,7 @@ When `variance_map` is provided to `fit_image`, all harmonic fits switch to WLS:
 
 **Reported intensity** (1.6.0, decision 1): the average of the samples that survive clipping, as photutils reports it (`_ring_average`). Mean integrator: the inverse-variance weighted mean `Σ(I_i/σ²_i) / Σ(1/σ²_i)` with a variance map, with `intens_err = sqrt(1 / Σ(1/σ²_i))`; the plain mean without one, with `intens_err = rms / sqrt(N)` (rms: scatter about the harmonic model). Median integrator: the median, with `intens_err = sqrt(π N / (2 (Σ 1/σ_i)²))` with a variance map and `sqrt(π/2) rms / sqrt(N)` without. Before 1.6.0 the mean integrator reported the constant term `I0` of the harmonic fit (error `sqrt(C[0,0])` under WLS). On a complete, evenly sampled ring the two agree to rounding; on a partial ring (masked, clipped or off the image) they do not: the constant term extrapolates the five-term model over the missing arc, the mean describes the arc that was measured. `I0` stays in the debug output as `intens_fit_intercept`, and the column `usable_fraction` gives the measured share of the ring: samples kept after masking, the image edge and clipping, over the `max(64, int(2πa))` sample positions of the full ring. Clipped samples count as unusable because the column describes exactly the samples behind the reported number (`ndata` and `nflag` in the debug output separate clipping from masking). See `docs/04-architecture.md`, "Gradient error and ring statistics".
 
-The OLS path is byte-identical when `variance_map=None`. All WLS branches are gated by `if variances is not None`.
+Without a variance map no weighted branch is entered: all WLS branches are gated by `if variances is not None`.
 
 The WLS error propagation above was cross-checked against the autoprof variance-map derivation (internal review record, not part of the public docs tree).
 
@@ -254,7 +256,7 @@ Canonical user-facing reference: `docs/01-user-guide.md`.
 
 ## Current Caveats
 
-- Since 1.4.1 the read, masking, clipping and five-term fit of each iteration run in one compiled routine (`numba_kernels.ring_iteration`) when numba is installed and the ring is sampled in polar angle. It solves the normal equations where the separate functions use an SVD-based solve, so the two agree to rounding (median shift 1e-13 of the reported errors), not bit for bit. A fit therefore depends at that level on whether numba is installed, as it already did in 1.4.0 through the smaller kernels. On rings that have not settled (outer rings whose geometry still jumps between iterations, or that oscillate between two states) the iteration amplifies any such difference: an image changed in its 13th digit moves those rings as much as the change of routine does. See `docs/04-architecture.md`, "Compiled ring iteration".
+- Since 1.4.1 the read, masking, clipping and five-term fit of each iteration run in one compiled routine (`numba_kernels.ring_iteration`) when numba is installed and the ring is sampled in polar angle. It solves the normal equations where the separate functions use an SVD-based solve without a variance map (with one they also solve the weighted normal equations, with the sums in another order), so the two agree to rounding (median shift 1e-13 of the reported errors), not bit for bit. A fit therefore depends at that level on whether numba is installed, as it already did in 1.4.0 through the smaller kernels. On rings that have not settled (outer rings whose geometry still jumps between iterations, or that oscillate between two states) the iteration amplifies any such difference: an image changed in its 13th digit moves those rings as much as the change of routine does. See `docs/04-architecture.md`, "Compiled ring iteration".
 - Since 1.5.1 the multi-band fit has the same kind of routine (`numba_kernels_mb.joint_ring_iteration`) on its default path (shared validity, one mask for all bands, joint solve with co-fitted intercepts). The separate joint fit already solved the normal equations, so only the order of the sums changes; results agree with 1.5.0 to rounding and a multi-band fit likewise depends at that level on whether numba is installed. Since 1.5.2 its clipping, its gradient rings and its harmonics are compiled too: the first two exactly (their sums are taken in NumPy's order), the harmonics to rounding. See `docs/04-architecture.md`, "Compiled multi-band iteration".
 - Central regularization uses `previous_geometry` propagated by regular `fit_image` outward/inward growth when enabled.
 - In `compute_gradient`, both linear and multiplicative growth use `/ delta_r` normalization (where `delta_r = step` for linear or `sma * step` for multiplicative).
