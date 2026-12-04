@@ -51,7 +51,8 @@ def main(prefix, amplitude, reference_prefix, seed):
 
     print(
         f"isoster {isoster.__version__} at {isoster.__file__}; numba available: {numba_kernels.NUMBA_AVAILABLE}; "
-        f"images perturbed by {amplitude:g} (relative), seed {seed}"
+        f"images perturbed by {amplitude:g} (relative), seed {seed}; bands {sga_check_mb.BANDS}; "
+        f"loose_validity {sga_check_mb.LOOSE_VALIDITY}; one mask copy per band {sga_check_mb.PER_BAND_MASKS}"
     )
     galaxies = pd.read_csv(reference_prefix + "_galaxies.csv").galaxy.tolist()
     with ProcessPoolExecutor(max_workers=8) as pool:

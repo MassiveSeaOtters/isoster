@@ -152,7 +152,8 @@ def run_fit(prefix, mode):
     from isoster import numba_kernels
 
     print(
-        f"isoster {isoster.__version__} at {isoster.__file__}; numba available: {numba_kernels.NUMBA_AVAILABLE}; mode {mode}"
+        f"isoster {isoster.__version__} at {isoster.__file__}; numba available: {numba_kernels.NUMBA_AVAILABLE}; mode {mode}; "
+        f"bands {BANDS}; loose_validity {LOOSE_VALIDITY}; one mask copy per band {PER_BAND_MASKS}"
     )
     folder = Path(os.environ["SGA_ISOSTER_ROOT"]) / "data" / "demo"
     galaxies = sorted(
