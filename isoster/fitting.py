@@ -77,6 +77,10 @@ def compute_central_regularization_penalty(current_geom, previous_geom, sma, con
     return penalty
 
 
+#: Fewest usable samples a ring needs after clipping: one more than the five
+#: terms of the geometry fit. Fewer give stop code 3, in free and forced fits.
+MIN_RING_SAMPLES = 6
+
 # Built once: forced photometry is called per isophote, and constructing a
 # Pydantic model in that loop would be wasteful.
 _DEFAULT_GRADIENT_CONFIG = IsosterConfig()
@@ -228,6 +232,14 @@ def extract_forced_photometry(
             # mean's for Gaussian noise (Gaussian-asymptotic factor,
             # mirroring the multiband H4 formula; review M12)
             intens_err *= np.sqrt(np.pi / 2.0)
+        if len(intens) < 2:
+            # One sample has no scatter to measure; 0.0 would read as certainty.
+            intens_err = np.nan
+
+    # Like a free fit, a ring needs MIN_RING_SAMPLES usable samples after clipping
+    # (stop code 3 otherwise). Its statistic is still reported, from the samples
+    # there are, but the ring is flagged and its harmonics are not measured.
+    too_few_samples = len(intens) < MIN_RING_SAMPLES
 
     result = {
         "x0": x0,
@@ -246,9 +258,9 @@ def extract_forced_photometry(
         "tflux_c": np.nan,
         "npix_e": 0,
         "npix_c": 0,
-        "stop_code": 0,
+        "stop_code": 3 if too_few_samples else 0,
         "niter": 0,
-        "valid": True,
+        "valid": not too_few_samples,
         # The model renderer reads this to draw the harmonics in the basis they were fitted in.
         "use_eccentric_anomaly": use_eccentric_anomaly,
     }
@@ -293,7 +305,9 @@ def extract_forced_photometry(
         )
 
     harmonic_gradient = None
-    if include_harmonics:
+    if include_harmonics and too_few_samples:
+        result.update(_unmeasured_harmonic_fields(harmonic_orders))
+    elif include_harmonics:
         # The Bender denominator is the centred gradient measured for that
         # purpose (see compute_harmonic_gradient), the same one the free fit
         # uses, on rings read and clipped the way this ring was (gradient_config
@@ -503,8 +517,10 @@ def compute_parameter_errors(
     Returns:
         Tuple of (x0_err, y0_err, eps_err, pa_err)
     """
-    # Guard against zero/None gradient to prevent division errors
-    if gradient is None or abs(gradient) < 1e-10:
+    # No errors without a usable gradient. The test is for zero or a non-finite
+    # value only: a fixed floor such as 1e-10 is a flux level, and in small flux
+    # units (an image in erg/s/cm^2/Hz, say) it zeroed the errors of real rings.
+    if gradient is None or not np.isfinite(gradient) or gradient == 0:
         return 0.0, 0.0, 0.0, 0.0
     # Guard against too few data points for the harmonic model (5 params)
     if len(intens) <= 5:
@@ -1200,7 +1216,8 @@ def compute_aperture_photometry(image, mask, x0, y0, sma, eps, pa):
     else:
         valid = np.ones_like(data, dtype=bool)
 
-    valid &= ~np.isnan(data)
+    # fit_image turns infinite pixels into NaN; a direct caller may not have.
+    valid &= np.isfinite(data)
 
     # Calculate metrics
     tflux_c = np.sum(data[mask_c & valid])
@@ -1443,9 +1460,10 @@ def fit_isophote(
     # (numba_kernels.ring_iteration) when the ring is sampled in polar angle and the
     # inputs are plain arrays; anything else keeps the separate functions below, which
     # are also the reference the compiled call is tested against.
-    # ponytail: an integer or float mask, an image that is not native float64 when read
-    # bilinearly, and a variance map not validated by fit_image take the slower path;
-    # convert them once in fit_image if that ever matters.
+    # fit_image hands every mask over as boolean and every integer image as float64. An
+    # image that is float32 or not in native byte order when read bilinearly, and a
+    # variance map not validated by fit_image, take the slower path: converting them
+    # would change their fits at the level of rounding.
     compiled_iteration = (
         ring_iteration is not None
         and not use_eccentric_anomaly
@@ -1614,7 +1632,7 @@ def fit_isophote(
                     )
                 return res
 
-        if len(intens) < 6:
+        if len(intens) < MIN_RING_SAMPLES:
             stop_code = 3  # STOP_CODE 3: Too few points (need ≥6 for 5-parameter harmonic fit)
             break
 
@@ -1645,10 +1663,23 @@ def fit_isophote(
         use_isofit_in_loop = use_isofit_this_iter and isofit_mode == "in_loop"
         if use_isofit_in_loop:
             coeffs, cov_matrix = fit_all_harmonics(angles, intens, harmonic_orders, variances=variances)
+            if cov_matrix is None:
+                # The joint solve is singular and returned placeholder zeros, which
+                # would pass the convergence test with intens 0. Fit the five terms
+                # alone for this iteration, as when there are too few points.
+                use_isofit_in_loop = False
+        if use_isofit_in_loop:
+            pass
         elif kernel_fit is not None:
             coeffs, cov_matrix = kernel_fit[4], kernel_fit[5]
         else:
             coeffs, cov_matrix = fit_first_and_second_harmonics(angles, intens, variances=variances)
+        if cov_matrix is None:
+            # The five-term solve itself is singular: its zero harmonics are a
+            # placeholder, not a measurement, and must not count as converged. The
+            # samples cannot constrain the model, the case of too few points.
+            stop_code = 3
+            break
         y0_fit = coeffs[0]
         A1, B1, A2, B2 = coeffs[1], coeffs[2], coeffs[3], coeffs[4]
 

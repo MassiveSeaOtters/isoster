@@ -1557,7 +1557,9 @@ def _compute_parameter_errors_from_joint(
     helper is then not called at all. Same role as the ``residual_variance=``
     keyword on single-band ``compute_parameter_errors``.
     """
-    if cov_full is None or gradient is None or abs(gradient) < 1e-10:
+    # Zero or non-finite gradient only: a fixed floor such as 1e-10 is a flux
+    # level, and in small flux units it zeroed the errors of real rings.
+    if cov_full is None or gradient is None or not np.isfinite(gradient) or gradient == 0:
         return 0.0, 0.0, 0.0, 0.0
     # `intens_per_band` may be a rectangular ndarray (shared validity)
     # or a list of jagged per-band arrays (loose validity). Both shapes
@@ -2538,6 +2540,13 @@ def fit_isophote_mb(
                         best_geometry = _best_iteration_row(**best_row_inputs)
                         best_geometry["stop_code"] = 3
                         best_geometry["niter"] = niter
+                        # Stamped here like the other early returns, which
+                        # bypass the end-of-fit n_valid_<b> stamping (M13).
+                        _stamp_n_valid_per_band(
+                            best_geometry,
+                            bands,
+                            last_n_valid_per_band if best_n_valid_per_band is None else best_n_valid_per_band,
+                        )
                         return best_geometry
                     stop_code = 3
                     break
@@ -2710,6 +2719,14 @@ def fit_isophote_mb(
                     integrator=config.integrator,
                     per_band_gradients=geometry_gradients,
                 )
+
+        if cov_full is None:
+            # The harmonic solve was singular and returned placeholder zeros,
+            # which would pass the convergence test as a perfect ellipse. The
+            # samples cannot constrain the model, the case of too few points
+            # (single-band parity).
+            stop_code = 3
+            break
 
         A1 = float(coeffs[n_bands])
         B1 = float(coeffs[n_bands + 1])
@@ -4310,18 +4327,19 @@ def extract_forced_photometry_mb(
         "npix_e": 0,
         "npix_c": 0,
     }
-    if debug:
-        # Under loose validity the bands no longer share one kept set, so
-        # ``ndata`` reports the total across bands and ``nflag`` the total
-        # rejected; ``n_valid_<b>`` below carries each band's own count.
-        if loose_validity:
-            attempted = data.n_samples * len(band_list)
-            kept = int(sum(arr.size for arr in intens_c))
-            geom["ndata"] = kept
-            geom["nflag"] = attempted - kept
-        else:
-            geom["ndata"] = data.valid_count
-            geom["nflag"] = data.n_samples - data.valid_count
+    # Written on every row, debug or not, like the fitted rows, the central pixel
+    # and the empty rows: a column present on only some rows is masked in FITS.
+    # Under loose validity the bands no longer share one kept set, so ``ndata``
+    # reports the total across bands and ``nflag`` the total rejected;
+    # ``n_valid_<b>`` below carries each band's own count.
+    if loose_validity:
+        attempted = data.n_samples * len(band_list)
+        kept = int(sum(arr.size for arr in intens_c))
+        geom["ndata"] = kept
+        geom["nflag"] = attempted - kept
+    else:
+        geom["ndata"] = data.valid_count
+        geom["nflag"] = data.n_samples - data.valid_count
 
     # Asymptotic Gaussian factor for the median's standard error
     # relative to the mean's: sqrt(π/2) ≈ 1.2533 (review fix H4).
