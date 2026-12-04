@@ -59,7 +59,7 @@ The returned structure is `IsophoteData(angles, phi, intens, radii, variances)` 
 2. Sigma-clip sampled profile (`sigma_clip`).
 3. Early quality exits:
    - stop code `1` when `actual_points < total_points * (1.0 - fflag)`.
-   - stop code `3` when `len(intens) < 6`.
+   - stop code `3` when `len(intens) < 6` (or the harmonic solve is singular); the ring then reports its best earlier iteration if there is one, NaN otherwise (see the user guide, "What a code-3 row reports").
 4. Fit first/second harmonics by least squares.
 5. Compute radial gradient using offset SMA sampling.
    - **Both rings clipped alike** (1.6.0): the ring at `sma` + step (and at `sma` + 2 steps
@@ -181,7 +181,7 @@ Current `isoster` fitting emits:
 - `0`: success
 - `1`: too many flagged points
 - `2`: max-iteration fallback (best-so-far geometry)
-- `3`: too few points
+- `3`: an iteration ran out of usable samples (the row reports the best earlier iteration, if any)
 - `-1`: gradient-related failure; also an invalid central pixel (`sma = 0` row masked, non-finite, or outside the image)
 
 

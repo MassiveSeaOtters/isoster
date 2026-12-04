@@ -593,12 +593,24 @@ This section is the canonical stop-code reference for the current `isoster` impl
 | `0` | Success | Converged fit, or successful forced extraction | Keep |
 | `1` | Too many sigma-clipped samples | `actual_points < total_points * (1.0 - fflag)`, both counted after masked samples are removed | Mask the contaminant or adjust clipping; treat cautiously |
 | `2` | Max-iteration fallback | Reached `maxit` without convergence criterion | Keep with caution; geometry is best-so-far |
-| `3` | Too few points | `< 6` valid points for harmonic fit, or a singular harmonic solve (1.6.0) | Discard this radius |
+| `3` | Ran out of usable samples | An iteration kept `< 6` samples after masking, the image edge and clipping, or its harmonic solve was singular (1.6.0); the ring stops there. The code says how the ring ended, not that the reported row is short of samples: see the note below | Discard this radius |
 | `-1` | Gradient failure | Gradient checks fail (or zero gradient) | Treat as boundary/failure |
 
 ### Notes by Path
 
 - Regular mode (`fit_isophote`) emits `0`, `1`, `2`, `3`, `-1`.
+- **What a code-3 row reports** (C18, 1.6.0). The trial ellipse of a later iteration can
+  walk into a mask or off the image after an earlier iteration had become the best one.
+  The row then reports that earlier iteration: a finite `intens`, its own `ndata` (at
+  least 6; debug output) and `usable_fraction`. Without such an iteration the row is NaN,
+  and its `usable_fraction` is the share of the ring that was usable when the ring
+  stopped. Measured on single-band Sersic mocks whose rings run into masks or the image
+  edge (`outputs/benchmark_prepaper_fixes/u3/e_stop3_quality.py`, 197 code-3 rows with an
+  intensity), these rows lie a median 7.4 % from the true intensity (converged rows 0.71 %,
+  code-2 rows at similar radii 12.3 %) and a median 238 error bars away (converged rows
+  7.0): their geometry is a snapshot of a fit that was still moving and their `intens_err`
+  does not know it. The label was therefore kept as a failure code; it is not one of the
+  acceptable codes that seed the next ring.
 - In regular `fit_image` growth, stop codes `0`, `1`, and `2` are treated as acceptable for outward/inward propagation.
 - `fit_central_pixel` emits `0` for a usable center and `-1` for a masked, non-finite or out-of-image center.
 - Forced extraction (`extract_forced_photometry`) emits `0` or `3`. Since 1.6.0 it applies

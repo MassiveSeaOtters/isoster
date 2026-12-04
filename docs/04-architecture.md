@@ -668,7 +668,7 @@ Stop codes currently emitted by core `isoster` fitting paths are:
 - `0`: converged / successful forced extraction.
 - `1`: too many sigma-clipped samples (`actual_points < total_points * (1.0 - fflag)`; masked samples are removed during sampling and do not count). Not emitted in forced mode.
 - `2`: reached `maxit` without convergence; best-so-far geometry fallback.
-- `3`: too few points (`< 6`) for first/second harmonic fit.
+- `3`: an iteration kept too few points (`< 6`) for the first/second harmonic fit, or its solve was singular. The ring stops; the row reports the best earlier iteration (finite intensity, that iteration's `ndata` and `usable_fraction`) or NaN when there was none. In forced photometry the ring itself has fewer than six samples. Multi-band: the same, plus fewer than two surviving bands under loose validity and a dropped reference band in `ref` mode.
 - `-1`: gradient-related failure (a gradient of exactly zero stops at once); also the `sma = 0` central row when its pixel is masked, non-finite (1.2.4), or outside the image.
 
 Canonical user-facing stop-code documentation lives in `docs/01-user-guide.md`.
