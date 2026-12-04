@@ -16,7 +16,7 @@ dependencies = [
     "matplotlib",
     "pyyaml",
     "pydantic>=2.0",
-    # the compiled ring iteration (isoster/numba_kernels.py); the fit runs without it at half the speed
+    # the compiled ring iteration (isoster/numba_kernels.py); the fit runs without it, more slowly
     "numba>=0.60",
 ]
 

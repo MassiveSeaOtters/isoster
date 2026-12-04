@@ -6,6 +6,9 @@ on:
       - main
     paths:
       - "docs/**"
+      # The pages describe the package: a change to the code is exactly when a
+      # page can turn stale, so it rebuilds and re-checks the site too.
+      - "isoster/**"
       - ".github/workflows/docs.yml"
       - "benchmarks/draft_timings/**"
       - "benchmarks/performance/reference_speedup.json"
