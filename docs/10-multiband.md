@@ -260,6 +260,29 @@ pre-merge review pass.
     outward switch triggers (`sampling_cubic_max_relative_rms`,
     `sampling_cubic_min_snr`) remain single-band only.
 
+15. **No `intens_err_with_geometry_<b>` yet (1.6.0).** Single-band rows carry
+    `intens_err_with_geometry`, an error of the ring average that includes the
+    samples' shared pixels and the response of the average to the refitted
+    geometry (`docs/03-algorithm.md`, "Intensity error with the geometry
+    refit"). `intens_err_<b>` keeps the photutils meaning and is too small in
+    the same way as single-band `intens_err`. The reviewer's multi-band fits with
+    correct variance maps read 0.52–0.88 of the actual scatter: the joint
+    geometry is better constrained than a single band's, so the missing geometry
+    term is smaller, but it is still missing. The multi-band form is derived in
+    the research note (`outputs/research_intens_err/note-intensity-error.md`,
+    section 10) but not implemented. The ring positions, and so the
+    interpolation kernel, are shared by all bands. Each band has its own
+    surviving samples, weights and noise level, so the fixed-geometry part is
+    the single-band one, band by band. The geometry, however, zeroes the shared
+    harmonics of the stacked solve. Its linear response therefore runs through
+    that solve's map from all bands' samples, with each band's radial gradient
+    (`grad_harmonic_<b>`) entering the response. Unlike single-band, the
+    gradient does not cancel: a band with a steep profile inherits more of the
+    geometry's noise. That needs its own compiled routine per ring next to
+    `numba_kernels_mb.joint_ring_iteration`. Rings whose shape is fully fixed
+    and forced multi-band rows would need only the per-band fixed-geometry part.
+    Recorded as future work.
+
 ## What it does
 
 `isoster.multiband.fit_image_multiband` fits elliptical isophotes

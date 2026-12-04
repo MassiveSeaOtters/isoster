@@ -163,6 +163,53 @@ The OLS path is byte-identical when `variance_map=None`. All WLS branches are ga
 
 The WLS error propagation above was cross-checked against the autoprof variance-map derivation (internal review record, not part of the public docs tree).
 
+## Intensity error with the geometry refit
+
+**Column** `intens_err_with_geometry` (1.6.0; `isoster/intensity_error.py`). `intens_err` keeps the photutils meaning: `rms / sqrt(N)` without a variance map, `1 / sqrt(Σ 1/σ²_i)` with one (the median's forms under the median integrator). It treats the ring's samples as independent and its ellipse as known. Neither holds. On noise draws of the reviewer's mock (research note `outputs/research_intens_err/note-intensity-error.md`), it reads 0.414 of the actual scatter of `intens` at fixed sma on complete rings, 0.176 with a quarter of the image masked and 0.0596 with half masked. Two things are missing, and both are linear in the pixel noise:
+
+1. **Shared pixels.** Each sample is a weighted sum of pixels, `s_i = Σ_p K_ip I_p`. A bilinear read has 2×2 weights. A cubic read of the prefiltered image is, seen from the pixels, the cardinal cubic spline `η(Δy) η(Δx)`, which decays by a factor 0.268 per pixel. It is truncated to the 4×4 taps of the read, which lowers the variance of a ring mean by about 1 % (research note, `validate_kernel.out`: 4×4 against 8×8 taps). Pixel indices are mirrored at the image edge as the read does. The samples' covariance is `σ² G` with `G = K S Kᵀ`: `S` is the variance map (`σ² = 1`) or the identity (white noise of unknown `σ²`). Neighbouring samples on a ring are 0.6 to 1 px apart, so they share pixels.
+2. **The geometry refit.** The fit moves the centre, ellipticity and PA until the first and second harmonics of the samples vanish. Noise that has such a component therefore moves the ellipse, and at fixed sma the average moves with it on a sloping profile.
+
+Let `w` be the averaging weights of the reported number (`f_i / Σ f` for the mean, with `f_i = 1/v_i` under a variance map and 1 without). Let `P` be the harmonic rows of the fit's linear map `M Aᵀ F`, with `M = (Aᵀ F A)⁻¹`, `A` the design of the fit and `F` its weights. Only the parameters the fit moved enter: `sin θ`, `cos θ` for the centre, `cos 2θ` for the ellipticity and `sin 2θ` for the PA. Let `D` hold the change of each sample's elliptical radius per unit change of those parameters. Linearising `P s = 0` about the converged ellipse, the noise `n` moves the geometry by `δ = −(g P D)⁻¹ P n` (`g` the radial gradient), and the average by `uᵀ n` with
+
+```
+u = w − Pᵀ b,    b = (P D)⁻ᵀ Dᵀ w
+Var = σ² uᵀ G u = V_fixed + V_geometry
+V_fixed    = σ² wᵀ G w
+V_geometry = σ² (bᵀ P G Pᵀ b − 2 bᵀ P G w)
+```
+
+The gradient cancels. With `x'`, `y'` a sample's offsets along the major and minor axes, `a` the sma and `q = 1 − eps`, the columns of `D` are
+
+```
+∂r/∂x0  = (x'/a) cos PA − (y'/(a q²)) sin PA
+∂r/∂y0  = (x'/a) sin PA + (y'/(a q²)) cos PA
+∂r/∂eps = −y'² / (q³ a)
+∂r/∂PA  = x' y' (1/q² − 1) / a
+```
+
+They hold for sampling uniform in polar angle and in eccentric anomaly alike, because sliding a sample along its ellipse does not change its elliptical radius to first order (the research note gave the polar form; checked against finite differences for both). A parameter whose column vanishes, such as the PA of a circle, is left out.
+
+- **Noise level.** With a variance map `σ² = 1`. Without one, `σ² = RSS / (tr G − tr(M Aᵀ G A))`, from the residuals of the fit of the same design to the reported samples: for correlated samples `E[RSS] = σ² tr((1 − H) G)`, with `H` the fit's hat matrix. The denominator corrects for the kernel's smoothing and for the noise the harmonic fit absorbs. It is floored at `sigma_bg²`. A pixel of the map that is not a usable variance (an outer cubic tap next to a masked hole) counts with the ring's mean sampled variance.
+- **Median.** The median is not linear in the samples. For Gaussian noise its asymptotic (Bahadur) form is linear in their signs, weighted by their densities at the median. Sheppard's formula `E[sign·sign] = (2/π) arcsin ρ` then gives `V_fixed = σ² Σ_ij arcsin(ρ_ij) / (N² mean(G_ii^(−1/2))²)`, which is `π σ²/(2N)` for independent samples. For the correlated samples of a ring the ratio of the median's variance to the mean's is 1.22–1.37, not π/2 (research note, Table 3), so the `sqrt(π/2)` rule of `intens_err` over-reports by 3–21 %. The geometry term uses the median's response weights `w_i ∝ G_ii^(−1/2)`, a refinement of the note's prototype, which used `1/N`; the two agree when the samples' variances are uniform.
+- **Which samples.** The column is computed once per ring, for the iteration the ring reports, on its samples after masking and clipping. It therefore refers to the reported (clipped, weighted) average. The design is the five-term fit, or the extended one of an ISOFIT `in_loop` fit.
+- **When nothing is refitted** (forced photometry; `fix_center`, `fix_eps` and `fix_pa` all set; rings under the LSB lock) `V_geometry = 0` and the column is the fixed-geometry part. With some parameters fixed, only the free ones enter. The central pixel is one pixel read as it is: `sqrt(variance)` with a map, `NaN` without.
+- **NaN** with fewer than six samples, for a singular fit, or when `P D` is singular. The fixed-geometry part is kept in the debug output as `intens_err_fixed_geometry`.
+- **Computation.** One compiled call per ring (`numba_kernels.ring_intensity_error`) computes the sums `Aᵀ F G F A`, `Aᵀ F G w`, `wᵀ G w`, `tr G` and the arcsin sum without forming `K`. Small, densely sampled rings (whose taps fit in a box of at most 16 pixels per sample) scatter `Kᵀ v` into a buffer of the pixels they touch. Other rings, and the median, visit the pairs of samples whose taps overlap: they are found by sorting the samples by their first tap and walking the next three columns, so every overlapping pair is found once, whatever the ring's shape (thin ellipses whose two branches touch included). Without numba the NumPy reference `intensity_error_numpy`, built on a sparse `K`, computes the same numbers (agreement 1e-9 or better in the tests).
+
+**Calibration.** The script is `outputs/benchmark_prepaper_fixes/u4/calibration.py`, and its output is `calibration_200.out` next to it. It makes 200 noise draws of the reviewer's mock (Sersic n = 1.5, r_e = 15, eps 0.4, 201×201, white noise), runs a full fit on each draw and takes the rings with 15 < sma < 60. For each ring it compares the median of the column over the draws with the actual scatter of `intens` at that sma. The median over rings of that ratio is 1.02–1.07 on complete, star-masked and edge-cut rings, 1.11–1.19 with a quarter of the image masked, and 1.06–1.12 with half masked. This holds for bilinear and cubic reads, the mean with and without a variance map, and the median. `intens_err` reads 0.36–0.57, 0.16–0.26 and 0.05–0.08 on the same rings. Eccentric-anomaly sampling and the ISOFIT `in_loop` fit, which the note did not test, read 1.00–1.06. At fixed geometry (forced photometry of a flat image, sma 3, 12 and 50, 400 draws) the ratio is 0.91–1.04. The half-masked cubic median case needed a looser rule to count a ring (present in 30 % rather than 75 % of the draws, because its first ring often restarts at a perturbed sma0 and the draws split between two sma grids); it reads 1.12 (`calibration_half_median_200.out`).
+
+**Limits.**
+
+- **Structure that is not noise inflates the error without a map.** Anything in the residuals of the five-term fit counts as noise: interpolation error of a steep core, bars, arms, dust. On a PSF-convolved mock (FWHM 3.5 px) the no-map error reads 1.69 times the actual scatter at sma 2–8 with cubic reads and about 1.0 elsewhere; bilinear reads give 4.30 at sma 2–8 and 15.2 at sma 1–2. With a variance map it reads 0.92–1.05 everywhere (research note, Table 4). The error is then conservative, not optimistic.
+- **Converged, unregularised geometry.** The geometry term assumes that the fit zeroed the harmonics. Stop code 2 rings satisfy this only approximately. The outer and central regularisation damp the geometry steps, so the geometry responds less than assumed and the term over-reports; this is not calibrated.
+- **Correlated pixel noise** (resampled coadds) is not modelled. With Gaussian-smoothed white noise of correlation length 0.5 and 1 px, the fixed-geometry part reads 0.85 and 0.56 of the actual scatter at large sma, and 0.77 and 0.38 at small sma. A per-pixel variance map does no better (0.82 and 0.52), because it says nothing about covariance (research note, section 5). A user-supplied noise-correlation kernel is future work.
+- **Rings are treated as independent.** Inner rings less than about 2 px apart share pixels, so their errors are correlated.
+- **Half rings.** The geometry term can be large (up to twice the fixed-geometry error on single rings): the centre is poorly constrained there, and that is real.
+- **Multi-band rows** do not carry the column yet: the geometry is fitted jointly, and its response differs band by band (`docs/10-multiband.md`).
+
+**Cost.** Single-band fits take 8.6–11.5 % longer (median of five alternating runs; `outputs/benchmark_prepaper_fixes/u4/timing_summary.out`), within the 15 % budget for a column computed by default, so there is no switch. See `docs/04-architecture.md`, "Gradient error and ring statistics".
+
 ## Forced and Template Modes
 
 ### Template-based forced (`template`)

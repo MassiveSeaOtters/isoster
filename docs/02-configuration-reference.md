@@ -117,7 +117,8 @@ Iteration limits and convergence criteria.
 - Without a variance map, `sigma_bg` is also a floor on the noise behind every error:
   `sigma_bg**2` on the residual variance that scales the geometry and harmonic error
   bars, and `sigma_bg` on the scatter in `intens_err` (1.6.0; single-band and
-  multi-band alike). On Sersic mocks with pixel noise 1 and `sigma_bg = 1` (`outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py`), the spread of the reported intensity over 150 noise draws was 1.78 times the median reported `intens_err` without the floor and 1.39 times with it (cubic reads; bilinear 1.96 and 1.12). With a variance map the map is the noise and
+  multi-band alike). It also floors the per-pixel noise behind the single-band
+  `intens_err_with_geometry` (1.6.0). On Sersic mocks with pixel noise 1 and `sigma_bg = 1` (`outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py`), the spread of the reported intensity over 150 noise draws was 1.78 times the median reported `intens_err` without the floor and 1.39 times with it (cubic reads; bilinear 1.96 and 1.12). With a variance map the map is the noise and
   `sigma_bg` floors no error.
 - `use_corrected_errors=True` (default) includes the radial gradient uncertainty term
   in the geometric error formulas. This correctly inflates error bars in LSB regions

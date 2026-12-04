@@ -446,7 +446,7 @@ loaded = isophote_results_from_asdf('galaxy.asdf')
 
 ### Per-Isophote Fields: Always Present
 
-These fields are included in every isophote dict regardless of configuration, with two exceptions: the central-pixel row has no `use_eccentric_anomaly`, and a ring that stops with code 1 before any iteration completed carries only the geometry, `intens`, `rms`, `intens_err` (all `NaN`), the aperture fields, `stop_code` and `niter`.
+These fields are included in every isophote dict regardless of configuration, with two exceptions: the central-pixel row has no `use_eccentric_anomaly`, and a ring that stops with code 1 before any iteration completed carries only the geometry, `intens`, `rms`, `intens_err`, `intens_err_with_geometry` (all `NaN`), the aperture fields, `stop_code` and `niter`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -458,6 +458,7 @@ These fields are included in every isophote dict regardless of configuration, wi
 | `intens` | float | Average of the samples left after clipping: the mean (inverse-variance weighted with a variance map) or, with `integrator='median'`, the median (1.6.0; the constant term of the harmonic fit before, now `intens_fit_intercept` in the debug output) |
 | `rms` | float | RMS scatter of intensity residuals |
 | `intens_err` | float | Intensity uncertainty: rms/√N without a variance map (×√(π/2) for the median; rms floored at `sigma_bg` when that is set), the error of the weighted mean `1/√(Σ 1/σ²)` with one (the median's own error under the median integrator) |
+| `intens_err_with_geometry` | float | Error of `intens` at fixed sma that matches its actual scatter over noise draws (1.6.0). It adds what `intens_err` leaves out: neighbouring samples share pixels through the interpolation, and the ellipse is refitted to the same noise. Use it for error bars on a profile; see "Which intensity error to use" below. Fixed-geometry part only in forced photometry and when the geometry is fixed or locked; `NaN` with fewer than six samples, and on the central pixel without a variance map |
 | `usable_fraction` | float | Share of the ring behind `intens` (1.6.0): samples kept after masking, the image edge and clipping over the `max(64, int(2π·sma))` sample positions of the full ring. Clipped samples count as unusable. 1.0 (or 0.0 when unusable) for the central pixel |
 | `x0_err` | float | Center x uncertainty (0.0 when `compute_errors=False`) |
 | `y0_err` | float | Center y uncertainty (0.0 when `compute_errors=False`) |
@@ -478,6 +479,16 @@ The central pixel (sma=0) and every forced-photometry row additionally include:
 | `valid` | bool | Central pixel: whether it is unmasked, finite and within image bounds. Forced row: whether the ring had any usable sample |
 
 The central pixel is the image value at the pixel nearest the centre of the innermost fitted ring (1.6.0; before, the pixel under the starting centre), or at the given centre with `fix_center=True`. Its `x0` and `y0` say which pixel was read.
+
+#### Which intensity error to use
+
+`intens_err` is the photutils error: the scatter of the ring's samples divided by √N, or the error of the weighted mean of a variance map. It assumes that the samples are independent and that the ellipse is known. Neither holds. Neighbouring samples are less than a pixel apart and blend the same pixels, and the fit moves the ellipse in response to the same noise that moves the average. Over 200 noise draws of a Sersic mock, `intens_err` is 0.36–0.57 of the actual scatter of `intens` at fixed sma on complete, star-masked and edge-cut rings, 0.16–0.26 with a quarter of the image masked and 0.05–0.08 with half masked. `intens_err_with_geometry` is 1.02–1.19 of it in all those cases, for bilinear and cubic reads, the mean and the median, with and without a variance map (`docs/03-algorithm.md`, "Intensity error with the geometry refit").
+
+- For error bars on a surface-brightness profile, and for anything that compares rings or galaxies, use `intens_err_with_geometry`.
+- Use `intens_err` to compare with photutils or IRAF `ellipse`, which report it.
+- The two differ most on masked rings, where the fitted centre is poorly constrained.
+
+Without a variance map the noise level comes from the ring's own residuals, so unresolved structure (a steep core, bars, arms) counts as noise: the error is then too large, not too small. Correlated pixel noise, as in resampled coadds, is not modelled and makes both columns too small.
 
 ### Per-Isophote Fields: Higher-Order Harmonics
 
@@ -526,6 +537,7 @@ Present only when `debug=True`. Enabling debug mode also populates the `tflux_*`
 |-------|------|-------------|
 | `ndata` | int | Number of valid (unmasked, unclipped) sample points |
 | `nflag` | int | Number of sigma-clipped sample points (masked points are removed before counting) |
+| `intens_err_fixed_geometry` | float | The part of `intens_err_with_geometry` that remains when the ellipse is held fixed: shared pixels only (1.6.0) |
 | `intens_fit_intercept` | float | Constant term `I0` of the harmonic fit of the reported iteration (the reported `intens` before 1.6.0); equals `intens` on a complete ring under OLS, extrapolates over the missing arc on a partial one. NaN for the central pixel and forced rows |
 | `grad` | float | Radial intensity gradient dI/da used by the fit (one-sided, outward) |
 | `grad_error` | float | Gradient uncertainty |

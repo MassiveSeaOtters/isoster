@@ -98,7 +98,8 @@ outside the public docs tree.
 - `isoster/utils.py`: serialization to/from FITS and Astropy tables.
 - `isoster/plotting.py`: QA visualization (`plot_qa_summary`, `plot_qa_summary_extended`, `plot_comparison_qa_figure`). Multi-method comparison figures support three auto-detected layout modes (solo, 1v1, 3-way), cross-method PA anchoring, errorbars, stop-code markers, mask overlays, contour-gated isophote overlays, model iso-brightness contours, and optional asinh SB-profile scaling with an intensity-zero reference line. Isophote contours dispatch by tool and harmonic convention: isoster phi-mode uses image-azimuth contours, isoster EA/psi-mode and photutils use eccentric-anomaly contours, and AutoProf deliberately falls back to pure ellipses until its coefficient scale is ported. `build_method_profile()` standardizes isophote lists or array dicts into a common profile format. `METHOD_STYLES` provides default visual styles for isoster/photutils/autoprof.
 - `isoster/cli.py`: command-line interface entry point.
-- `isoster/numba_kernels.py`: optional Numba-accelerated kernels with NumPy fallback, and `ring_iteration`, the compiled routine that does one whole iteration of the ring fit (1.4.1; see "Compiled ring iteration").
+- `isoster/numba_kernels.py`: optional Numba-accelerated kernels with NumPy fallback, and `ring_iteration`, the compiled routine that does one whole iteration of the ring fit (1.4.1; see "Compiled ring iteration"), and `ring_intensity_error`, one call per ring for `intens_err_with_geometry` (1.6.0).
+- `isoster/intensity_error.py`: `intens_err_with_geometry` (1.6.0): the interpolation kernel as pixel weights, the geometry derivatives, the NumPy reference `intensity_error_numpy` and the dispatcher `intensity_error_with_geometry`, which calls the compiled kernel when numba is available. See "Gradient error and ring statistics" below and `docs/03-algorithm.md`, "Intensity error with the geometry refit".
 - `isoster/output_paths.py`: output directory and file path construction helpers.
 - `isoster/optimize.py`: compatibility facade re-exporting driver/fitting APIs.
 - `isoster/multiband/`: parallel module tree for
@@ -251,6 +252,11 @@ geometry solve. The intensity reduction is its own and differs from regular mode
   stop code 1 does not occur. A ring with no valid sample gets stop code 3.
 - The 1.2.0 `maxgerr` rule is not applied: a harmonic is the measured value or
   `NaN` (below), never a withheld zero.
+- `intens_err_with_geometry` (1.6.0) has no geometry term, since the geometry is
+  given: it is the shared-pixel part only (`free=(False, False, False)`). Without
+  a variance map its noise level comes from the residuals about a five-term
+  harmonic fit of the samples, as in a free fit, not from the scatter about the
+  mean that `intens_err` uses.
 
 Two consequences of sharing the harmonic measurement are easy to get
 wrong in opposite directions:
@@ -660,6 +666,36 @@ normalized by another gradient. Canonical description and numbers: `docs/03-algo
 "Gradient of the harmonic normalization". The multi-band fitter has the same split since
 1.5.0: `compute_joint_gradient` for the fit, `compute_harmonic_gradient_mb` (one value per
 band, `None` for a band without a usable one) for the harmonics.
+
+**Intensity error with the geometry refit (1.6.0).** `intens_err` keeps the photutils
+meaning. `intens_err_with_geometry` adds the correlation of samples that share pixels and
+the response of the average to the refitted geometry. The formula, the calibration and the
+limits are in `docs/03-algorithm.md`, "Intensity error with the geometry refit". The
+interface is as follows.
+
+- `fit_isophote` computes it once per ring, after the loop, through
+  `_store_intensity_error_with_geometry`, next to `_store_ring_average` (also on the
+  early stop-1 exit). Its inputs are the reported iteration's angles, clipped intensities,
+  sampled variances and integrator, and the extra harmonic orders of its design (ISOFIT
+  `in_loop` only). It also uses a per-ring context built after the cubic-to-bilinear
+  fallback: the sampled image's shape, the read's interpolation order, the variance map,
+  eccentric-anomaly sampling, which parameters are free (`not fix_center`, `not fix_eps`,
+  `not fix_pa` of the configuration the ring is fitted with, so LSB-locked rings count as
+  fixed), `sigma_bg` and `debug`.
+- `extract_forced_photometry` calls `intensity_error_with_geometry` with nothing free.
+  `driver.fit_central_pixel` reports `sqrt(variance)` of the pixel with a map, and `NaN`
+  without one.
+- Every row carries `intens_err_with_geometry`, `NaN` where it is undefined (fewer than
+  six samples, a singular fit or `P D`, no best iteration). Debug rows also carry
+  `intens_err_fixed_geometry`, so `Table(rows=...)` sees the same keys on every row.
+- It is computed by default with no switch: it costs 8.6–11.5 % of the single-band fit
+  time (12 SGA-2020 galaxies with and without their variance maps, and the 2001×2001 mock
+  with and without a map; median of five alternating runs of frozen copies of d108d77 and
+  4e2952c, `outputs/benchmark_prepaper_fixes/u4/timing_summary.out`), within the 15 %
+  budget of the pre-paper round.
+- It changes no other number: the fit never reads it.
+- Multi-band rows do not carry it yet. The joint geometry responds to all bands and its
+  response differs band by band (`docs/10-multiband.md`, "Known limitations").
 
 ## Stop Codes (Implemented Semantics)
 
