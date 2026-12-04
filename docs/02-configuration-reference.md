@@ -396,7 +396,7 @@ Controls how the representative intensity is derived from sampled points.
 
 **Interaction notes:**
 
-- `'mean'` reports the harmonic-fit DC term (the fitted mean `y0_fit`, not `np.mean`).
+- `'mean'` reports the mean of the clipped samples, inverse-variance weighted with a variance map (1.6.0; the harmonic-fit constant term `y0_fit` before, now the debug column `intens_fit_intercept`).
 - `'median'` reports `np.median(intens)` of the sigma-clipped samples.
 - `'adaptive'` uses `'mean'` for SMA <= threshold, `'median'` for SMA > threshold.
   Inner high-S/N regions benefit from harmonic fit precision; outer low-S/N regions
@@ -683,10 +683,13 @@ multi-band path reads with the same kernel through `IsosterConfigMB.sampling_int
 
 ### Mean Integrator (`integrator='mean'`)
 
-Reports the harmonic-fit DC term (`y0_fit`) as the representative intensity. This is the
-fitted mean from the 5-parameter (or extended ISOFIT) least-squares harmonic model, not
-a simple `np.mean` of the sampled intensities. The harmonic fit naturally downweights
-outliers through the least-squares objective.
+Reports the average of the samples that survive sigma clipping (1.6.0, as photutils does):
+the plain mean without a variance map, error `rms/√N`; the inverse-variance weighted mean
+with one, error `1/√(Σ 1/σ²_i)`. Until 1.6.0 it reported the constant term of the
+least-squares harmonic fit, which equals the mean on a complete ring but, on a partial
+(masked, clipped or off-image) ring, extrapolates the five-term model over the missing arc.
+That constant term is kept in the debug output as `intens_fit_intercept`; the column
+`usable_fraction` says how much of the ring the average describes.
 
 ### Median Integrator (`integrator='median'`)
 
@@ -697,15 +700,16 @@ Gaussian-asymptotic median factor `√(π/2) ≈ 1.25` (the median is a noisier
 estimator than the mean for Gaussian noise). This `√(π/2)` scaling now applies uniformly to
 `intens_err` whether or not a `variance_map` is supplied — an earlier version applied it
 only when no variance map was given, understating the reported intensity error under WLS.
-Forced photometry is the exception: with a variance map it reports the inverse-variance
-weighted mean and its error whatever the integrator.
+Forced photometry reports the same average as a free fit (1.6.0; before, with a variance
+map it reported the inverse-variance weighted mean whatever the integrator).
 
 The reported ring **gradient** does not use this weighted-intensity path at all: it always
 uses an unweighted mean or median of the same two rings, with a matching error formula
 (`sum(v_i)/N**2` for the mean, and the normal-theory median form
 `pi*N/(2*(sum 1/sqrt(v_i))**2)`, which reduces to `pi*sigma**2/(2N)` for uniform variance).
 This is a deliberate difference from the intensity, which under WLS is the
-inverse-variance-weighted harmonic intercept — see `docs/04-architecture.md`, section
+inverse-variance-weighted mean of the clipped samples (the weighted harmonic intercept
+before 1.6.0) — see `docs/04-architecture.md`, section
 "Gradient error and ring statistics", for the full formulas and the reasoning behind the
 asymmetry. Without a variance map, the same helper falls back to a scatter-based error
 computed from the sampled intensities; because that scatter includes real galaxy structure
@@ -715,7 +719,7 @@ along the ring, it is an upper bound on the noise rather than a pure noise estim
 
 Switches between mean and median based on SMA:
 
-- SMA <= `lsb_sma_threshold`: uses mean (harmonic-fit DC term)
+- SMA <= `lsb_sma_threshold`: uses mean (of the clipped samples)
 - SMA > `lsb_sma_threshold`: uses median
 
 Rationale: inner high-S/N isophotes benefit from the precision of the harmonic fit, while

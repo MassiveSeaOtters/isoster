@@ -317,6 +317,15 @@ absorbs the harmonic-shape coupling between bands when reporting each
 band's intercept — this is where the joint mode adds information
 across bands relative to a per-band ring statistic.
 
+**Single-band differs here (1.6.0).** Single-band now reports the
+average of the clipped samples, as photutils does, and keeps the harmonic
+intercept only in the debug output (decision 1). Multi-band keeps the
+joint intercept as its default on purpose: there the intercept is what
+the joint solve shares information through, and the decoupled ring mean
+below is one switch away. Each band's ``usable_fraction_<b>`` (1.6.0)
+says how much of the ring that band's number describes, so a partial ring
+is visible in either mode.
+
 Setting ``fit_per_band_intens_jointly=False`` switches to a
 **decoupled / ring-mean** mode: the leading ``B`` per-band intercept
 columns are dropped from the design matrix; the solve becomes a
@@ -587,8 +596,12 @@ Each isophote row carries shared columns and per-band-suffixed columns:
   with `full_photometry=True` the aperture sums are written per band as
   `tflux_e_<b>, tflux_c_<b>, npix_e_<b>, npix_c_<b>`.
 - Per band `<b>`: `intens_<b>, intens_err_<b>, rms_<b>,
-  n_valid_<b>` (the last is the per-band surviving-sample count after
-  sigma clipping; under shared validity it equals the shared `ndata`).
+  n_valid_<b>, usable_fraction_<b>` (`n_valid_<b>` is the per-band
+  surviving-sample count after sigma clipping; under shared validity it
+  equals the shared `ndata`. `usable_fraction_<b>`, 1.6.0, is
+  `n_valid_<b>` over the `max(64, int(2π·sma))` sample positions of the
+  full ring, single-band's `usable_fraction` per band: clipped samples
+  count as unusable; 1.0 or 0.0 for the central pixel).
   Since 1.5.0 it is the count of the best iteration, like every other
   number on the row; up to 1.4.1 it was the count of the last iteration,
   which differed from `ndata` on 17 % of the rings of 96 SGA-2020 galaxies.

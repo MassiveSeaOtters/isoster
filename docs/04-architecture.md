@@ -230,12 +230,14 @@ outside the public docs tree.
 as regular mode, sigma-clips it, and reduces it to an intensity; it skips the
 geometry solve. The intensity reduction is its own and differs from regular mode:
 
-- Without a variance map the intensity is the plain mean or median of the
-  samples; regular mode with the mean integrator reports the intercept of the
-  harmonic fit.
-- With a variance map the intensity is the inverse-variance weighted mean,
-  with error `1/sqrt(Σ 1/σ²_i)`, whatever the integrator; regular mode reports
-  the weighted fit intercept (mean) or the unweighted median (median).
+- The intensity is the average regular mode reports (`_ring_average`, 1.6.0):
+  the inverse-variance weighted mean with error `1/sqrt(Σ 1/σ²_i)` with a
+  variance map, the plain mean without one, the median under the median
+  integrator. Before 1.6.0 regular mode reported the harmonic intercept for the
+  mean, and forced mode the weighted mean even under the median integrator.
+  The error without a variance map uses the scatter about the mean (`rms` is
+  `np.std` of the samples), where regular mode uses the scatter about the
+  harmonic model.
 - `integrator='adaptive'` is treated as the mean, `sclip_low` / `sclip_high`
   are ignored (only `sclip` and `nclip` apply), and `fflag` is not tested, so
   stop code 1 does not occur. A ring with no valid sample gets stop code 3.
@@ -596,14 +598,11 @@ estimate.
 
 **A deliberate asymmetry.** Under WLS (a variance map supplied), the ring **intensity**
 reported for `integrator='mean'` is *not* the unweighted mean described above: it is the
-inverse-variance-weighted intercept of the harmonic fit (the `y0_fit` term), which gives
-more influence to lower-variance (more trustworthy) samples — see the WLS mode bullet
-above. The ring **gradient**, by contrast, always uses the unweighted mean's location and
-variance, through `_ring_statistic_and_variance`, and never calls the inverse-variance-
-weighted helper (`_weighted_mean_variance`, which remains in `isoster/_shared.py` and is
-used for the reported intensity's own error under `integrator='mean'` only as a fallback,
-when the covariance of the fit is unavailable — the error is otherwise the intercept
-element of that covariance — and by `isoster/multiband/`). These are different quantities computed for different purposes: the
+inverse-variance-weighted mean of the clipped samples (`fitting._ring_average`; until 1.6.0
+the inverse-variance-weighted intercept of the harmonic fit, now the debug column
+`intens_fit_intercept`), which gives more influence to lower-variance (more trustworthy)
+samples. The ring **gradient**, by contrast, always uses the unweighted mean's location and
+variance, through `_ring_statistic_and_variance`, and never weights. These are different quantities computed for different purposes: the
 intensity is a per-isophote photometric measurement, where down-weighting noisy pixels is
 desirable, while the gradient is a diagnostic comparison between two rings, where matching
 the same, simple estimator on both sides keeps the comparison honest. The difference is
@@ -612,7 +611,8 @@ intentional and should be stated explicitly rather than left implicit.
 The asymmetry applies to `integrator='mean'` only. Under `integrator='median'` the reported
 intensity is an **unweighted median** even when a variance map is supplied, so `intens_err`
 comes from that median's own variance via `_ring_statistic_and_variance`, not from the
-weighted intercept. Rescaling the weighted intercept's error by `sqrt(pi/2)` — the factor
+weighted intercept (1.4.x; since 1.6.0 the mean's error is that of the weighted mean, not
+of the intercept). Rescaling the weighted intercept's error by `sqrt(pi/2)` — the factor
 that converts a mean's error to a median's — is correct only when the ring's variances are
 uniform. Once they vary with angle, the intercept of a five-parameter fit becomes correlated
 with the sin/cos terms, and its variance is no longer the median's by any constant factor.

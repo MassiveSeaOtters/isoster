@@ -28,11 +28,13 @@ from numpy.typing import NDArray
 
 from .._shared import _ring_statistic_and_variance, _tikhonov_alpha, _weighted_mean_variance
 from ..fitting import (
+    _ring_average,
     compute_aperture_photometry,
     compute_deviations,
     sigma_clip,
 )
 from ..numba_kernels import build_harmonic_matrix
+from ..sampling import ring_sample_count
 from .config_mb import IsosterConfigMB
 from .numba_kernels_mb import (
     build_joint_design_matrix,
@@ -2449,9 +2451,16 @@ def _loose_model_per_band(
 
 
 def _stamp_n_valid_per_band(geom: Dict[str, object], bands: Sequence[str], counts: NDArray[np.int64]) -> None:
-    """Stamp per-band surviving-sample counts (``n_valid_<b>``) onto a row."""
+    """Stamp per-band surviving-sample counts (``n_valid_<b>``) onto a row.
+
+    Also each band's usable fraction (1.6.0), ``usable_fraction_<b>``: the samples left
+    after masking, the image edge and clipping over the sample positions of the full ring,
+    the same rule as single-band ``usable_fraction``.
+    """
+    n_samples = ring_sample_count(float(geom["sma"]))  # type: ignore[arg-type]
     for b_idx, b in enumerate(bands):
         geom[f"n_valid_{b}"] = int(counts[b_idx])
+        geom[f"usable_fraction_{b}"] = int(counts[b_idx]) / n_samples
 
 
 def _empty_isophote_dict(
@@ -2508,6 +2517,7 @@ def _empty_isophote_dict(
         # D9 backport: per-band surviving-sample count (zero on the
         # degenerate "no fit" path).
         row[f"n_valid_{b}"] = 0
+        row[f"usable_fraction_{b}"] = 0.0
     return row
 
 
@@ -4630,10 +4640,6 @@ def extract_forced_photometry_mb(
         geom["ndata"] = data.valid_count
         geom["nflag"] = data.n_samples - data.valid_count
 
-    # Asymptotic Gaussian factor for the median's standard error
-    # relative to the mean's: sqrt(π/2) ≈ 1.2533 (review fix H4).
-    _MEDIAN_SEM_FACTOR = float(np.sqrt(np.pi / 2.0))
-
     for b_idx, b in enumerate(band_list):
         intens_b = intens_c[b_idx]
         n_b = int(len(intens_b))
@@ -4646,6 +4652,7 @@ def extract_forced_photometry_mb(
             geom[f"intens_err_{b}"] = float("nan")
             geom[f"rms_{b}"] = float("nan")
             geom[f"n_valid_{b}"] = 0
+            geom[f"usable_fraction_{b}"] = 0.0
             for n_order in config.harmonic_orders:
                 geom[f"a{int(n_order)}_{b}"] = float("nan")
                 geom[f"b{int(n_order)}_{b}"] = float("nan")
@@ -4657,32 +4664,16 @@ def extract_forced_photometry_mb(
                 geom[f"grad_r_error_{b}"] = float("nan")
                 geom[f"grad_harmonic_{b}"] = float("nan")
             continue
-        if variances_c is not None:
-            v_b = variances_c[b_idx]
-            weights = 1.0 / v_b
-            sum_w = float(weights.sum())
-            intens_val = float((weights * intens_b).sum() / sum_w)
-            intens_err = float(1.0 / np.sqrt(sum_w))
-        else:
-            # Population standard deviation (ddof=0), matching single-band
-            # ``extract_forced_photometry``; the Gaussian-asymptotic median
-            # factor sqrt(π/2) applies when integrator='median'. Review fix
-            # H4 originally used ddof=1 here, which left the two paths
-            # disagreeing by sqrt(N/(N-1)) — about 0.8% at 64 samples.
-            # The n < 2 guard is kept: single-band reports 0.0 there, which
-            # reads as a measured certainty rather than an absent one.
-            if n_b >= 2:
-                sample_std = float(np.std(intens_b))
-                base_sem = sample_std / np.sqrt(n_b)
-            else:
-                sample_std = 0.0
-                base_sem = float("nan")
-            if config.integrator == "median":
-                intens_val = float(np.median(intens_b))
-                intens_err = base_sem * _MEDIAN_SEM_FACTOR if np.isfinite(base_sem) else float("nan")
-            else:
-                intens_val = float(np.mean(intens_b))
-                intens_err = base_sem
+        # The single-band forced average (_ring_average), band by band: the
+        # inverse-variance weighted mean with a variance map, the median under the
+        # median integrator (1.6.0: also with a variance map, as a free fit), else the
+        # mean; without a variance map the error uses the population std (ddof=0) and
+        # the Gaussian-asymptotic sqrt(pi/2) for the median. One sample has no scatter:
+        # NaN, not 0.0, which would read as a measured certainty.
+        v_b = variances_c[b_idx] if variances_c is not None else None
+        intens_val, intens_err = _ring_average(intens_b, v_b, config.integrator, float(np.std(intens_b)))
+        if v_b is None and n_b < 2:
+            intens_err = float("nan")
         # rms_<b> reports the ring-intensity dispersion (population std,
         # ddof=0). This conflates noise with any unmodeled harmonic
         # signal but matches the iteration-loop's rms convention; H4 is
@@ -4693,6 +4684,7 @@ def extract_forced_photometry_mb(
         geom[f"rms_{b}"] = rms_b
         # Per-band surviving-sample count, matching the fitted rows (M13)
         geom[f"n_valid_{b}"] = n_b
+        geom[f"usable_fraction_{b}"] = n_b / ring_sample_count(float(geom["sma"]))  # type: ignore[arg-type]
         for n_order in config.harmonic_orders:
             geom[f"a{int(n_order)}_{b}"] = 0.0
             geom[f"b{int(n_order)}_{b}"] = 0.0

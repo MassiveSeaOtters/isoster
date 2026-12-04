@@ -309,6 +309,8 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
         "intens": val if valid else np.nan,
         "rms": 0.0,
         "intens_err": intens_err,
+        # One pixel, not a ring: usable or not.
+        "usable_fraction": 1.0 if valid else 0.0,
         "x0_err": 0.0,
         "y0_err": 0.0,
         "eps_err": 0.0,
@@ -331,6 +333,7 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
             {
                 "ndata": 1 if valid else 0,
                 "nflag": 0,
+                "intens_fit_intercept": np.nan,
                 "grad": np.nan,
                 "grad_error": np.nan,
                 "grad_r_error": np.nan,

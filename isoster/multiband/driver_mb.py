@@ -564,6 +564,7 @@ def _fit_central_pixel_mb(
         # is a single point, not a ring, so a value of 1 (or 0 if masked)
         # is the most honest report.
         row[f"n_valid_{b}"] = 1 if valid_b else 0
+        row[f"usable_fraction_{b}"] = 1.0 if valid_b else 0.0  # one pixel, not a ring
     return row
 
 

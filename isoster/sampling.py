@@ -206,6 +206,11 @@ def _nearest_pixel_is_masked(mask, x, y):
     return values if values.dtype == np.bool_ else values != 0
 
 
+def ring_sample_count(sma):
+    """Number of sample positions on a full ring of semi-major axis ``sma``: max(64, int(2 pi sma))."""
+    return max(64, int(2 * np.pi * sma))
+
+
 def extract_isophote_data(
     image,
     mask,
@@ -272,7 +277,7 @@ def extract_isophote_data(
     h, w = image.shape
 
     # SAMPLING DENSITY
-    n_samples = max(64, int(2 * np.pi * sma))
+    n_samples = ring_sample_count(sma)
 
     # NUMBA-ACCELERATED COORDINATE COMPUTATION
     # Computes ellipse sampling coordinates and angle arrays

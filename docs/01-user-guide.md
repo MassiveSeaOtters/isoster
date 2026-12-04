@@ -455,9 +455,10 @@ These fields are included in every isophote dict regardless of configuration, wi
 | `y0` | float | Center y-coordinate (pixels) |
 | `eps` | float | Ellipticity (0 ≤ eps < 1) |
 | `pa` | float | Position angle (radians, 0 ≤ pa < π) |
-| `intens` | float | Mean (or median) intensity along the ellipse |
+| `intens` | float | Average of the samples left after clipping: the mean (inverse-variance weighted with a variance map) or, with `integrator='median'`, the median (1.6.0; the constant term of the harmonic fit before, now `intens_fit_intercept` in the debug output) |
 | `rms` | float | RMS scatter of intensity residuals |
-| `intens_err` | float | Intensity uncertainty (rms/√N, or WLS propagated error) |
+| `intens_err` | float | Intensity uncertainty: rms/√N without a variance map (×√(π/2) for the median), the error of the weighted mean `1/√(Σ 1/σ²)` with one (the median's own error under the median integrator) |
+| `usable_fraction` | float | Share of the ring behind `intens` (1.6.0): samples kept after masking, the image edge and clipping over the `max(64, int(2π·sma))` sample positions of the full ring. Clipped samples count as unusable. 1.0 (or 0.0 when unusable) for the central pixel |
 | `x0_err` | float | Center x uncertainty (0.0 when `compute_errors=False`) |
 | `y0_err` | float | Center y uncertainty (0.0 when `compute_errors=False`) |
 | `eps_err` | float | Ellipticity uncertainty (0.0 when `compute_errors=False`) |
@@ -525,6 +526,7 @@ Present only when `debug=True`. Enabling debug mode also populates the `tflux_*`
 |-------|------|-------------|
 | `ndata` | int | Number of valid (unmasked, unclipped) sample points |
 | `nflag` | int | Number of sigma-clipped sample points (masked points are removed before counting) |
+| `intens_fit_intercept` | float | Constant term `I0` of the harmonic fit of the reported iteration (the reported `intens` before 1.6.0); equals `intens` on a complete ring under OLS, extrapolates over the missing arc on a partial one. NaN for the central pixel and forced rows |
 | `grad` | float | Radial intensity gradient dI/da used by the fit (one-sided, outward) |
 | `grad_error` | float | Gradient uncertainty |
 | `grad_r_error` | float | Relative gradient error (grad_error / |grad|) |

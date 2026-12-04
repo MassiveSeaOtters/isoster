@@ -18,7 +18,7 @@ from .config import IsosterConfig
 
 # Import numba-accelerated kernels (with numpy fallback)
 from .numba_kernels import build_harmonic_matrix, clip_ring_values, harmonic_model, ring_iteration
-from .sampling import extract_isophote_data
+from .sampling import extract_isophote_data, ring_sample_count
 
 
 def compute_central_regularization_penalty(current_geom, previous_geom, sma, config):
@@ -189,6 +189,7 @@ def extract_forced_photometry(
             "intens": np.nan,
             "rms": np.nan,
             "intens_err": np.nan,
+            "usable_fraction": 0.0,
             "x0_err": 0.0,
             "y0_err": 0.0,
             "eps_err": 0.0,
@@ -212,29 +213,14 @@ def extract_forced_photometry(
         else:
             phi, intens, _ = sigma_clip(phi, intens, sclip, nclip)
 
-    # Compute intensity — use weighted mean under WLS
-    if variances is not None:
-        weights = 1.0 / variances
-        sum_weights = np.sum(weights)
-        intensity = np.sum(weights * intens) / sum_weights
-        # Propagated error from known per-pixel variances (exact WLS covariance)
-        intens_err = 1.0 / np.sqrt(sum_weights)
-    elif integrator == "median":
-        intensity = np.median(intens)
-    else:
-        intensity = np.mean(intens)
-
+    # The same average of the clipped samples as a free fit reports (1.6.0: with a
+    # variance map and the median integrator the median, as in a free fit; the
+    # weighted mean before).
     rms = np.std(intens)
-    if variances is None:
-        intens_err = rms / np.sqrt(len(intens))
-        if integrator == "median":
-            # The median's standard error is sqrt(pi/2) larger than the
-            # mean's for Gaussian noise (Gaussian-asymptotic factor,
-            # mirroring the multiband H4 formula; review M12)
-            intens_err *= np.sqrt(np.pi / 2.0)
-        if len(intens) < 2:
-            # One sample has no scatter to measure; 0.0 would read as certainty.
-            intens_err = np.nan
+    intensity, intens_err = _ring_average(intens, variances, integrator, rms)
+    if variances is None and len(intens) < 2:
+        # One sample has no scatter to measure; 0.0 would read as certainty.
+        intens_err = np.nan
 
     # Like a free fit, a ring needs MIN_RING_SAMPLES usable samples after clipping
     # (stop code 3 otherwise). Its statistic is still reported, from the samples
@@ -250,6 +236,7 @@ def extract_forced_photometry(
         "intens": intensity,
         "rms": rms,
         "intens_err": intens_err,
+        "usable_fraction": len(intens) / ring_sample_count(sma),
         "x0_err": 0.0,
         "y0_err": 0.0,
         "eps_err": 0.0,
@@ -345,6 +332,7 @@ def extract_forced_photometry(
             {
                 "ndata": len(intens),
                 "nflag": 0,
+                "intens_fit_intercept": np.nan,  # no harmonic fit of the intensity here
                 "grad": gradient if gradient is not None else np.nan,
                 "grad_error": gradient_error if gradient_error is not None else np.nan,
                 "grad_r_error": (
@@ -905,6 +893,31 @@ GRADIENT_NO_COMPARISON_RING = "empty_comparison_ring"
 GRADIENT_SLOPE_GUARD = "slope_guard_fallback"
 
 
+def _ring_average(intens, variances, integrator, scatter):
+    """A ring's reported intensity and its error: the average of the samples left after clipping.
+
+    With the median integrator, the median; its error is ``sqrt(pi/2) * scatter / sqrt(N)``
+    without a variance map and the median's own variance with one
+    (:func:`_ring_statistic_and_variance`). Otherwise the inverse-variance weighted mean
+    with error ``1 / sqrt(sum 1/var_i)`` when there are variances, and the plain mean with
+    ``scatter / sqrt(N)`` when there are not. ``scatter`` is the rms the caller reports (the
+    free fit's residual about the harmonic model; forced photometry's about the mean). On a
+    complete ring the mean equals the constant term of the harmonic fit; on a partial
+    (masked, clipped or edge) ring it does not, and photutils reports the mean.
+    """
+    if integrator == "median":
+        location = float(np.median(intens))
+        if variances is not None:
+            return location, float(np.sqrt(_ring_statistic_and_variance(intens, variances, "median")[1]))
+        # The median's standard error is sqrt(pi/2) larger than the mean's for Gaussian noise.
+        return location, float(scatter / np.sqrt(intens.size) * np.sqrt(np.pi / 2.0))
+    if variances is not None:
+        weights = 1.0 / variances
+        weight_sum = np.add.reduce(weights)
+        return float(np.add.reduce(weights * intens) / weight_sum), float(1.0 / np.sqrt(weight_sum))
+    return float(np.add.reduce(intens) / intens.size), float(scatter / np.sqrt(intens.size))
+
+
 _NO_VARIANCES = np.empty(0)
 
 
@@ -1369,6 +1382,18 @@ def _compiled_iteration_supports(array, shape=None):
     )
 
 
+def _store_ring_average(best_geometry, intens, variances, integrator):
+    """Store the reported intensity and its error of the best iteration (:func:`_ring_average`).
+
+    Called on every way out of :func:`fit_isophote` that returns the best iteration, like
+    :func:`_store_geometry_errors`; ``intens`` is None when no iteration became the best.
+    """
+    if intens is not None:
+        best_geometry["intens"], best_geometry["intens_err"] = _ring_average(
+            intens, variances, integrator, best_geometry["rms"]
+        )
+
+
 def _store_geometry_errors(best_geometry, best_error_inputs):
     """Compute the geometry errors of the best iteration and store them in best_geometry.
 
@@ -1469,10 +1494,13 @@ def fit_isophote(
     stop_code, niter, best_geometry = 0, 0, None
     converged = False
     min_amplitude, previous_gradient, lexceed = np.inf, None, False
+    # Sample positions on the full ring (the sampler's rule); the usable fraction of a
+    # ring is the samples left after masking, the image edge and clipping over this.
+    n_samples = ring_sample_count(sma)
+    actual_points = 0
 
     # Compute convergence scale factor once (sma is constant within the loop)
     if cfg.convergence_scaling == "sector_area":
-        n_samples = max(64, int(2 * np.pi * sma))
         angular_width = 2 * np.pi / n_samples
         delta_sma = sma * astep if not linear_growth else astep
         convergence_scale = max(1.0, sma * delta_sma * angular_width)
@@ -1648,6 +1676,7 @@ def fit_isophote(
                 # errors of the best iteration and the (unmeasured) harmonic gradient
                 # are filled in here.
                 _store_geometry_errors(best_geometry, best_error_inputs)
+                _store_ring_average(best_geometry, best_intens, best_variances, best_integrator)
                 if debug:
                     best_geometry["grad_harmonic"] = np.nan
                 best_geometry["stop_code"], best_geometry["niter"] = 1, niter  # STOP_CODE 1: Too many flagged pixels
@@ -1662,6 +1691,7 @@ def fit_isophote(
                     "intens": np.nan,
                     "rms": np.nan,
                     "intens_err": np.nan,
+                    "usable_fraction": actual_points / n_samples,
                     "stop_code": 1,
                     "niter": niter,  # STOP_CODE 1: Too many flagged pixels
                     "tflux_e": np.nan,
@@ -1674,6 +1704,7 @@ def fit_isophote(
                         {
                             "ndata": actual_points,
                             "nflag": total_points - actual_points,
+                            "intens_fit_intercept": np.nan,
                             "grad": np.nan,
                             "grad_error": np.nan,
                             "grad_r_error": np.nan,
@@ -1833,30 +1864,11 @@ def fit_isophote(
         if effective_amp < min_amplitude:
             min_amplitude = effective_amp
             no_improvement_count = 0
-            # The reported intensity error must belong to the statistic actually
-            # reported. Under WLS with the mean integrator that is the fitted
-            # (weighted) harmonic intercept, so its own covariance is exact; the
-            # weighted-mean form is the fallback when the covariance is missing.
-            # Under the median integrator the reported intensity is an unweighted
-            # median, which needs the median's own variance: rescaling the
-            # weighted intercept by sqrt(pi/2) coincides with that only when the
-            # variances are uniform, because the intercept of a five-parameter
-            # fit correlates with the sin/cos terms once the noise varies around
-            # the ring. Under OLS the error is rms/sqrt(N), with the same
-            # Gaussian-asymptotic factor for the median.
-            if variances is not None:
-                if eff_integrator == "median":
-                    intens_err = np.sqrt(_ring_statistic_and_variance(intens, variances, "median")[1])
-                elif cov_matrix is not None and cov_matrix[0, 0] > 0:
-                    intens_err = np.sqrt(cov_matrix[0, 0])
-                else:
-                    intens_err = np.sqrt(_weighted_mean_variance(variances))
-            else:
-                intens_err = rms / np.sqrt(len(intens))
-                if eff_integrator == "median":
-                    # The median's standard error is sqrt(pi/2) larger than
-                    # the mean's for Gaussian noise (multiband parity, M12)
-                    intens_err *= np.sqrt(np.pi / 2.0)
+            # The reported intensity is the average of the samples that survived
+            # clipping (decision 1, 1.6.0; the constant term of the harmonic fit
+            # before, kept as the debug column intens_fit_intercept). It is computed
+            # once, for the iteration the ring reports (_store_ring_average), from
+            # the best_intens / best_variances saved below.
             # Under OLS the solvers return (A^T A)^-1, which only becomes a
             # covariance once scaled by the residual variance of the fit. That
             # variance is computed once here, where `model` is still the exact
@@ -1908,20 +1920,16 @@ def fit_isophote(
                         residual_variance=ols_var_residual,
                     ),
                 )
-            if eff_integrator == "median":
-                reported_intens = np.median(intens)
-            else:
-                reported_intens = y0_fit
-
             best_geometry = {
                 "x0": x0,
                 "y0": y0,
                 "eps": eps,
                 "pa": pa,
                 "sma": sma,
-                "intens": reported_intens,
+                "intens": np.nan,  # filled by _store_ring_average
                 "rms": rms,
-                "intens_err": intens_err,
+                "intens_err": np.nan,
+                "usable_fraction": actual_points / n_samples,
                 "x0_err": x0_err,
                 "y0_err": y0_err,
                 "eps_err": eps_err,
@@ -1964,6 +1972,7 @@ def fit_isophote(
                     {
                         "ndata": actual_points,
                         "nflag": total_points - actual_points,
+                        "intens_fit_intercept": y0_fit,
                         "grad": gradient,
                         "grad_error": gradient_error if gradient_error is not None else np.nan,
                         "grad_r_error": gradient_relative_error if gradient_relative_error is not None else np.nan,
@@ -2145,6 +2154,7 @@ def fit_isophote(
             "intens": np.nan,
             "rms": np.nan,
             "intens_err": np.nan,
+            "usable_fraction": actual_points / n_samples,
             "x0_err": 0.0,
             "y0_err": 0.0,
             "eps_err": 0.0,
@@ -2159,7 +2169,16 @@ def fit_isophote(
         if compute_deviations_flag or simultaneous_harmonics:
             _zero_harmonics(best_geometry, harmonic_orders)
         if debug:
-            best_geometry.update({"ndata": 0, "nflag": 0, "grad": np.nan, "grad_error": np.nan, "grad_r_error": np.nan})
+            best_geometry.update(
+                {
+                    "ndata": 0,
+                    "nflag": 0,
+                    "intens_fit_intercept": np.nan,
+                    "grad": np.nan,
+                    "grad_error": np.nan,
+                    "grad_r_error": np.nan,
+                }
+            )
 
     if niter >= maxit and stop_code == 0 and not converged:
         stop_code = 2  # STOP_CODE 2: Reached max iterations without convergence
@@ -2167,6 +2186,7 @@ def fit_isophote(
             _attach_full_photometry(best_geometry, image, mask_bool)
 
     _store_geometry_errors(best_geometry, best_error_inputs)
+    _store_ring_average(best_geometry, best_intens, best_variances, best_integrator)
 
     # Harmonics are kept only on converged rings (stop 0, 2) whose gradient passes the
     # fitter's own test. Permissive geometry, the one tolerated exceedance and inward
