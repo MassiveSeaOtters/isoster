@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import sys
 import warnings
 
 import numpy as np
@@ -692,7 +693,8 @@ def test_gradients_use_the_compiled_ring_means_only_with_the_mean(bands, monkeyp
     original = fitting_mb.ring_statistics
 
     def counting(*args):
-        calls.append(args[-1])  # nclip: 0 for the pooled gradient
+        # Which gradient called, and its nclip: both clip as the fit does (1.6.0).
+        calls.append((sys._getframe(1).f_code.co_name, args[-1]))
         return original(*args)
 
     monkeypatch.setattr(fitting_mb, "ring_statistics", counting)
@@ -701,7 +703,9 @@ def test_gradients_use_the_compiled_ring_means_only_with_the_mean(bands, monkeyp
     if settings:
         assert not calls
     else:
-        assert 0 in calls and 1 in calls  # both gradients
+        callers = {caller for caller, _ in calls}
+        assert callers == {"_compiled_ring_means", "compute_harmonic_gradient_mb"}  # both gradients
+        assert {nclip for _, nclip in calls} == {1}
 
 
 @needs_numba

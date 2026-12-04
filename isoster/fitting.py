@@ -17,7 +17,7 @@ from ._shared import (  # noqa: F401
 from .config import IsosterConfig
 
 # Import numba-accelerated kernels (with numpy fallback)
-from .numba_kernels import build_harmonic_matrix, harmonic_model, ring_iteration
+from .numba_kernels import build_harmonic_matrix, clip_ring_values, harmonic_model, ring_iteration
 from .sampling import extract_isophote_data
 
 
@@ -905,6 +905,70 @@ GRADIENT_NO_COMPARISON_RING = "empty_comparison_ring"
 GRADIENT_SLOPE_GUARD = "slope_guard_fallback"
 
 
+_NO_VARIANCES = np.empty(0)
+
+
+def _read_clipped_ring(
+    image,
+    mask,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    use_eccentric_anomaly,
+    clip,
+    variance_map,
+    variance_map_prepared,
+    interpolation_order,
+):
+    """Intensities and variances of one ring, read and sigma-clipped the way a fitted ring is.
+
+    ``clip`` is ``(sclip, nclip, sclip_low, sclip_high)``; the variances are clipped in
+    lockstep. Used for the rings :func:`compute_gradient` compares with the fitted ring,
+    so that both sides of the difference are the same statistic of the same kind of
+    sample set.
+    """
+    data = extract_isophote_data(
+        image,
+        mask,
+        x0,
+        y0,
+        sma,
+        eps,
+        pa,
+        use_eccentric_anomaly=use_eccentric_anomaly,
+        variance_map=variance_map,
+        variance_map_prepared=variance_map_prepared,
+        interpolation_order=interpolation_order,
+    )
+    intens, variances = data.intens, data.variances
+    sclip, nclip, sclip_low, sclip_high = clip
+    low = sclip_low if sclip_low is not None else sclip
+    high = sclip_high if sclip_high is not None else sclip
+    if nclip > 0 and clip_ring_values is not None:
+        # Compiled, in place: both arrays are fresh copies made by the read.
+        use_variance = variances is not None
+        count = clip_ring_values(
+            intens, variances if use_variance else _NO_VARIANCES, use_variance, float(low), float(high), int(nclip)
+        )
+        return intens[:count], (variances[:count] if use_variance else None)
+    # The rule of sigma_clip, with the same mean and scatter, without its copies of
+    # the angle arrays, which a comparison ring does not need.
+    for _ in range(nclip):
+        if intens.size < 3:
+            break
+        mean = np.add.reduce(intens) / intens.size
+        scatter = _std(intens)
+        keep = (intens >= mean - low * scatter) & (intens <= mean + high * scatter)
+        if keep.all():
+            break
+        intens = intens[keep]
+        if variances is not None:
+            variances = variances[keep]
+    return intens, variances
+
+
 def compute_gradient(
     image,
     mask,
@@ -919,14 +983,25 @@ def compute_gradient(
 ):
     """Compute the radial intensity gradient.
 
+    Every ring is sigma-clipped with the sclip, nclip, sclip_low and sclip_high of
+    ``config``: the ring at ``sma`` and the ring(s) it is compared with. Until 1.6.0
+    only the fitted ring was clipped. On a trial ellipse much rounder than a thin
+    galaxy, the few bright samples where the ring crosses the disk are exactly the
+    ones a 3-sigma clip removes, so a clipped mean was compared with an unclipped one
+    and the gradient came out positive (+1.766 instead of -3.394 at true eps 0.9,
+    ``outputs/research_edge_on/exp04_clipping_asymmetry.log``).
+
     Args:
         image: 2D image array
         mask: 2D boolean mask array (True = masked)
         geometry: dict with keys {x0, y0, sma, eps, pa}
-        config: dict or IsosterConfig with keys/attrs {astep, linear_growth, integrator, use_eccentric_anomaly}
+        config: dict or IsosterConfig with keys/attrs {astep, linear_growth, integrator,
+            use_eccentric_anomaly} and, optionally, the clipping keys {sclip, nclip,
+            sclip_low, sclip_high}. A dict without them means no clipping.
         previous_gradient: Previous gradient value for comparison (optional)
         current_data: Cached (phi, intens) tuple, or (phi, intens, variances) when
-            variance_map is used, to avoid re-extraction (optional)
+            variance_map is used, to avoid re-extraction (optional). These are the
+            fitted ring's samples *after* clipping; they are not clipped again.
         variance_map: 2D per-pixel variance array (optional). When provided, gradient
             error uses exact per-sample variance instead of scatter-based estimates.
 
@@ -952,6 +1027,26 @@ def compute_gradient(
     linear_growth = _get("linear_growth")
     integrator = _get("integrator")
     use_eccentric_anomaly = _get("use_eccentric_anomaly")
+    if isinstance(config, dict):
+        clip = (config.get("sclip", 3.0), config.get("nclip", 0), config.get("sclip_low"), config.get("sclip_high"))
+    else:
+        clip = (config.sclip, config.nclip, config.sclip_low, config.sclip_high)
+
+    def read_ring(ring_sma):
+        return _read_clipped_ring(
+            image,
+            mask,
+            x0,
+            y0,
+            ring_sma,
+            eps,
+            pa,
+            use_eccentric_anomaly,
+            clip,
+            variance_map,
+            variance_map_prepared,
+            interpolation_order,
+        )
 
     var_c = None
     if current_data is not None:
@@ -960,22 +1055,7 @@ def compute_gradient(
         else:
             phi_c, intens_c = current_data
     else:
-        # Extract current SMA data
-        data_c = extract_isophote_data(
-            image,
-            mask,
-            x0,
-            y0,
-            sma,
-            eps,
-            pa,
-            use_eccentric_anomaly=use_eccentric_anomaly,
-            variance_map=variance_map,
-            variance_map_prepared=variance_map_prepared,
-            interpolation_order=interpolation_order,
-        )
-        intens_c = data_c.intens
-        var_c = data_c.variances
+        intens_c, var_c = read_ring(sma)
 
     if len(intens_c) == 0:
         fallback = previous_gradient * 0.8 if previous_gradient else -1.0
@@ -988,22 +1068,7 @@ def compute_gradient(
     else:
         gradient_sma = sma * (1.0 + step)
 
-    # Extract gradient SMA data
-    data_g = extract_isophote_data(
-        image,
-        mask,
-        x0,
-        y0,
-        gradient_sma,
-        eps,
-        pa,
-        use_eccentric_anomaly=use_eccentric_anomaly,
-        variance_map=variance_map,
-        variance_map_prepared=variance_map_prepared,
-        interpolation_order=interpolation_order,
-    )
-    intens_g = data_g.intens
-    var_g = data_g.variances
+    intens_g, var_g = read_ring(gradient_sma)
 
     if len(intens_g) == 0:
         fallback = previous_gradient * 0.8 if previous_gradient else -1.0
@@ -1045,22 +1110,7 @@ def compute_gradient(
         else:
             gradient_sma_2 = sma * (1.0 + 2 * step)
 
-        # Extract second gradient SMA
-        data_g2 = extract_isophote_data(
-            image,
-            mask,
-            x0,
-            y0,
-            gradient_sma_2,
-            eps,
-            pa,
-            use_eccentric_anomaly=use_eccentric_anomaly,
-            variance_map=variance_map,
-            variance_map_prepared=variance_map_prepared,
-            interpolation_order=interpolation_order,
-        )
-        intens_g2 = data_g2.intens
-        var_g2 = data_g2.variances
+        intens_g2, var_g2 = read_ring(gradient_sma_2)
 
         if len(intens_g2) > 0:
             mean_g2, var_mean_g2 = _ring_statistic_and_variance(intens_g2, var_g2, integrator)
@@ -1693,6 +1743,11 @@ def fit_isophote(
                 "linear_growth": linear_growth,
                 "integrator": eff_integrator,
                 "use_eccentric_anomaly": use_eccentric_anomaly,
+                # The comparison rings are clipped as this ring was.
+                "sclip": sclip,
+                "nclip": nclip,
+                "sclip_low": sclip_low,
+                "sclip_high": sclip_high,
             }
             current_data_for_grad = (phi, intens, variances) if variances is not None else (phi, intens)
             gradient, gradient_error = compute_gradient(

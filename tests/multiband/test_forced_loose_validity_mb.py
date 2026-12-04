@@ -164,12 +164,12 @@ def test_loose_validity_requires_at_least_two_bands():
 # ---------------------------------------------------------------------------
 
 
-def gradient_case(masks, loose_validity):
+def gradient_case(masks, loose_validity, **settings):
     from isoster.multiband.fitting_mb import compute_joint_gradient
     from isoster.multiband.sampling_mb import prepare_inputs
 
     image_stack, masks_resolved, var_stack = prepare_inputs(images(), masks, None)
-    cfg = IsosterConfigMB(bands=BANDS, reference_band="i", loose_validity=loose_validity)
+    cfg = IsosterConfigMB(bands=BANDS, reference_band="i", loose_validity=loose_validity, **settings)
     geometry = {"x0": GEOMETRY["x0"], "y0": GEOMETRY["y0"], "sma": SMA, "eps": GEOMETRY["eps"], "pa": GEOMETRY["pa"]}
     return compute_joint_gradient(
         image_stack, masks_resolved, var_stack, geometry, cfg, np.ones(3), previous_gradient=None
@@ -198,10 +198,15 @@ def test_gradient_survives_a_band_fully_masked_at_this_radius():
 
 
 def test_gradient_modes_agree_when_nothing_is_masked():
-    """Loose sampling must not perturb the gradient when it cannot matter."""
+    """Loose sampling must not perturb the gradient when it cannot matter.
+
+    Without clipping: since 1.6.0 the gradient rings are clipped like the fitted ring,
+    each band on its own under loose validity and a sample kept only if every band keeps
+    it under shared validity, so with clipping the two modes may keep different samples.
+    """
     masks = [np.zeros((256, 256), dtype=bool) for _ in range(3)]
-    shared_grad, _e1, shared_per_band, _ = gradient_case(masks, loose_validity=False)
-    loose_grad, _e2, loose_per_band, _ = gradient_case(masks, loose_validity=True)
+    shared_grad, _e1, shared_per_band, _ = gradient_case(masks, loose_validity=False, nclip=0)
+    loose_grad, _e2, loose_per_band, _ = gradient_case(masks, loose_validity=True, nclip=0)
     assert loose_grad == pytest.approx(shared_grad, rel=1e-12)
     for a, b in zip(shared_per_band, loose_per_band):
         assert b == pytest.approx(a, rel=1e-12)

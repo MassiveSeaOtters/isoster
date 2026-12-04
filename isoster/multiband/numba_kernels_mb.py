@@ -975,9 +975,9 @@ def _ring_statistics_numba(
 ):
     """Mean of each band on a ring, and the variance of that mean, in one compiled call.
 
-    What the two gradients need from a ring: ``compute_joint_gradient`` reads
-    the ring unclipped (``nclip`` 0) and ``compute_harmonic_gradient_mb`` clips
-    it as the fit does. The samples are those of :func:`_read_ring_stack_numba`
+    What the two gradients need from a ring: ``compute_joint_gradient`` and
+    ``compute_harmonic_gradient_mb`` both clip it as the fit does (the former
+    read it unclipped, ``nclip`` 0, until 1.6.0). The samples are those of :func:`_read_ring_stack_numba`
     and :func:`_clip_ring`, and the sums are taken as NumPy takes them, so the
     values are bit for bit those of ``_shared._ring_statistic_and_variance``
     with the mean integrator: the plain mean and, with a variance map, the
@@ -1133,8 +1133,8 @@ def _ring_statistics_loose_numba(
 ):
     """Loose-validity counterpart of :func:`_ring_statistics_numba`: each band's mean on its own samples.
 
-    The samples are those of :func:`_loose_ring_samples_numba` (unclipped with
-    ``nclip`` 0), and each band's mean, variance of that mean and scatter are
+    The samples are those of :func:`_loose_ring_samples_numba` (clipped per band
+    with ``nclip`` > 0), and each band's mean, variance of that mean and scatter are
     summed as in :func:`_ring_statistics_numba`, so they are bit for bit those
     of ``_shared._ring_statistic_and_variance`` with the mean integrator on
     that band's samples.

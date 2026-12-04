@@ -857,6 +857,13 @@ Two implementation requirements follow:
   **post-clipping** arrays handed to the solve. Taking them from the
   sampler's unfiltered ring would put the pooled gradient and the fitted
   amplitude back on different sample sets.
+- The per-band ring means of the gradient are measured on clipped rings
+  (1.6.0): the fitted ring and the ring one step out are both sigma-clipped
+  by the rule of the solve (per band and kept only if every band keeps a
+  sample under shared validity; each band on its own under loose validity).
+  Until 1.6.0 neither was clipped, while single-band clipped only the fitted
+  ring; the two paths now agree (B = 1 joint gradient equals single-band to
+  rounding, `tests/unit/test_two_ring_clipping.py`).
 - Under loose validity with dropped bands, `band_indices` maps jagged
   entries back to their position in the full band list, and a band that is
   not in it gets `W_b = 0`: it enters neither the pooled gradient nor its

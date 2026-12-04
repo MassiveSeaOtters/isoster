@@ -1067,21 +1067,6 @@ def fit_first_and_second_harmonics_geometry(
         return fallback, None, wls_mode
 
 
-def _band_ring(data: MultiIsophoteData, band: int):
-    """One band's kept samples and variances, in either validity layout.
-
-    Under loose validity the bands no longer share a sample set, so the
-    rectangular ``intens`` field holds only the cross-band intersection and the
-    per-band lists carry the truth. Reading the rectangular view there would
-    measure a gradient on samples other bands happened to share.
-    """
-    if data.intens_per_band is not None:
-        intens = data.intens_per_band[band]
-        variances = data.variances_per_band[band] if data.variances_per_band is not None else None
-        return intens, variances
-    return data.intens[band], (data.variances[band] if data.variances is not None else None)
-
-
 def _ring_is_empty(data: MultiIsophoteData) -> bool:
     """True when no band has a usable ring.
 
@@ -1158,8 +1143,10 @@ def joint_gradient_pooling_weights(
     return weights
 
 
-def _compiled_ring_means(compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, use_variance, loose=False):
-    """Per band (mean, variance of the mean, sample count) of an unclipped ring, from the compiled call.
+def _compiled_ring_means(
+    compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, use_variance, loose=False, clip=(0.0, 0.0, 0)
+):
+    """Per band (mean, variance of the mean, sample count) of a ring, from the compiled call.
 
     The numbers of ``_ring_statistic_and_variance`` with the mean integrator, bit
     for bit; ``None`` for an empty ring (under loose validity: no band has a
@@ -1167,11 +1154,21 @@ def _compiled_ring_means(compiled, x0, y0, sma, eps, pa, use_eccentric_anomaly, 
     is taken here, on a NumPy scalar, as that function takes it (see
     ``numba_kernels_mb.ring_statistics``). ``loose`` selects the loose-validity
     call (``compiled`` then holds its arguments), where each band has its own
-    count and a band without samples gets ``(nan, inf, 0)``.
+    count and a band without samples gets ``(nan, inf, 0)``. ``clip`` is
+    ``(clip_low, clip_high, nclip)``: the ring is clipped as the fitted ring is.
     """
     statistics = ring_statistics_loose if loose else ring_statistics
     count, means, mean_variances, scatters = statistics(
-        *compiled, float(x0), float(y0), float(sma), float(eps), float(pa), use_eccentric_anomaly, 0.0, 0.0, 0
+        *compiled,
+        float(x0),
+        float(y0),
+        float(sma),
+        float(eps),
+        float(pa),
+        use_eccentric_anomaly,
+        float(clip[0]),
+        float(clip[1]),
+        int(clip[2]),
     )
     counts = [int(n) for n in count] if loose else [count] * len(means)
     if not any(counts):
@@ -1222,6 +1219,11 @@ def compute_joint_gradient(
     falls back to ``band_weights_arr``, which is exactly right under OLS, where
     the solve also weights by ``w_b`` alone.
 
+    ``current_data`` is the fitted ring as read, *before* clipping. Every ring,
+    this one included, is sigma-clipped here with the fit's sclip, nclip,
+    sclip_low and sclip_high, by the rule the solve used, so the gradient and the
+    fitted amplitudes describe one sample set.
+
     Returns
     -------
     gradient_joint : float
@@ -1244,6 +1246,16 @@ def compute_joint_gradient(
     # one sample set. Sampling shared-validity under loose validity also made a
     # single fully-masked band collapse the joint gradient to a sentinel.
     loose_validity = bool(config.loose_validity)
+    # Both rings are sigma-clipped as the fitted ring is (per band, AND across
+    # bands under shared validity; each band on its own under loose validity).
+    # Until 1.6.0 neither was, so the gradient described a different sample set
+    # from the clipped samples whose amplitudes it divides.
+    clip_numpy = (config.sclip, config.nclip, config.sclip_low, config.sclip_high)
+    clip_compiled = (
+        float(config.sclip_low if config.sclip_low is not None else config.sclip),
+        float(config.sclip_high if config.sclip_high is not None else config.sclip),
+        int(config.nclip),
+    )
 
     n_bands = image_stack.shape[0]
     # With numba and the mean, each ring is reduced to its per-band mean and the
@@ -1263,7 +1275,7 @@ def compute_joint_gradient(
             )
 
     def _ring_statistics(ring_sma, data=None):
-        """Per band (mean, variance of the mean, sample count) on one ring; ``None`` for an empty ring."""
+        """Per band (mean, variance of the mean, sample count) on one clipped ring; ``None`` for an empty ring."""
         if data is None and compiled is not None:
             return _compiled_ring_means(
                 compiled,
@@ -1275,6 +1287,7 @@ def compute_joint_gradient(
                 bool(config.use_eccentric_anomaly),
                 var_stack is not None,
                 loose=loose_validity,
+                clip=clip_compiled,
             )
         if data is None:
             data = extract_isophote_data_multi_prepared(
@@ -1293,9 +1306,18 @@ def compute_joint_gradient(
             )
         if _ring_is_empty(data):
             return None
+        if loose_validity:
+            _, intens_bands, variance_bands, _ = _per_band_sigma_clip_loose(
+                data.phi_per_band, data.intens_per_band, data.variances_per_band, *clip_numpy
+            )
+        else:
+            _, _, intens_bands, variance_bands, _ = _per_band_sigma_clip(
+                data.angles, data.phi, data.intens, data.variances, *clip_numpy
+            )
         statistics = []
         for b in range(n_bands):
-            intens_b, var_b = _band_ring(data, b)
+            intens_b = intens_bands[b]
+            var_b = variance_bands[b] if variance_bands is not None else None
             # Each ring's uncertainty comes from the statistic the gradient
             # actually used, through the same shared helper as single-band
             # ``compute_gradient``.

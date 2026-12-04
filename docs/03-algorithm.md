@@ -62,6 +62,15 @@ The returned structure is `IsophoteData(angles, phi, intens, radii, variances)` 
    - stop code `3` when `len(intens) < 6`.
 4. Fit first/second harmonics by least squares.
 5. Compute radial gradient using offset SMA sampling.
+   - **Both rings clipped alike** (1.6.0): the ring at `sma` + step (and at `sma` + 2 steps
+     when the second baseline is taken) is sigma-clipped with the same `sclip`, `nclip`,
+     `sclip_low` and `sclip_high` as the fitted ring, so the gradient is a clipped mean minus a
+     clipped mean. Before 1.6.0 only the fitted ring was clipped. On a trial ring much rounder
+     than a thin galaxy the few bright samples where the ring crosses the disk are the ones a
+     3-sigma clip removes, and the gradient came out positive (+1.766 instead of -3.394 at true
+     eps 0.9), which failed the first ring. Multi-band (`compute_joint_gradient`) clipped
+     neither ring; it now clips both by the rule of its solve (per band, AND across bands under
+     shared validity; each band alone under loose validity).
    - **Lazy Evaluation**: If `use_lazy_gradient=True`, the gradient is evaluated only
      on iteration 0 and reused for subsequent iterations. It is re-evaluated if
      convergence stalls (3 iterations without amplitude improvement), when the cached
@@ -110,7 +119,7 @@ With `use_outer_center_regularization=True`, each step of an outward ring is the
 
 The stored harmonics `a_n`, `b_n` are the raw sine and cosine amplitudes along the ring divided by `sma * |dI/da|`, which turns an intensity ripple into a fractional radial displacement of the isophote. Two different gradients exist in a fit, and since 1.4.0 they are not the same number:
 
-- **The fit's gradient** (`compute_gradient`, debug column `grad`) is the difference between the ring at `sma` and the next ring outward, the rule of photutils and IRAF `ellipse`. It sets the length of the geometry steps, feeds the `maxgerr` test, the LSB lock and the geometry errors, and with `use_lazy_gradient=True` it is measured on the ring's first iteration and reused.
+- **The fit's gradient** (`compute_gradient`, debug column `grad`) is the difference between the ring at `sma` and the next ring outward, the rule of photutils and IRAF `ellipse`; since 1.6.0 both rings are sigma-clipped like the fitted ring. It sets the length of the geometry steps, feeds the `maxgerr` test, the LSB lock and the geometry errors, and with `use_lazy_gradient=True` it is measured on the ring's first iteration and reused.
 - **The harmonic gradient** (`compute_harmonic_gradient`, debug column `grad_harmonic`) is measured once, after the ring has settled, on the reported ellipse. It is the difference between the rings at `sma / (1 + r)` and `sma * (1 + r)` divided by their distance, with `r = astep` for geometric steps and `r = astep / sma` for linear ones. Both rings are read with the same sampling kernel, sigma-clipped and averaged (mean or median) like the fitted ring. Only `a_n`, `b_n` and their errors divide by it.
 
 Why two: plotted against radius on linear axes a galaxy profile flattens outward, so the straight line from `sma` to the next ring is shallower than the slope at `sma`. For the geometry steps that only changes how long a step is, and the fit converges where the first and second harmonics vanish whatever the step length. For the harmonics it is a bias: a denominator that is too small makes every `a_n`, `b_n` too large, by 13 % at the effective radius of a de Vaucouleurs profile with `astep = 0.1` and by more further out. Before 1.4.0 the denominator also belonged to the ring's starting ellipse (lazy gradient) and its two rings were clipped differently. The centred difference removes the leading error term. What remains, on Sersic mocks with a planted harmonic, is below 1 % while the logarithmic slope `-dlnI/dlna` of the ring is below 3 and at most 2.4 % up to a slope of 5 (`astep = 0.1`); at a slope of 12 it is 15 % low. The error reverses sign where a profile steepens outward (a flat core, the inner side of a break).

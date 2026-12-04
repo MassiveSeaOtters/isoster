@@ -676,6 +676,48 @@ def _ring_iteration_numba(
 ring_iteration = _ring_iteration_numba if NUMBA_AVAILABLE else None
 
 
+@njit(cache=True)
+def _clip_ring_values_numba(intens, variances, use_variance, clip_low, clip_high, nclip):
+    """Sigma-clip a ring's intensities (and variances) in place; return the number kept.
+
+    The rule and the sums of the clipping in :func:`_ring_iteration_numba` (and of
+    ``isoster.fitting.sigma_clip``): up to ``nclip`` passes, limits
+    ``mean - clip_low * std`` and ``mean + clip_high * std``, no pass on fewer than 3
+    samples, stop when a pass drops nothing. The kept samples are moved to the front
+    of ``intens`` (and of ``variances`` when ``use_variance``), in ring order. Used
+    for the rings the radial gradient compares with the fitted ring.
+    """
+    count = intens.shape[0]
+    for _ in range(nclip):
+        if count < 3:
+            break
+        mean = 0.0
+        for i in range(count):
+            mean += intens[i]
+        mean /= count
+        scatter = 0.0
+        for i in range(count):
+            scatter += (intens[i] - mean) ** 2
+        scatter = np.sqrt(scatter / count)
+        lower = mean - clip_low * scatter
+        upper = mean + clip_high * scatter
+        kept = 0
+        for i in range(count):
+            if intens[i] >= lower and intens[i] <= upper:
+                intens[kept] = intens[i]
+                if use_variance:
+                    variances[kept] = variances[i]
+                kept += 1
+        if kept == count:
+            break
+        count = kept
+    return count
+
+
+#: None when numba is not available: the caller then clips with NumPy.
+clip_ring_values = _clip_ring_values_numba if NUMBA_AVAILABLE else None
+
+
 def check_numba_available():
     """Check if numba is available and working."""
     return NUMBA_AVAILABLE
@@ -705,6 +747,7 @@ def warmup_numba():
         _ = _ring_iteration_numba(
             image, order, np.zeros((32, 32), dtype=np.bool_), True, image, False, 16.0, 16.0, 5.0, 0.2, 0.3, 3.0, 3.0, 1
         )
+    _ = _clip_ring_values_numba(np.arange(8.0), np.empty(0), False, 3.0, 3.0, 1)
 
 
 # =============================================================================

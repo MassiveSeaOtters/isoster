@@ -3,6 +3,7 @@
 The multi-band side of ``tests/unit/test_input_hardening.py``. Each test fails on 1.5.3.
 """
 
+import sys
 import warnings
 
 import numpy as np
@@ -230,6 +231,9 @@ def test_reference_band_dropped_mid_ring_still_reports_per_band_counts(monkeypat
     calls = []
 
     def drop_reference_on_second_call(phi, intens, variances, *args):
+        # Only the fit's own clipping counts; since 1.6.0 the gradient clips its rings too.
+        if sys._getframe(1).f_code.co_name != "fit_isophote_mb":
+            return original(phi, intens, variances, *args)
         calls.append(1)
         phi, intens, variances, clipped = original(phi, intens, variances, *args)
         if len(calls) == 2:

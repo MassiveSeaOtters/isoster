@@ -166,7 +166,13 @@ class TestLockedGeometryConstant:
         if result["lsb_auto_lock_sma"] is None:
             pytest.skip("lock did not commit in this synthetic run")
 
-        locked_isos = [iso for iso in result["isophotes"] if iso.get("lsb_locked")]
+        # The committing trigger row (``lsb_auto_lock_anchor=True``) is fitted before the
+        # locked config exists, so its geometry is its own and is not frozen (the
+        # multi-band counterpart of this test documents the same). Including it only
+        # passed while the trigger's fitted geometry happened to equal the anchor's.
+        locked_isos = [
+            iso for iso in result["isophotes"] if iso.get("lsb_locked") and not iso.get("lsb_auto_lock_anchor")
+        ]
         assert len(locked_isos) >= 1
         x0s = np.array([iso["x0"] for iso in locked_isos])
         y0s = np.array([iso["y0"] for iso in locked_isos])
