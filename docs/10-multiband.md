@@ -1697,34 +1697,42 @@ carries no information about the noise. `None` once made the harmonic
 attachers publish a raw `(AᵀA)⁻¹` diagonal, an arbitrary scale rather than an
 error. The error model itself is described in "Error model (1.6.0)" above.
 
-The rule that decides which errors take the floor is about **what kind of
-quantity each one is**, not which mode is active:
+The rule that decides which errors take the floor is the same as in
+single-band (1.6.0, review C20), and it is about **where the noise comes
+from**, not what kind of quantity the error belongs to:
 
-> A *fitted parameter* is scaled by its own solve's residual variance, floor
-> included. A *plain ring statistic* carries that statistic's own variance and
-> is never floored.
+> Without a variance map, every geometry and intensity error is built from a
+> scatter of the ring's own samples, and that scatter is floored at `sigma_bg`.
+> With a variance map, the map is the noise and nothing is floored.
 
-Measured by scaling `sigma_bg` from 5 to 50 (a 10× change in the error floor):
+Until 1.6.0 the rule was by kind: a fitted intercept took the floor and a plain
+ring statistic (decoupled mode, the other bands of reference mode, forced
+photometry, single-band's `intens_err`) did not. The two kinds of number are
+different, but they share their noise, and an error that ignores the user's
+`sigma_bg` understates the error of a ring average: on single-band mocks with
+pixel noise 1 and `sigma_bg = 1` (`outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py`)
+the spread of the reported intensity over 150 noise draws was 1.78 times the
+median reported error without the floor and 1.39 times with it (cubic reads).
+
+Measured by scaling `sigma_bg` from 5 to 50 (a 10× change in the floor) on two
+bands without a variance map (`outputs/benchmark_prepaper_fixes/u3/f_floor_table_mb.py`):
 
 | error | coupled joint | decoupled | reference mode |
 |---|---|---|---|
-| `eps_err` (and the other geometry errors) | 10.0× | 10.0× | 10.0× |
-| `intens_err_<b>`, reference band | — | — | 10.0× |
-| `intens_err_<b>`, other bands | 10.0× | 1.0× | 1.0× |
-| `a3_err_<b>` (`independent` mode) | 1.0× | 1.0× | 1.0× |
+| `eps_err` (and the other geometry errors) | 10.00× | 10.00× | 10.00× |
+| `intens_err_g` (the reference band in reference mode) | 10.00× | 10.00× | 10.00× |
+| `intens_err_r` | 10.00× | 10.00× | 10.00× |
+| `a3_err_<b>` (`independent` mode) | 1.00× | 1.00× | 1.00× |
 
-Reading the table through the rule: in coupled joint mode every `intens_<b>` is
-a co-fitted intercept, so all of them are floored. In decoupled mode every one
-is a ring statistic, so none are. **Reference mode is mixed**: the reference
-band's `intens_<ref>` is overwritten with the fitted intercept `coeffs_ref[0]`
-and takes the floor, while the other bands report a ring statistic and do not. The difference is real, not cosmetic — with incomplete angular
-coverage the fitted intercept and the plain mean were measured at 100.0 against
-101.32.
+The intensities themselves still differ by mode: in coupled joint mode every
+`intens_<b>` is a co-fitted intercept, in decoupled mode a ring statistic, and in
+reference mode the reference band's is the fitted intercept `coeffs_ref[0]` and the
+others' a ring statistic. With incomplete angular coverage the fitted intercept
+and the plain mean were measured at 100.0 against 101.32.
 
 `independent` higher-order errors come from the shared `compute_deviations`,
 which derives its own residual variance; single-band's non-ISOFIT harmonic
-errors behave identically, so that row is parity rather than a gap. Single-band's
-OLS `intens_err` (`rms/√N`) is likewise unfloored.
+errors behave identically, so that row is parity rather than a gap.
 
 **Non-reference bands in reference mode report the same reducer as everywhere
 else.** Their `intens_<b>` comes from `_per_band_mean_or_median`, so under WLS it
@@ -1751,15 +1759,14 @@ five-parameter model it fitted, and it is passed through the
 `intens_err_<ref>` therefore share one scale, and both are now bit-identical
 under changes to any other band.
 
-### One deliberate remaining difference
+### The `sigma_bg` floor is the same in both
 
-- **`intens_err` for a fitted intercept, and the `sigma_bg` floor.** Under OLS
-  single-band reports `intens_err = rms/√N`, which is not floored, even though
-  its reported `intens` is also a fitted intercept. Multi-band applies the floor
-  to each band's noise, so with `sigma_bg` set a fitted intercept's error takes
-  it along with the geometry errors. Without `sigma_bg`, a complete ring and
-  B = 1, the two are equal to rounding (`test_b1_parity_harness.py`). The
-  floor itself is review item C20, scheduled for U3.
+Until 1.6.0 a multi-band fitted intercept took the `sigma_bg` floor under OLS and
+single-band's `intens_err = rms/√N` did not. Since review item C20 every
+intensity error without a variance map is floored, so for B = 1 on a complete
+ring the two agree to rounding with and without `sigma_bg`
+(`test_b1_parity_harness.py`). The convergence floor is `max(scatter, sigma_bg)`
+in both (it was `sigma_bg/√N`, which rarely acted).
 
 ## Testing
 

@@ -148,17 +148,12 @@ def test_b1_intensity_error_matches_single_band(integrator, wls, eccentric_anoma
 
     Before U2 the fitted intercept's error used the residual variance with the
     parameters taken off the degrees of freedom, sqrt(N/(N-5)) above single-band.
-    One difference remains, left for U3 (review C20): under OLS with ``sigma_bg``
-    the multi-band fitted intercept takes the ``sigma_bg**2`` floor, and
-    single-band's rms/sqrt(N) does not. The median integrator reports a ring
-    statistic in both paths, which neither floors.
+    Before U3 (review C20) the multi-band fitted intercept took the ``sigma_bg**2``
+    floor under OLS and single-band's rms/sqrt(N) did not; since 1.6.0 every
+    intensity error without a variance map takes it, so the two agree everywhere.
     """
     sb, mb = run_pair(integrator, wls, eccentric_anomaly, sigma_bg)
-    single, multi = float(sb["intens_err"]), float(mb["intens_err_g"])
-    if sigma_bg is not None and not wls and integrator == "mean":
-        assert multi > single
-    else:
-        assert multi == pytest.approx(single, rel=MACHINE_TOL)
+    assert float(mb["intens_err_g"]) == pytest.approx(float(sb["intens_err"]), rel=MACHINE_TOL)
 
 
 def test_the_mean_integrator_agrees_to_machine_precision_everywhere():

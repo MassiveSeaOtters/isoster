@@ -169,6 +169,7 @@ def _per_band_intercept_variance(
     variances_b: Optional[NDArray[np.float64]],
     integrator: str,
     residuals_b: Optional[NDArray[np.float64]] = None,
+    floor: Optional[float] = None,
 ) -> float:
     """Variance of the per-band ring intercept that decoupled mode reports.
 
@@ -185,7 +186,8 @@ def _per_band_intercept_variance(
     model, so the OLS scatter term matches single-band's
     ``np.std(intens - model)``. A ring's real m=1 / m=2 signal averages out of
     the intercept, so leaving it in the scatter would overstate the error.
-    Falls back to the raw samples when residuals are unavailable.
+    Falls back to the raw samples when residuals are unavailable. ``floor``, the
+    ``sigma_bg**2`` floor, bounds that scatter, as in single-band's ring average (C20).
 
     An empty band returns 0.0 rather than an infinite entry that would poison
     the joint covariance matrix; callers report ``intens_err_<b>`` as NaN.
@@ -204,7 +206,7 @@ def _per_band_intercept_variance(
             variance = float(_weighted_mean_variance(variances_b))
         return variance if np.isfinite(variance) else 0.0
     values = intens_b if residuals_b is None else residuals_b
-    variance = float(np.std(values) ** 2 / n_b)
+    variance = _apply_variance_floor(float(np.std(values) ** 2), floor) / n_b
     if integrator == "median":
         # The median's standard error is sqrt(pi/2) larger than the mean's
         # for Gaussian noise.
@@ -2368,6 +2370,7 @@ def _best_iteration_row(
                             band_var_kept,
                             config.integrator,
                             residuals_b=residuals_b,
+                            floor=_sigma_bg_variance_floor(config),
                         )
                     )
                 )
@@ -3571,13 +3574,11 @@ def fit_isophote_mb(
         # Under WLS this is the variance-weighted scatter, so the convergence
         # comparison stops depending on a band's flux units; identical to `rms`
         # under OLS with equal band weights.
-        effective_rms = convergence_rms
-        if config.sigma_bg is not None and len(angles) > 0:
-            # Floor the *weighted* scatter. Flooring `rms` here silently undid
-            # the weighting whenever sigma_bg was set — even a value far below
-            # the data scatter restored the unit-dependent stopping rule.
-            noise_floor = config.sigma_bg / np.sqrt(len(angles))
-            effective_rms = max(convergence_rms, noise_floor)
+        # Floor the *weighted* scatter. Flooring `rms` here silently undid the
+        # weighting whenever sigma_bg was set. The floor is sigma_bg itself, a
+        # per-sample noise like the scatter (1.6.0, C20; sigma_bg / sqrt(N) before,
+        # which rarely acted).
+        effective_rms = convergence_rms if config.sigma_bg is None else max(convergence_rms, config.sigma_bg)
 
         if abs(max_amp) < config.conver * convergence_scale * effective_rms and i >= config.minit:
             stop_code = 0
@@ -3902,7 +3903,9 @@ def _fixed_shape_band_averages(
         variances_b = variances[b_idx] if variances is not None else None
         coeffs, _ = fit_first_and_second_harmonics(angles[b_idx], intens_b, variances=variances_b)
         rms_b = float(np.std(intens_b - harmonic_function(angles[b_idx], coeffs)))
-        row[f"intens_{b}"], row[f"intens_err_{b}"] = _ring_average(intens_b, variances_b, config.integrator, rms_b)
+        row[f"intens_{b}"], row[f"intens_err_{b}"] = _ring_average(
+            intens_b, variances_b, config.integrator, rms_b, config.sigma_bg
+        )
         row[f"rms_{b}"] = rms_b
         row[f"n_valid_{b}"] = int(intens_b.size)
         row[f"usable_fraction_{b}"] = intens_b.size / n_samples
@@ -4740,7 +4743,9 @@ def extract_forced_photometry_mb(
         # the Gaussian-asymptotic sqrt(pi/2) for the median. One sample has no scatter:
         # NaN, not 0.0, which would read as a measured certainty.
         v_b = variances_c[b_idx] if variances_c is not None else None
-        intens_val, intens_err = _ring_average(intens_b, v_b, config.integrator, float(np.std(intens_b)))
+        intens_val, intens_err = _ring_average(
+            intens_b, v_b, config.integrator, float(np.std(intens_b)), config.sigma_bg
+        )
         if v_b is None and n_b < 2:
             intens_err = float("nan")
         # rms_<b> reports the ring-intensity dispersion (population std,

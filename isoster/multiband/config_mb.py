@@ -285,9 +285,10 @@ class IsosterConfigMB(BaseModel):
     sigma_bg: Optional[float] = Field(
         default=None,
         gt=0.0,
-        description="Explicit background noise level (sigma) shared across bands. "
-        "If provided, establishes a hard lower bound on the convergence "
-        "threshold to prevent overfitting in LSB regions. Stage 1 uses a "
+        description="Explicit background noise level (sigma) per pixel, shared across bands. "
+        "As in single-band: a lower bound on the scatter in the convergence test "
+        "(max(scatter, sigma_bg)) and, without a variance map, on each band's noise behind "
+        "every geometry and intensity error. Stage 1 uses a "
         "single shared sigma_bg; per-band sigma_bg is a Stage-2+ revisit.",
     )
     use_corrected_errors: bool = Field(

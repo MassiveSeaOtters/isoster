@@ -234,8 +234,9 @@ def test_reference_geometry_errors_ignore_bands_outside_the_solve(other_noise):
 def test_reference_mode_geometry_and_reference_intensity_share_one_scale():
     """End-to-end: `intens_<ref>` is a fitted intercept, so it takes the floor.
 
-    The non-reference bands report a plain ring mean, which is a different
-    quantity and correctly stays unfloored.
+    Since 1.6.0 (C20) the non-reference bands' plain ring mean takes it too: without
+    a variance map every error built from a ring's own scatter is floored at
+    `sigma_bg`, a ring statistic's as much as a fitted parameter's.
 
     The images carry pixel noise of 1 ADU so the non-reference ring scatter has
     a floor of its own. On a noiseless image the cubic read reproduces the
@@ -257,14 +258,8 @@ def test_reference_mode_geometry_and_reference_intensity_share_one_scale():
         )
         results[sigma_bg] = fit_isophote_mb(images, None, SMA, START, cfg)
 
-    for key in ("eps_err", "pa_err", "intens_err_g"):
+    for key in ("eps_err", "pa_err", "intens_err_g", "intens_err_r"):
         assert results[50.0][key] / results[5.0][key] == pytest.approx(10.0, rel=0.01), key
-    # Non-reference band: a plain ring statistic, so it does not take the floor.
-    # Not bit-identical, because sigma_bg also raises the convergence noise floor
-    # (`effective_rms`), so the two runs stop at slightly different geometry and
-    # sample slightly different rings. The contrast that matters is 1x against
-    # the 10x above.
-    assert results[50.0]["intens_err_r"] / results[5.0]["intens_err_r"] == pytest.approx(1.0, rel=0.1)
 
 
 def azimuthal_variance_map(size=121, low=0.5, high=200.0):

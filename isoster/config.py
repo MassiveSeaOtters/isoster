@@ -85,10 +85,14 @@ class IsosterConfig(BaseModel):
 
     # Geometry initialization
     x0: Optional[float] = Field(
-        None, allow_inf_nan=False, description="Initial center x coordinate. If None, uses the middle of the pixel grid, (w - 1) / 2."
+        None,
+        allow_inf_nan=False,
+        description="Initial center x coordinate. If None, uses the middle of the pixel grid, (w - 1) / 2.",
     )
     y0: Optional[float] = Field(
-        None, allow_inf_nan=False, description="Initial center y coordinate. If None, uses the middle of the pixel grid, (h - 1) / 2."
+        None,
+        allow_inf_nan=False,
+        description="Initial center y coordinate. If None, uses the middle of the pixel grid, (h - 1) / 2.",
     )
     eps: float = Field(0.2, ge=0.0, lt=1.0, allow_inf_nan=False, description="Initial ellipticity.")
     pa: float = Field(0.0, allow_inf_nan=False, description="Initial position angle in radians.")
@@ -123,9 +127,11 @@ class IsosterConfig(BaseModel):
     sigma_bg: Optional[float] = Field(
         default=None,
         gt=0.0,
-        description="Explicit background noise level (sigma). "
-        "If provided, establish a hard lower bound on the convergence threshold: "
-        "max(rms, sigma_bg / sqrt(N)). This prevents overfitting in LSB regions.",
+        description="Explicit background noise level (sigma) per pixel. "
+        "Without a variance map a ring's noise is its own scatter, and sigma_bg is a lower "
+        "bound on it: in the convergence test (max(rms, sigma_bg); sigma_bg / sqrt(N) before "
+        "1.6.0, which rarely acted) and in every error built from it, intens_err included. "
+        "With a variance map it floors the convergence test only.",
     )
     use_corrected_errors: bool = Field(
         default=True,

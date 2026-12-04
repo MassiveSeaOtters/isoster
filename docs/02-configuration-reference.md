@@ -99,18 +99,26 @@ Iteration limits and convergence criteria.
 | `minit` | `6` | `int` (> 0) | Iterations before the convergence test is first applied; `minit + 1` iterations run before a ring can converge (see the notes below). |
 | `conver` | `0.05` | `float` (> 0) | Convergence threshold: `max_harmonic_amplitude / rms`. |
 | `convergence_scaling` | `'sector_area'` | `str` | Scale convergence threshold with SMA. Options: `'none'`, `'sector_area'`, `'sqrt_sma'`. |
-| `sigma_bg` | `None` | `Optional[float]` (> 0) | Explicit background noise level (sigma). |
+| `sigma_bg` | `None` | `Optional[float]` (> 0) | Explicit background noise level per pixel (sigma), in image units. |
 | `use_lazy_gradient` | `True` | `bool` | Enable Lazy Gradient Evaluation (Modified Newton Method). |
 
 **Interaction notes:**
 
 - Convergence is declared when the largest harmonic amplitude drops below
   `conver * rms * scale_factor`, where `scale_factor` depends on `convergence_scaling`.
-- When `sigma_bg` is provided, it establishes a hard lower bound on the convergence
-  threshold: `max(rms, sigma_bg / sqrt(N))`. This prevents the solver from chasing
-  vanishing asymmetries in the noise floor where `rms` might naturally dip below
-  the photon noise limit. Without a variance map, `sigma_bg**2` is also a floor on the
-  residual variance that scales the geometry and harmonic error bars.
+- When `sigma_bg` is provided, it is a lower bound on the ring's scatter in the
+  convergence test: `effective_rms = max(rms, sigma_bg)`. Interpolated samples scatter
+  less than the pixel noise, so `rms` dips below it and the test would chase
+  asymmetries the noise cannot resolve. Before 1.6.0 the bound was
+  `sigma_bg / sqrt(N)`, an error of the mean, which a per-sample scatter rarely falls
+  below: the floor acted only on a few of the brightest rings (review C20). On the mocks below it now takes fewer
+  iterations (mean 7.87 to 7.47 on rings with signal to noise above 3) with the same
+  geometry there; on the faintest rings the ellipticity error went from 0.0125 to 0.0099.
+- Without a variance map, `sigma_bg` is also a floor on the noise behind every error:
+  `sigma_bg**2` on the residual variance that scales the geometry and harmonic error
+  bars, and `sigma_bg` on the scatter in `intens_err` (1.6.0; single-band and
+  multi-band alike). On Sersic mocks with pixel noise 1 and `sigma_bg = 1` (`outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py`), the spread of the reported intensity over 150 noise draws was 1.78 times the median reported `intens_err` without the floor and 1.39 times with it (cubic reads; bilinear 1.96 and 1.12). With a variance map the map is the noise and
+  `sigma_bg` floors no error.
 - `use_corrected_errors=True` (default) includes the radial gradient uncertainty term
   in the geometric error formulas. This correctly inflates error bars in LSB regions
   where gradient measurement is uncertain, preventing the reported "false confidence"

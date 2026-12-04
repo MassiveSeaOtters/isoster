@@ -217,7 +217,9 @@ def extract_forced_photometry(
     # variance map and the median integrator the median, as in a free fit; the
     # weighted mean before).
     rms = np.std(intens)
-    intensity, intens_err = _ring_average(intens, variances, integrator, rms)
+    intensity, intens_err = _ring_average(
+        intens, variances, integrator, rms, config.sigma_bg if config is not None else None
+    )
     if variances is None and len(intens) < 2:
         # One sample has no scatter to measure; 0.0 would read as certainty.
         intens_err = np.nan
@@ -893,7 +895,7 @@ GRADIENT_NO_COMPARISON_RING = "empty_comparison_ring"
 GRADIENT_SLOPE_GUARD = "slope_guard_fallback"
 
 
-def _ring_average(intens, variances, integrator, scatter):
+def _ring_average(intens, variances, integrator, scatter, noise_floor=None):
     """A ring's reported intensity and its error: the average of the samples left after clipping.
 
     With the median integrator, the median; its error is ``sqrt(pi/2) * scatter / sqrt(N)``
@@ -904,7 +906,13 @@ def _ring_average(intens, variances, integrator, scatter):
     free fit's residual about the harmonic model; forced photometry's about the mean). On a
     complete ring the mean equals the constant term of the harmonic fit; on a partial
     (masked, clipped or edge) ring it does not, and photutils reports the mean.
+
+    ``noise_floor`` is ``sigma_bg``: without a variance map the noise is the ring's own
+    scatter, and ``sigma_bg`` bounds how small that estimate may be, exactly as it bounds
+    the residual variance behind the geometry errors and the multi-band intercepts (C20).
     """
+    if noise_floor is not None:
+        scatter = max(scatter, noise_floor)
     if integrator == "median":
         location = float(np.median(intens))
         if variances is not None:
@@ -1382,7 +1390,7 @@ def _compiled_iteration_supports(array, shape=None):
     )
 
 
-def _store_ring_average(best_geometry, intens, variances, integrator):
+def _store_ring_average(best_geometry, intens, variances, integrator, noise_floor):
     """Store the reported intensity and its error of the best iteration (:func:`_ring_average`).
 
     Called on every way out of :func:`fit_isophote` that returns the best iteration, like
@@ -1390,7 +1398,7 @@ def _store_ring_average(best_geometry, intens, variances, integrator):
     """
     if intens is not None:
         best_geometry["intens"], best_geometry["intens_err"] = _ring_average(
-            intens, variances, integrator, best_geometry["rms"]
+            intens, variances, integrator, best_geometry["rms"], noise_floor
         )
 
 
@@ -1676,7 +1684,7 @@ def fit_isophote(
                 # errors of the best iteration and the (unmeasured) harmonic gradient
                 # are filled in here.
                 _store_geometry_errors(best_geometry, best_error_inputs)
-                _store_ring_average(best_geometry, best_intens, best_variances, best_integrator)
+                _store_ring_average(best_geometry, best_intens, best_variances, best_integrator, cfg.sigma_bg)
                 if debug:
                     best_geometry["grad_harmonic"] = np.nan
                 best_geometry["stop_code"], best_geometry["niter"] = 1, niter  # STOP_CODE 1: Too many flagged pixels
@@ -1981,10 +1989,10 @@ def fit_isophote(
         else:
             no_improvement_count += 1
 
-        effective_rms = rms
-        if cfg.sigma_bg is not None and len(intens) > 0:
-            noise_floor = cfg.sigma_bg / np.sqrt(len(intens))
-            effective_rms = max(rms, noise_floor)
+        # sigma_bg floors the ring's scatter, the per-sample noise the amplitudes are
+        # compared with. Before 1.6.0 the floor was sigma_bg / sqrt(N), an error of the
+        # mean, which a per-sample scatter rarely falls below, so it rarely acted (C20).
+        effective_rms = rms if cfg.sigma_bg is None else max(rms, cfg.sigma_bg)
 
         if abs(max_amp) < conver * convergence_scale * effective_rms and i >= minit:
             stop_code = 0  # STOP_CODE 0: Converged successfully
@@ -2186,7 +2194,7 @@ def fit_isophote(
             _attach_full_photometry(best_geometry, image, mask_bool)
 
     _store_geometry_errors(best_geometry, best_error_inputs)
-    _store_ring_average(best_geometry, best_intens, best_variances, best_integrator)
+    _store_ring_average(best_geometry, best_intens, best_variances, best_integrator, cfg.sigma_bg)
 
     # Harmonics are kept only on converged rings (stop 0, 2) whose gradient passes the
     # fitter's own test. Permissive geometry, the one tolerated exceedance and inward

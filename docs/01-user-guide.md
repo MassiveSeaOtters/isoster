@@ -457,7 +457,7 @@ These fields are included in every isophote dict regardless of configuration, wi
 | `pa` | float | Position angle (radians, 0 ≤ pa < π) |
 | `intens` | float | Average of the samples left after clipping: the mean (inverse-variance weighted with a variance map) or, with `integrator='median'`, the median (1.6.0; the constant term of the harmonic fit before, now `intens_fit_intercept` in the debug output) |
 | `rms` | float | RMS scatter of intensity residuals |
-| `intens_err` | float | Intensity uncertainty: rms/√N without a variance map (×√(π/2) for the median), the error of the weighted mean `1/√(Σ 1/σ²)` with one (the median's own error under the median integrator) |
+| `intens_err` | float | Intensity uncertainty: rms/√N without a variance map (×√(π/2) for the median; rms floored at `sigma_bg` when that is set), the error of the weighted mean `1/√(Σ 1/σ²)` with one (the median's own error under the median integrator) |
 | `usable_fraction` | float | Share of the ring behind `intens` (1.6.0): samples kept after masking, the image edge and clipping over the `max(64, int(2π·sma))` sample positions of the full ring. Clipped samples count as unusable. 1.0 (or 0.0 when unusable) for the central pixel |
 | `x0_err` | float | Center x uncertainty (0.0 when `compute_errors=False`) |
 | `y0_err` | float | Center y uncertainty (0.0 when `compute_errors=False`) |
