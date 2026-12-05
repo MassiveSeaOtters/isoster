@@ -93,12 +93,20 @@ def test_lsb_locked_rings_equal_single_band_fits_on_the_same_ellipse():
 
 
 def test_amplitude_solve_warns_on_very_different_fluxes():
+    """The amplitude solve warns when the numbers it reads differ by more than 30 between bands.
+
+    These bands differ only in flux units (signal and noise scaled alike), so in each
+    band's noise units (1.7.0, ``band_noise_normalization``) they are the same and the
+    solve does not warn; on raw units it does.
+    """
     images = band_images()
     base = dict(bands=BANDS, reference_band="g", x0=CENTRE, y0=CENTRE, sma0=10.0, maxsma=20.0)
+    raw = dict(base, band_noise_normalization=False)
     with pytest.warns(UserWarning, match="geometry_parameterized_solve=False"):
-        fit_image_multiband(images, None, IsosterConfigMB(geometry_parameterized_solve=False, **base))
+        fit_image_multiband(images, None, IsosterConfigMB(geometry_parameterized_solve=False, **raw))
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
-        fit_image_multiband(images, None, IsosterConfigMB(**base))  # the default solve: no warning
+        fit_image_multiband(images, None, IsosterConfigMB(**raw))  # the default solve: no warning
+        fit_image_multiband(images, None, IsosterConfigMB(geometry_parameterized_solve=False, **base))
         similar = [images[1], 2.0 * images[1], 0.5 * images[1]]
-        fit_image_multiband(similar, None, IsosterConfigMB(geometry_parameterized_solve=False, **base))
+        fit_image_multiband(similar, None, IsosterConfigMB(geometry_parameterized_solve=False, **raw))

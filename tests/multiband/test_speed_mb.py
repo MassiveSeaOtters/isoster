@@ -1676,7 +1676,7 @@ def test_compiled_error_step_with_too_few_samples_for_an_own_fit():
             False,
             True,
             False,
-            np.nan if floor is None else floor,
+            np.full(2, np.nan if floor is None else floor),
             True,
         )
         diagonal = np.sqrt(np.abs(np.diagonal(numpy_form)))

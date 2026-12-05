@@ -1,0 +1,292 @@
+"""
+Per-band noise scales: joint multi-band fits independent of each band's flux units (1.7.0).
+
+Multiplying one band's image by a constant (a change of flux unit) used to move the joint
+geometry, because the joint solve and the pooled gradient, convergence scatter and step
+damping add up numbers from different bands in their own raw units. With
+``IsosterConfigMB.band_noise_normalization=True`` (the default) :func:`fit_image_multiband`
+instead:
+
+1. measures each band's noise scale ``s_b`` (:func:`estimate_band_noise`);
+2. divides the band's image by ``s_b`` and its variance map by ``s_b**2``
+   (:func:`normalize_band_stacks`), and a per-band ``sigma_bg`` by ``s_b``
+   (:func:`noise_unit_sigma_bg`);
+3. runs the unchanged fitter on these noise-unit images;
+4. multiplies every output column in a band's flux units back by ``s_b``
+   (:func:`restore_flux_units`).
+
+Every number the fitter compares across bands is then in units of each band's own noise,
+which a change of flux unit does not alter. The pooled columns ``grad``, ``grad_error``
+and ``rms`` stay in those noise units (dimensionless).
+
+The design and its evidence are in ``docs/specs/2026-12-05-mb-band-noise-weights.md`` and
+``docs/10-multiband.md`` ("Fits independent of each band's flux units").
+"""
+
+from __future__ import annotations
+
+import math
+import warnings
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+from numpy.typing import NDArray
+
+from .config_mb import IsosterConfigMB
+
+# The subsampled estimate reads second differences on a regular grid of about this many
+# sites per direction (rows and columns), so about twice as many differences in all: a
+# relative precision near 1 % for Gaussian noise, at a cost that does not grow with the
+# image (see benchmarks/mb_band_noise/README.md for the measured accuracy and cost).
+NOISE_SAMPLE_SITES = 10_000
+# A subsample with fewer usable differences than this (a mostly masked image) is
+# replaced by the whole image.
+NOISE_MIN_SAMPLES = 1_000
+# 1.4826 * MAD is the standard deviation of Gaussian noise; a second difference
+# x[i-1] - 2 x[i] + x[i+1] of independent noise has variance 6 sigma**2.
+MAD_TO_SIGMA = 1.4826
+SECOND_DIFFERENCE_SCALE = math.sqrt(6.0)
+
+# How each band's scale was obtained (``result['band_noise_sources']``).
+SOURCE_GIVEN = "given"
+SOURCE_VARIANCE_MAP = "variance_map"
+SOURCE_IMAGE = "image"
+SOURCE_FALLBACK = "fallback"
+
+# Output columns in a band's flux units, multiplied back by its noise scale. ``{b}`` is the
+# band name. Higher-order harmonics are added when they are stored raw (``harmonics_shared``).
+FLUX_UNIT_COLUMNS: Tuple[str, ...] = (
+    "intens_{b}",
+    "intens_err_{b}",
+    "rms_{b}",
+    "grad_{b}",
+    "grad_error_{b}",
+    "grad_harmonic_{b}",
+    "tflux_e_{b}",
+    "tflux_c_{b}",
+    "cog_{b}",
+    "cog_annulus_{b}",
+)
+RAW_HARMONIC_COLUMNS: Tuple[str, ...] = ("a{n}_{b}", "b{n}_{b}", "a{n}_err_{b}", "b{n}_err_{b}")
+
+
+@dataclass(frozen=True)
+class BandNoise:
+    """The noise scale of each band, in band order, and how each was obtained."""
+
+    scales: Tuple[float, ...]
+    sources: Tuple[str, ...]
+
+    def result_keys(self, bands: Sequence[str]) -> Dict[str, Dict[str, object]]:
+        """The two top-level result keys that record the scales (saved in FITS META and ASDF)."""
+        return {
+            "band_noise_scales": {band: float(scale) for band, scale in zip(bands, self.scales)},
+            "band_noise_sources": {band: str(source) for band, source in zip(bands, self.sources)},
+        }
+
+
+def _sample_step(shape: Tuple[int, int], sites: int) -> int:
+    """Stride of a regular grid of about ``sites`` points on an image of ``shape``."""
+    height, width = shape
+    return max(1, math.ceil(math.sqrt(height * width / sites)))
+
+
+def _second_differences(values: NDArray[np.float64], step: int) -> NDArray[np.float64]:
+    """Finite horizontal and vertical second differences on a grid of stride ``step``.
+
+    Each difference ``x[i-1] - 2 x[i] + x[i+1]`` uses three neighbouring pixels along
+    a row (or a column); a difference touching a NaN pixel (masked, blank or off the
+    data) is NaN and dropped, so only fully usable stencils count.
+    """
+    height, width = values.shape
+    rows = values[::step]
+    horizontal = rows[:, 0 : width - 2 : step] - 2.0 * rows[:, 1 : width - 1 : step] + rows[:, 2:width:step]
+    columns = values[:, ::step]
+    vertical = columns[0 : height - 2 : step] - 2.0 * columns[1 : height - 1 : step] + columns[2:height:step]
+    differences = np.concatenate([horizontal.ravel(), vertical.ravel()])
+    return differences[np.isfinite(differences)]
+
+
+def second_difference_noise(image: NDArray[np.float64], sites: Optional[int] = NOISE_SAMPLE_SITES) -> float:
+    """Per-pixel noise of an image from second differences of neighbouring pixels.
+
+    ``1.4826 * MAD / sqrt(6)`` of the horizontal and vertical second differences
+    (MAD about their median). A second difference cancels a locally linear galaxy
+    profile, so the estimate follows the noise rather than the light, and it scales
+    exactly with the image. NaN pixels (the driver's stacks hold masked pixels as NaN)
+    are skipped. ``sites`` sets the subsample (``None``: the whole image); a subsample
+    with fewer than ``NOISE_MIN_SAMPLES`` usable differences is replaced by the whole
+    image. Returns NaN when no difference is usable.
+    """
+    values = np.asarray(image, dtype=np.float64)
+    if values.ndim != 2 or min(values.shape) < 3:
+        return float("nan")
+    step = 1 if sites is None else _sample_step(values.shape, sites)
+    differences = _second_differences(values, step)
+    if differences.size < NOISE_MIN_SAMPLES and step > 1:
+        differences = _second_differences(values, 1)
+    if differences.size == 0:
+        return float("nan")
+    centre = np.median(differences)
+    return float(MAD_TO_SIGMA * np.median(np.abs(differences - centre)) / SECOND_DIFFERENCE_SCALE)
+
+
+def variance_map_noise(variance: NDArray[np.float64], sites: Optional[int] = NOISE_SAMPLE_SITES) -> float:
+    """Square root of the median usable variance of a map, on a strided subsample.
+
+    Usable entries are finite and positive (the driver's stacks hold unusable and
+    masked entries as NaN). The subsample has about twice ``sites`` entries, like the
+    image estimate; ``None`` reads the whole map, as does a subsample with fewer than
+    ``NOISE_MIN_SAMPLES`` usable entries. Returns NaN when no entry is usable.
+    """
+    values = np.asarray(variance, dtype=np.float64)
+    step = 1 if sites is None else _sample_step(values.shape, 2 * sites)
+
+    def usable(stride: int) -> NDArray[np.float64]:
+        sample = values[::stride, ::stride].ravel()
+        return sample[np.isfinite(sample) & (sample > 0.0)]
+
+    sample = usable(step)
+    if sample.size < NOISE_MIN_SAMPLES and step > 1:
+        sample = usable(1)
+    if sample.size == 0:
+        return float("nan")
+    return float(np.sqrt(np.median(sample)))
+
+
+def pixel_spread(image: NDArray[np.float64]) -> float:
+    """Fallback scale of a band whose noise cannot be measured: the spread of its pixel values.
+
+    ``1.4826 * MAD`` of the finite pixels about their median; when more than half of
+    them are equal (a noise-free image on a constant background) the root-mean-square
+    deviation from the median instead. Both scale exactly with the image, so the fit
+    stays independent of the band's flux units. Zero for a constant image, NaN when no
+    pixel is finite.
+    """
+    values = np.asarray(image, dtype=np.float64)
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return float("nan")
+    centre = np.median(values)
+    deviations = np.abs(values - centre)
+    spread = float(MAD_TO_SIGMA * np.median(deviations))
+    if spread > 0.0:
+        return spread
+    return float(np.sqrt(np.mean(deviations**2)))
+
+
+def _usable_scale(value: float) -> bool:
+    return bool(np.isfinite(value) and value > 0.0)
+
+
+def estimate_band_noise(
+    image_stack: NDArray[np.float64],
+    var_stack: Optional[NDArray[np.float64]],
+    config: IsosterConfigMB,
+) -> BandNoise:
+    """Noise scale ``s_b`` of every band, in the band's own flux units.
+
+    ``config.band_noise`` when given; otherwise :func:`variance_map_noise` of the band's
+    map with variance maps, :func:`second_difference_noise` of its image without them.
+    When that is zero or not finite (a noise-free image, or no usable map entry) the
+    scale falls back to the second differences (with maps), then to
+    :func:`pixel_spread`, then to 1.0 (a constant or empty band), with a warning. Every
+    step but the last scales exactly with the band's flux.
+
+    ``image_stack`` and ``var_stack`` are the driver's prepared ``(B, H, W)`` stacks, in
+    which masked and unusable pixels are NaN.
+    """
+    given = config.resolved_band_noise()
+    scales: List[float] = []
+    sources: List[str] = []
+    for index, band in enumerate(config.bands):
+        if given is not None:
+            scales.append(given[band])
+            sources.append(SOURCE_GIVEN)
+            continue
+        if var_stack is not None:
+            scale, source = variance_map_noise(var_stack[index]), SOURCE_VARIANCE_MAP
+        else:
+            scale, source = second_difference_noise(image_stack[index]), SOURCE_IMAGE
+        if not _usable_scale(scale):
+            primary = "variance map" if var_stack is not None else "second differences of the image"
+            candidates = [second_difference_noise(image_stack[index])] if var_stack is not None else []
+            candidates.append(pixel_spread(image_stack[index]))
+            scale = next((value for value in candidates if _usable_scale(value)), 1.0)
+            source = SOURCE_FALLBACK
+            warnings.warn(
+                f"band_noise_normalization: the noise of band {band!r} could not be measured from its "
+                f"{primary} (zero or not finite, as on a noise-free image); its noise scale is "
+                f"{scale:.6g}, taken from "
+                + ("the band's pixel values, which still follow its flux units" if scale != 1.0 else "nothing (1.0)")
+                + ". Pass band_noise to set it.",
+                UserWarning,
+                stacklevel=3,
+            )
+        scales.append(float(scale))
+        sources.append(source)
+    return BandNoise(scales=tuple(scales), sources=tuple(sources))
+
+
+def normalize_band_stacks(
+    image_stack: NDArray[np.float64],
+    var_stack: Optional[NDArray[np.float64]],
+    noise: BandNoise,
+) -> None:
+    """Divide each band's image by ``s_b`` and its variance map by ``s_b**2``, in place.
+
+    The stacks are the driver's own copies (``prepare_inputs``), never the caller's arrays.
+    """
+    scales = np.asarray(noise.scales, dtype=np.float64)
+    image_stack /= scales[:, None, None]
+    if var_stack is not None:
+        var_stack /= (scales**2)[:, None, None]
+
+
+def noise_unit_sigma_bg(config: IsosterConfigMB, noise: BandNoise) -> Optional[List[float]]:
+    """``sigma_bg`` of each band in its noise units, ``sigma_b / s_b``, or ``None`` when unset.
+
+    A scalar ``sigma_bg`` is the same raw number in every band, so in noise units it
+    differs between bands: the fitter's per-band floor (1.7.0) takes the list.
+    """
+    sigma = config.resolved_sigma_bg()
+    if sigma is None:
+        return None
+    return [sigma[band] / scale for band, scale in zip(config.bands, noise.scales)]
+
+
+def flux_unit_columns(band: str, harmonic_orders: Sequence[int], harmonics_raw: bool) -> List[str]:
+    """Names of band ``band``'s output columns in its flux units.
+
+    ``harmonics_raw`` adds the higher-order harmonic columns, which are raw intensity
+    amplitudes under ``multiband_higher_harmonics`` ``shared`` and ``simultaneous_*``
+    (``result['harmonics_shared']``) and Bender-normalised (dimensionless) otherwise.
+    """
+    names = [template.format(b=band) for template in FLUX_UNIT_COLUMNS]
+    if harmonics_raw:
+        names += [
+            template.format(n=int(order), b=band) for order in harmonic_orders for template in RAW_HARMONIC_COLUMNS
+        ]
+    return names
+
+
+def restore_flux_units(
+    isophotes: Sequence[Dict[str, object]],
+    bands: Sequence[str],
+    noise: BandNoise,
+    harmonic_orders: Sequence[int],
+    harmonics_raw: bool,
+) -> None:
+    """Multiply every flux-unit column of every row back by its band's noise scale, in place.
+
+    Columns absent from a row are skipped; NaN stays NaN. Everything else (geometry and
+    its errors, counts, flags, relative errors, normalized harmonics, and the pooled
+    ``grad``, ``grad_error`` and ``rms``, which are in noise units) is left as it is.
+    """
+    for band, scale in zip(bands, noise.scales):
+        names = flux_unit_columns(band, harmonic_orders, harmonics_raw)
+        for row in isophotes:
+            for name in names:
+                if name in row:
+                    row[name] = float(row[name]) * scale  # type: ignore[arg-type]

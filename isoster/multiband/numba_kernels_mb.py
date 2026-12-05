@@ -1534,7 +1534,7 @@ def _joint_error_covariance_numba(
     use_variance,
     coupled,
     normalize,
-    floor,
+    floors,
     intercept_rms_convention,
 ):
     """Covariance of a joint solve's coefficients from each band's own noise, in one compiled call.
@@ -1544,7 +1544,8 @@ def _joint_error_covariance_numba(
     solve whose inverse normal matrix is ``bread``. ``S`` is the pixel variance with
     a variance map; without one it is each band's own noise: the scatter of the
     band's samples about its own fit of an intercept and the shared harmonics (sin
-    and cos of orders 1, 2 and ``orders``), over ``N - p``, floored at ``floor``.
+    and cos of orders 1, 2 and ``orders``), over ``N - p``, floored at the band's
+    entry of ``floors``.
     ``intercept_rms_convention`` recounts each intercept's own variance with that
     noise over ``N``, the ``rms**2`` of single-band ``intens_err``.
 
@@ -1575,7 +1576,7 @@ def _joint_error_covariance_numba(
         coupled: the intercepts are columns of the solve
             (``fit_per_band_intens_jointly``).
         normalize: each band's weight is divided by its sample count.
-        floor: the ``sigma_bg**2`` floor of a band's own noise; NaN for none.
+        floors: (B,) the ``sigma_bg**2`` floor of each band's own noise; NaN for none.
         intercept_rms_convention: see above; without a variance map and with
             ``coupled`` only.
 
@@ -1699,6 +1700,7 @@ def _joint_error_covariance_numba(
             else:
                 noise = 0.0  # no degree of freedom left: the samples carry no noise estimate
             noise_rms = squares / n
+            floor = floors[b]
             if floor > noise:
                 noise = floor
             if floor > noise_rms:
@@ -1854,7 +1856,7 @@ def warmup_numba_mb() -> None:
             use_variance,
             True,
             False,
-            np.nan,
+            np.full(2, np.nan),
             True,
         )
     _ = _build_joint_design_matrix_numba(phi, 2)

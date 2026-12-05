@@ -219,8 +219,19 @@ def _split_per_band(flat: NDArray[np.float64], counts: NDArray[np.int64]) -> Lis
     return list(np.split(flat, np.cumsum(counts)[:-1]))
 
 
-def _sigma_bg_variance_floor(config: IsosterConfigMB) -> Optional[float]:
-    """The background-noise floor on an OLS residual variance, or ``None``.
+def _band_sigma_bg(config: IsosterConfigMB) -> Optional[List[float]]:
+    """Each band's ``sigma_bg`` in band order, or ``None`` when unset.
+
+    In the units of the images the fitter reads: the driver divides a band's value by
+    the band's noise scale when ``band_noise_normalization`` is on. A scalar
+    ``sigma_bg`` gives every band the same value (1.6.0).
+    """
+    values = config.resolved_sigma_bg()
+    return None if values is None else [values[band] for band in config.bands]
+
+
+def _sigma_bg_variance_floor(config: IsosterConfigMB) -> Optional[NDArray[np.float64]]:
+    """The background-noise floor on each band's OLS residual variance, ``(B,)``, or ``None``.
 
     ``sigma_bg`` bounds how small a fit's residual variance can honestly be, so
     every OLS error scale derived from that fit has to share the floor or the
@@ -228,9 +239,47 @@ def _sigma_bg_variance_floor(config: IsosterConfigMB) -> Optional[float]:
     residual variance once and hands the floored value to all its consumers;
     multi-band floors each band's noise where it is measured
     (:func:`_noise_variance_from_residuals`), so the geometry, intensity and
-    higher-order harmonic errors built from that noise all share it.
+    higher-order harmonic errors built from that noise all share it. Entry ``b`` is
+    band ``b``'s ``sigma_bg**2`` (1.7.0: one value per band; the same in every band
+    for a scalar ``sigma_bg``).
     """
-    return config.sigma_bg**2 if config.sigma_bg is not None else None
+    sigma = _band_sigma_bg(config)
+    return None if sigma is None else np.array([value**2 for value in sigma], dtype=np.float64)
+
+
+def _band_floor(floors: Union[None, float, NDArray[np.float64]], band_index: int) -> Optional[float]:
+    """Band ``band_index``'s variance floor from a per-band array, one value for every band, or ``None``."""
+    if floors is None:
+        return None
+    if np.ndim(floors) == 0:
+        return float(floors)
+    return float(floors[band_index])
+
+
+def _sigma_bg_of_band(config: IsosterConfigMB, band: str) -> Optional[float]:
+    """Band ``band``'s ``sigma_bg`` (a scalar is every band's), or ``None`` when unset."""
+    if isinstance(config.sigma_bg, (dict, list)):
+        return config.resolved_sigma_bg()[band]  # type: ignore[index]
+    return config.sigma_bg
+
+
+def _convergence_sigma_bg(config: IsosterConfigMB, band_weights_arr: NDArray[np.float64]) -> float:
+    """The floor of the convergence scatter: a scalar ``sigma_bg``, or a pooled per-band one.
+
+    The scatter is pooled over the bands with weights ``w_b`` (times each sample's
+    inverse variance with maps), so a per-band floor is pooled the same way, with the
+    band weights: ``sqrt(sum(w_b sigma_b**2) / sum(w_b))``. That is exact without a
+    variance map under shared validity and equals the common value when every band
+    has the same one. Under ``harmonic_combination='ref'`` the scatter is the
+    reference band's alone, and so is the floor.
+    """
+    if not isinstance(config.sigma_bg, (dict, list)):
+        return float(config.sigma_bg)
+    sigma = np.asarray(_band_sigma_bg(config), dtype=np.float64)
+    if config.harmonic_combination == "ref":
+        return float(sigma[list(config.bands).index(config.reference_band)])
+    weights = np.asarray(band_weights_arr, dtype=np.float64)
+    return float(np.sqrt(np.sum(weights * sigma**2) / np.sum(weights)))
 
 
 def _apply_variance_floor(var_residual: float, floor: Optional[float]) -> float:
@@ -1709,7 +1758,7 @@ def _joint_solve_rows(
     harmonic_orders: Optional[Sequence[int]] = None,
     band_scale: Optional[NDArray[np.float64]] = None,
     normalize: bool = False,
-    floor: Optional[float] = None,
+    floor: Union[None, float, NDArray[np.float64]] = None,
 ) -> _SolveRows:
     """Rebuild the weighted rows of a joint solve from its samples.
 
@@ -1720,7 +1769,8 @@ def _joint_solve_rows(
     adds the shared higher orders of ``simultaneous_*``. ``coupled=False`` is the
     solve without intercept columns (``fit_per_band_intens_jointly=False``).
     Without a variance map each band's noise is estimated from its own samples
-    (:func:`_band_noise_variance`), floored at ``floor``.
+    (:func:`_band_noise_variance`), floored at ``floor``: one variance for every band,
+    or a ``(n_bands,)`` array with one per band (1.7.0).
     """
     rings = _solve_rings(angles, intens_per_band, variances_per_band, n_bands, band_indices)
     solve_bands = np.array([ring[0] for ring in rings], dtype=np.intp)
@@ -1736,8 +1786,9 @@ def _joint_solve_rows(
         else:
             weights.append(np.full(ring_intens.size, weight_b))
             residuals, n_params = _own_fit_residuals(ring_angles, ring_intens, harmonic_columns=harmonic)
-            band_noise.append(_noise_variance_from_residuals(residuals, n_params, floor))
-            band_noise_rms.append(_noise_variance_from_residuals(residuals, n_params, floor, rms_convention=True))
+            band_floor = _band_floor(floor, b)
+            band_noise.append(_noise_variance_from_residuals(residuals, n_params, band_floor))
+            band_noise_rms.append(_noise_variance_from_residuals(residuals, n_params, band_floor, rms_convention=True))
         row_band.append(np.full(ring_intens.size, b, dtype=np.intp))
     shared = np.concatenate(shared_blocks) if shared_blocks else np.empty((0, n_shared))
     row_band_arr = np.concatenate(row_band) if row_band else np.empty(0, dtype=np.intp)
@@ -1791,7 +1842,7 @@ def _joint_coefficient_covariance(
     harmonic_orders: Optional[Sequence[int]] = None,
     band_scale: Optional[NDArray[np.float64]] = None,
     normalize: bool = False,
-    floor: Optional[float] = None,
+    floor: Union[None, float, NDArray[np.float64]] = None,
     intercept_rms_convention: bool = False,
 ) -> Optional[NDArray[np.float64]]:
     """Covariance of a joint solve's coefficients, from each band's own noise.
@@ -1861,7 +1912,7 @@ def _joint_coefficient_covariance(
                 variances_per_band is not None,
                 bool(coupled),
                 bool(normalize),
-                np.nan if floor is None else float(floor),
+                _band_floor_array(floor, int(np.size(band_weights_arr))),
                 bool(intercept_rms_convention),
             )
         except np.linalg.LinAlgError:
@@ -1881,6 +1932,13 @@ def _joint_coefficient_covariance(
         floor=floor,
         intercept_rms_convention=intercept_rms_convention,
     )
+
+
+def _band_floor_array(floor: Union[None, float, NDArray[np.float64]], n_bands: int) -> NDArray[np.float64]:
+    """``floor`` as the ``(n_bands,)`` array the compiled error step reads, NaN for no floor."""
+    if floor is None:
+        return np.full(n_bands, np.nan)
+    return np.ascontiguousarray(np.broadcast_to(np.asarray(floor, dtype=np.float64), (n_bands,)))
 
 
 def _every_band_in_solve(
@@ -1969,7 +2027,7 @@ def _joint_coefficient_covariance_numpy(
     harmonic_orders: Optional[Sequence[int]] = None,
     band_scale: Optional[NDArray[np.float64]] = None,
     normalize: bool = False,
-    floor: Optional[float] = None,
+    floor: Union[None, float, NDArray[np.float64]] = None,
     intercept_rms_convention: bool = False,
 ) -> Optional[NDArray[np.float64]]:
     """NumPy form of :func:`_joint_coefficient_covariance`, the reference of its compiled call.
@@ -2370,7 +2428,7 @@ def _best_iteration_row(
                             band_var_kept,
                             config.integrator,
                             residuals_b=residuals_b,
-                            floor=_sigma_bg_variance_floor(config),
+                            floor=_band_floor(_sigma_bg_variance_floor(config), b_idx),
                         )
                     )
                 )
@@ -3059,7 +3117,9 @@ def fit_isophote_mb(
             ref_ols_var_residual = (
                 None
                 if wls_mode
-                else _reference_residual_variance(angles_ref, intens_ref, coeffs_ref, _sigma_bg_variance_floor(config))
+                else _reference_residual_variance(
+                    angles_ref, intens_ref, coeffs_ref, _band_floor(_sigma_bg_variance_floor(config), ref_idx)
+                )
             )
             # Widen ref coeffs to a full (B + 4,) layout so downstream
             # bookkeeping is uniform with joint mode. Per-band I0_b for
@@ -3602,7 +3662,12 @@ def fit_isophote_mb(
         # weighting whenever sigma_bg was set. The floor is sigma_bg itself, a
         # per-sample noise like the scatter (1.6.0, C20; sigma_bg / sqrt(N) before,
         # which rarely acted).
-        effective_rms = convergence_rms if config.sigma_bg is None else max(convergence_rms, config.sigma_bg)
+        # A per-band sigma_bg (1.7.0) is pooled like the scatter (_convergence_sigma_bg).
+        effective_rms = (
+            convergence_rms
+            if config.sigma_bg is None
+            else max(convergence_rms, _convergence_sigma_bg(config, band_weights_arr))
+        )
 
         if abs(max_amp) < config.conver * convergence_scale * effective_rms and i >= config.minit:
             stop_code = 0
@@ -3928,7 +3993,7 @@ def _fixed_shape_band_averages(
         coeffs, _ = fit_first_and_second_harmonics(angles[b_idx], intens_b, variances=variances_b)
         rms_b = float(np.std(intens_b - harmonic_function(angles[b_idx], coeffs)))
         row[f"intens_{b}"], row[f"intens_err_{b}"] = _ring_average(
-            intens_b, variances_b, config.integrator, rms_b, config.sigma_bg
+            intens_b, variances_b, config.integrator, rms_b, _sigma_bg_of_band(config, b)
         )
         row[f"rms_{b}"] = rms_b
         row[f"n_valid_{b}"] = int(intens_b.size)
@@ -4094,7 +4159,7 @@ def _attach_shared_higher_harmonics(
     band_weights_arr: NDArray[np.float64],
     jagged: bool,
     dropped_band_indices: Optional[set] = None,
-    var_residual_floor: Optional[float] = None,
+    var_residual_floor: Union[None, float, NDArray[np.float64]] = None,
     band_scale: Optional[NDArray[np.float64]] = None,
 ) -> None:
     """Compute SHARED higher-order harmonic coefficients and write per-band columns.
@@ -4254,7 +4319,7 @@ def _attach_shared_higher_harmonics(
         else:
             # The band's own noise: its samples about its own fit with the
             # geometric and these higher orders (single-band convention).
-            band_noise = _band_noise_variance(ang_b, int_b, orders_list, var_residual_floor)
+            band_noise = _band_noise_variance(ang_b, int_b, orders_list, _band_floor(var_residual_floor, b_idx))
             rows_variance.append(np.full(ang_b.size, band_noise))
 
     if not rows_a:
@@ -4401,6 +4466,7 @@ def _attach_simultaneous_original_post_hoc(
 
     dropped: set = dropped_band_indices or set()
     normalize = jagged and config.loose_validity_band_normalization == "per_band_count"
+    floors = _sigma_bg_variance_floor(config)
     if jagged:
         # Surviving-band subset for the loose-validity post-hoc solve.
         surviving_idx = [b for b in range(n_bands) if b not in dropped]
@@ -4414,6 +4480,8 @@ def _attach_simultaneous_original_post_hoc(
             else None
         )
         solve_weights = band_weights_arr[np.array(surviving_idx, dtype=np.int64)]
+        # The solve renumbers its bands 0 .. n_solve - 1, so their floors follow.
+        solve_floors = floors[np.array(surviving_idx, dtype=np.int64)] if floors is not None else None
         coeffs_post, bread_post, _wls = fit_simultaneous_joint_loose(
             solve_angles,
             solve_intens,
@@ -4428,6 +4496,7 @@ def _attach_simultaneous_original_post_hoc(
     else:
         solve_angles, solve_intens, solve_variances = angles, intens_per_band, variances_per_band
         solve_weights = band_weights_arr
+        solve_floors = floors
         coeffs_post, bread_post, _wls = fit_simultaneous_joint(
             angles,
             intens_per_band,
@@ -4452,7 +4521,7 @@ def _attach_simultaneous_original_post_hoc(
             coupled=config.fit_per_band_intens_jointly,
             harmonic_orders=orders,
             normalize=normalize,
-            floor=_sigma_bg_variance_floor(config),
+            floor=solve_floors,
         )
         if bread_post is not None and bread_post.shape[0] >= n_solve + 4 + 2 * L
         else None
@@ -4791,7 +4860,7 @@ def extract_forced_photometry_mb(
         # NaN, not 0.0, which would read as a measured certainty.
         v_b = variances_c[b_idx] if variances_c is not None else None
         intens_val, intens_err = _ring_average(
-            intens_b, v_b, config.integrator, float(np.std(intens_b)), config.sigma_bg
+            intens_b, v_b, config.integrator, float(np.std(intens_b)), _sigma_bg_of_band(config, b)
         )
         if v_b is None and n_b < 2:
             intens_err = float("nan")
