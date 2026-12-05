@@ -9,9 +9,9 @@ version: 1.6.0
 repository-code: "https://github.com/MassiveSeaOtters/isoster"
 abstract: >-
   Accelerated Python library for elliptical isophote fitting in galaxy images.
-  Runs tens of times faster than photutils.isophote (median 40x over the 237
+  Runs tens of times faster than photutils.isophote (median 58x over the 237
   of 243 synthetic Sersic configurations photutils could fit; measured with
-  version 1.1.0) using vectorized ellipse sampling and a compiled ring fit.
+  isoster 1.7.0 on 2026-12-05) using vectorized ellipse sampling and a compiled ring fit.
 authors:
   - family-names: "Huang"
     given-names: "Song" 

@@ -9,7 +9,7 @@ N1-N5 refer to the pre-drafting review (`docs/archive/review-pre-drafting-2026-1
 
 | Number | Where it is recorded | Code that produced it | Status |
 |---|---|---|---|
-| Median 40x over `photutils.isophote` (237 of 243 configurations) | `benchmarks/performance/reference_speedup.json` | isoster 1.1.0, git `db0b379`, 2026-10-11 | Stale: 1.4.1 roughly halved the fit (median time ratio 0.51, speed review record). Session B (N1) |
+| Median 58x over `photutils.isophote` (237 of 243 configurations) | `benchmarks/performance/reference_speedup.json` | measured with isoster 1.7.0 on 2026-12-05 (package code at git `7f72433`) | Current: controlled protocol, 5 timings per tool and configuration, record `reference/2026-12-05-speed-vs-photutils-1-7-0.md` (session B, B3). Supersedes the isoster 1.1.0 single-timing sweep (median 40x, archive at git `bd3443d`) |
 | Three-way timing (37.3, 29.9, 63.0, 341.2) | `three-way-timing-benchmark-reference.md`, LaTeX `timing-benchmark.tex` | isoster 1.0.0, 2026-08-26/27 | Session B (N1) |
 | Technical-chapter timings | `benchmarks/draft_timings/reference_timings.json` | isoster 1.1.0 (a8063d7), 2026-10-11 | Eccentric anomaly re-times at 1.60x (chapter 1.02x), in-loop ISOFIT 2.06x (1.31x) on 1.5.3. Session B (N1, N6) |
 | Round-2 mock accuracy (0.450 % / 0.568 %, win fractions 95/74 %, 97/92 %) | 2026-11-29 rescore under 1.2.2 | fits made with isoster 1.0.0, scored with the 1.2.2 renderer | 1.4.0 changed the stored harmonics, so the drawn models move. Session B (N2) |

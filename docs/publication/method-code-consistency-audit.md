@@ -430,17 +430,22 @@ Notes.
 
 Notes.
 
-- T1, the archived photutils sweep (isoster 1.1.0 at commit `db0b379`, 2026-10-11,
-  Mac Studio M1 Ultra, model Mac13,2; protocol below): **median 40x**
-  (IQR 30--50x, slowest 13x) over the **237 of 243** configurations photutils
-  could fit, all of which passed the script's accuracy criteria. Each configuration is
-  timed once per tool, isoster first and photutils second, with no warm-up, repetition or
-  interleaving; the quartiles spread across grid configurations, not across repeated
-  timings, so they do not describe timing noise. The 6 excluded configurations are
-  systematic, not random: n = 1, ε = 0, PA = π/4 at both noisy levels, across all three
+- T1, the archived photutils sweep (measured with isoster 1.7.0 on 2026-12-05, package
+  code at git `7f72433`, Mac Studio M1 Ultra, model Mac13,2; protocol below): **median 58x**
+  (IQR 45--77x, slowest 31x) over the **237 of 243** configurations photutils
+  could fit, all of which passed the script's accuracy criteria; isoster fitted all 243.
+  Each configuration is fitted 5 times by each tool, after one untimed warm-up fit of each,
+  with the tool that runs first alternating by configuration and by round; the ratio is that
+  of the median times, and the quartiles spread across grid configurations (between rounds
+  the ratio of one configuration varied by a median 9 %, max minus min over median).
+  isoster ran at its package defaults apart from the start and the radius grid, so errors
+  and harmonics were computed; photutils had the same start, grid and clipping. The 6
+  excluded configurations are systematic, not random: n = 1, ε = 0, PA = π/4 at both noisy levels, across all three
   sizes. A circular source has no defined position angle, and photutils raises there; the
-  archive lists them. The ratio is stale: 1.4.1 roughly halved the single-band fit time
-  since (T2). Session B re-measures it under the controlled protocol.
+  archive lists them. Record `docs/publication/reference/2026-12-05-speed-vs-photutils-1-7-0.md`;
+  it supersedes the isoster 1.1.0 single-timing sweep (median 40x, archive at git
+  `bd3443d`). The other photutils speed figure, 100 to 137 times slower per fit in the
+  round-2 combined record, belongs to unit B5.
 - T1, the three-way timing (`docs/publication/three-way-timing-benchmark-reference.md`,
   isoster 1.0.0, campaign 2026-08-26/27, Apple M1 Ultra): median ratios 37.3
   (photutils/isoster) and 63.0 (AutoProf/isoster) end to end, 29.9 and 341.2 with a fixed
@@ -501,7 +506,7 @@ marked so is stale for the paper until then.
 
 | Topic | Source | isoster version, date | What it supports | Session B |
 |---|---|---|---|---|
-| Speed vs photutils | `benchmarks/performance/reference_speedup.json` (guarded by `check_speedup_claims.py`) | 1.1.0 (`db0b379`), 2026-10-11 | Order of magnitude of the ratio on synthetic Sersic images | Yes, with the controlled protocol |
+| Speed vs photutils | `benchmarks/performance/reference_speedup.json` (guarded by `check_speedup_claims.py`) | 1.7.0 (`7f72433`), 2026-12-05 | Order of magnitude of the ratio on synthetic Sersic images | Done (B3, controlled protocol) |
 | Three-way timing | `docs/publication/three-way-timing-benchmark-reference.md` | 1.0.0, 2026-08-26/27 | Ratios against photutils and AutoProf under one protocol | Yes |
 | Technical-chapter timings, lazy gradient | `benchmarks/draft_timings/reference_timings.json` (guarded by `check_draft_numbers.py`) | 1.1.0 (`a8063d7`), 2026-10-11 | Evaluation counts; timing protocol | Yes (fix the sample count first) |
 | Compiled ring iteration | `docs/publication/reference/2026-12-02-speed-review.md` | 1.4.1, 2026-12-02 | 1.4.1 against 1.4.0; agreement to rounding | Absolute times yes |
@@ -569,14 +574,12 @@ Open:
 
 1. **Session B.** Re-measure every number marked "Yes" above on the merged 1.6.0 code,
    from a frozen publication commit, and archive each with its version, commit, date and
-   machine. For the photutils comparison use the controlled protocol of
-   `benchmarks/draft_timings` (batching, interleaved shuffled order, sessions in separate
-   interpreters); the archived sweep is a single timing per configuration in a fixed tool
-   order. The photutils comparison is checked in CI:
+   machine. The photutils comparison was re-measured in B3 (warm-up, several timings
+   per tool and configuration, alternating order, medians) and is checked in CI:
    `benchmarks/performance/check_speedup_claims.py` rebuilds the README, `CLAUDE.md`,
    `CITATION.cff` and this file's clauses from `reference_speedup.json`, including the
-   243/237/6 coverage figures, and refuses an archive whose case counts do not add up.
-   What it does not fix is the protocol. Fix the sample undercount of
+   243/237/6 coverage figures and the version and date labels, and refuses an archive
+   whose case counts do not add up. Fix the sample undercount of
    `run_draft_timings.py` (review N6) before re-archiving.
 2. **Reference configuration of the paper.** The round-2 headline arm uses eccentric
    anomaly (`samp_cubic_ea`), the default does not. Decide which configuration the paper
