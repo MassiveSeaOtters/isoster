@@ -1,5 +1,10 @@
 # Speed of the multi-band fit, part 2 (2026-12-03, isoster 1.5.2)
 
+> The run times of the joint and separate fits were re-measured on isoster 1.7.0
+> (2026-12-05, [session B quick items](2026-12-05-session-b-quick-items-1-7-0.md), N7), which supersedes the "Run time"
+> table below as the current figure: joint / separate 0.59 for g + r and 0.45 for
+> g + r + z; both fits about a quarter slower than in 1.5.2, timed side by side.
+
 Branch `multiband-speed-2`, from main at `a255321` (1.5.1). It takes up the items the
 [first speed record](2026-12-03-multiband-speed.md) left open: the gradients and the
 harmonics step, per-band masks and loose validity, and the ring that is constant in one
