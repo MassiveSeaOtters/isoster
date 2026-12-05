@@ -1626,7 +1626,8 @@ def test_compiled_error_step_agrees_with_the_numpy_form(
             bands, layout, use_variance, weights, coupled, orders, scale
         )
         for normalize in [False, True] if layout == "jagged" else [False]:
-            for floor in (None, 0.04, 1e4):
+            # One floor for every band, or one per band (1.7.0, per-band sigma_bg).
+            for floor in (None, 0.04, 1e4, np.geomspace(0.04, 1e4, keywords["n_bands"])):
                 for recount in (False, True):
                     settings = dict(
                         keywords,
@@ -1649,7 +1650,7 @@ def test_compiled_error_step_agrees_with_the_numpy_form(
                         assert np.all(compiled[numpy_form == 0.0] == 0.0)  # entries outside the solve
                     assert np.diagonal(numpy_form)[-1] > 0.0
                     n_settings += 1
-    assert n_settings == (24 if layout == "jagged" else 12)
+    assert n_settings == (32 if layout == "jagged" else 16)
 
 
 def test_compiled_error_step_with_too_few_samples_for_an_own_fit():

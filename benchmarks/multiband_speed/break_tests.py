@@ -1,9 +1,9 @@
 """Apply one deliberate one-line breakage at a time and report whether the multi-band tests notice.
 
-Each entry replaces one piece of the multi-band speed code (1.5.1 to 1.5.3) by a wrong
-one, runs ``tests/multiband`` until the first failure, and restores the file. An entry
-whose text is no longer in the source prints NOT APPLIED and must be updated. Run from
-the repository root, on a clean working tree::
+Each entry replaces one piece of the multi-band speed code (1.5.1 to 1.5.3), or of the
+1.7.0 noise normalization, by a wrong one, runs ``tests/multiband`` until the first
+failure, and restores the file. An entry whose text is no longer in the source prints
+NOT APPLIED and must be updated. Run from the repository root, on a clean working tree::
 
     uv run --with pandas==2.3.3 --with tabulate python benchmarks/multiband_speed/break_tests.py
 """
@@ -12,10 +12,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-K, F, SM = (
+K, F, SM, N, D = (
     "isoster/multiband/numba_kernels_mb.py",
     "isoster/multiband/fitting_mb.py",
     "isoster/multiband/sampling_mb.py",
+    "isoster/multiband/band_noise_mb.py",
+    "isoster/multiband/driver_mb.py",
 )
 BREAKS = [
     (
@@ -521,6 +523,37 @@ BREAKS = [
         F,
         "variances_per_band[b_idx].reshape(1, -1) if variances_per_band is not None else None,",
         "None,",
+    ),
+    # 1.7.0: each band in its own noise units, and one sigma_bg per band.
+    (
+        "band noise: second differences scaled as first differences",
+        N,
+        "SECOND_DIFFERENCE_SCALE = math.sqrt(6.0)",
+        "SECOND_DIFFERENCE_SCALE = math.sqrt(2.0)",
+    ),
+    (
+        "band noise: intens_err_<b> left in noise units",
+        N,
+        '    "intens_err_{b}",\n',
+        "",
+    ),
+    (
+        "band noise: sigma_bg not brought to noise units",
+        D,
+        'fit_config = config.model_copy(update={"sigma_bg": noise_unit_sigma_bg(config, band_noise)})',
+        "fit_config = config",
+    ),
+    (
+        "per-band sigma_bg: the compiled error step floors every band at the first band's value",
+        K,
+        "            floor = floors[b]",
+        "            floor = floors[0]",
+    ),
+    (
+        "per-band sigma_bg: the NumPy error step floors every band at the first band's value",
+        F,
+        "    return float(floors[band_index])",
+        "    return float(floors[0])",
     ),
 ]
 caught = 0
