@@ -205,18 +205,20 @@ def _footprint_touches_mask(mask, x, y):
     :func:`isoster.driver.fit_image`, which converts such masks to boolean once.
     """
     height, width = mask.shape
-    # Truncation equals floor for every coordinate inside the image.
-    row0 = np.minimum(y.astype(np.intp), max(height - 2, 0))
-    col0 = np.minimum(x.astype(np.intp), max(width - 2, 0))
-    row1 = np.minimum(row0 + 1, height - 1)
-    col1 = np.minimum(col0 + 1, width - 1)
+    # Truncation equals floor for every coordinate inside the image. The corner is
+    # the footprint's top-left pixel; the other three follow at +1, +width, +width+1
+    # (an image one pixel wide or high has a smaller footprint: clip mode keeps the
+    # indices inside it).
+    corner = np.minimum(y.astype(np.intp), max(height - 2, 0)) * width + np.minimum(
+        x.astype(np.intp), max(width - 2, 0)
+    )
     flat = mask.reshape(-1)
-    touched = np.zeros(x.shape, dtype=bool)
-    for rows in (row0, row1):
-        for cols in (col0, col1):
-            values = flat.take(rows * width + cols, mode="clip")
-            touched |= values if values.dtype == np.bool_ else values != 0
-    return touched
+
+    def masked(index):
+        values = flat.take(index, mode="clip")
+        return values if values.dtype == np.bool_ else values != 0
+
+    return masked(corner) | masked(corner + 1) | masked(corner + width) | masked(corner + (width + 1))
 
 
 def ring_sample_count(sma):
