@@ -1,0 +1,56 @@
+# Multi-band fits independent of each band's flux units (1.7.0): evidence
+
+Scripts behind `band_noise_normalization` (design: `docs/specs/2026-12-05-mb-band-noise-weights.md`;
+user documentation: `docs/10-multiband.md`, section "Fits independent of each band's flux units").
+Every output goes to `outputs/benchmark_mb_band_noise/`. Run from the checkout under test;
+each script prints the version and path of the isoster it imported.
+
+```bash
+export SGA_ISOSTER_ROOT=/Volumes/galaxy/isophote/sga2020   # read-only SGA-2020 cutouts
+OUT=outputs/benchmark_mb_band_noise
+mkdir -p $OUT
+
+# 1. Does the geometry move when one band's flux unit changes? (switch off = 1.6.0, then on)
+uv run --extra dev python benchmarks/mb_band_noise/rescale_mocks.py | tee $OUT/rescale_mocks.log
+
+# 2. Geometry against the truth, before and after, with and without maps (960 fits, ~1 min on 16 cores)
+uv run --extra dev python benchmarks/mb_band_noise/accuracy_mocks.py $OUT/accuracy.csv
+uv run --extra dev python benchmarks/mb_band_noise/summarise_accuracy.py $OUT/accuracy.csv | tee $OUT/accuracy_summary.txt
+
+# 3. Accuracy and cost of the noise estimate (mocks, 8 SGA-2020 galaxies, 256^2 to 4000^2 px)
+uv run --extra dev python benchmarks/mb_band_noise/noise_estimate.py 8 | tee $OUT/noise_estimate.log
+
+# 4. Harness (benchmarks/prepaper_fixes): switch off against a frozen copy of 1.6.0, then the default
+H=benchmarks/prepaper_fixes
+MB_SETS="mb_sga_default mb_sga_loose mb_sga_perband mb_mock mb_mock_loose mb_mock_fixed"
+(cd <frozen copy of 1ccde25> && uv run --extra dev python <this checkout>/$H/run_fit_sets.py \
+    --out <this checkout>/outputs/benchmark_prepaper_fixes/frozen_1ccde25 --sets $MB_SETS)
+uv run --extra dev python $H/run_fit_sets.py --out outputs/benchmark_prepaper_fixes/band_noise_off \
+    --sets $MB_SETS --mb-config '{"band_noise_normalization": false}'
+uv run --extra dev python $H/compare.py outputs/benchmark_prepaper_fixes/frozen_1ccde25 \
+    outputs/benchmark_prepaper_fixes/band_noise_off            # expect "Everything identical."
+uv run --extra dev python $H/run_fit_sets.py --out outputs/benchmark_prepaper_fixes/after_band_noise
+uv run --extra dev python $H/compare.py outputs/benchmark_prepaper_fixes/after_u7_taxicab \
+    outputs/benchmark_prepaper_fixes/after_band_noise | tee $OUT/compare_after_band_noise.log
+uv run --extra dev python benchmarks/mb_band_noise/mock_truth_1d.py \
+    outputs/benchmark_prepaper_fixes/after_u7_taxicab outputs/benchmark_prepaper_fixes/after_band_noise \
+    | tee $OUT/mock_truth_1d.log
+
+# 5. Timing: alternate two frozen copies (git archive, distinct dev versions), five rounds
+#    (zsh: the loop variable is one word, no splitting needed)
+for round in 1 2 3 4 5; do
+  for copy in <frozen 1ccde25> <frozen branch head>; do
+    (cd $copy && uv run --extra dev python <this checkout>/benchmarks/mb_band_noise/timing.py 40) \
+      >> $OUT/timing_$(basename $copy).log
+  done
+done
+uv run --extra dev python benchmarks/mb_band_noise/summarise_timing.py $OUT/timing_*.log | tee $OUT/timing_summary.txt
+```
+
+| script | what it prints |
+|---|---|
+| `rescale_mocks.py` | worst change of eps and centre, and rings whose iteration count or stop code changed, when band r is multiplied by 0.5, 2 or 10 (five mocks; maps on/off; `nclip` 0/1); `EXTRA_CONFIG` adds settings |
+| `accuracy_mocks.py`, `summarise_accuracy.py` | eps, PA and centre error against the truth on eight two-band scenarios, 30 noise draws, switch off/on, maps off/on |
+| `noise_estimate.py` | the grid estimate against the whole-image value and the injected noise (mocks), against the map (SGA-2020), and its cost |
+| `mock_truth_1d.py` | 1-D geometry error against the truth for two harness runs on `mb_mock` and `mb_mock_loose` |
+| `timing.py`, `summarise_timing.py` | wall time of default two-band fits: the 57-ring mock, 40 SGA-2020 galaxies with and without maps, a 2001 x 2001 px mock |
