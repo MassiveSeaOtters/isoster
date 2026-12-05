@@ -296,8 +296,9 @@ coefficients (§2.2).
 ### What the outer regularization does not do
 
 - It does not stop a centre drift caused by bright neighbours. On nine
-  HSC edge cases the median drift was 19.18 px for the free fit and
-  18.78 px at the default strength
+  HSC edge cases (isoster 1.7.0) the median drift was 17.82 px for the
+  free fit and 15.55 px at the default strength, with more drift than
+  the free fit on six of the nine
   (`docs/08-outer-regularization.md`, sections 6.5 and 7).
 - Without a variance map its noise estimate includes whatever the
   harmonic model does not describe, so the first steps of a badly

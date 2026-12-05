@@ -36,7 +36,7 @@ results quoted below (the Performance section and the Stage-1 performance bar)
 were measured on real five-band asteris cutouts in May 2026, with the code of
 that date. The cutouts are kept on the development machine, outside the
 repository (`~/Downloads/asteris/objs`, the scripts' default; the outer
-regularization demonstration was rerun on them under 1.3.0, see
+regularization demonstration was rerun on them under 1.7.0 on 2026-12-05, see
 `docs/08-outer-regularization.md`), but the May timings have not been
 re-measured since and are labelled as historical where they appear. Committed,
 reproducible B=5 coverage is synthetic only.
