@@ -42,6 +42,7 @@ Quantities in result dicts and per-isophote rows use the following units through
 | `intens`, `intens_err`, `intens_err_with_geometry`, `rms` | image flux units | Same units as the input image pixels. `usable_fraction` (1.6.0) is dimensionless. |
 | `a{n}`, `b{n}` (and errors) | dimensionless | Bender-style fractional-radius perturbations: raw harmonic amplitudes divided by `sma * \|gradient\|` (see the User Guide output reference for the sign convention). |
 | `grad`, `grad_error`, `grad_harmonic` | flux per pixel | `grad`: the fit's radial intensity gradient `dI/da` (one-sided); `grad_harmonic`: the centred gradient that normalizes `a{n}`, `b{n}` (1.4.0); `grad_r_error` is dimensionless. |
+| multi-band `rms`, `grad`, `grad_error` (no band suffix) | each band's noise (dimensionless) | 1.7.0, with `band_noise_normalization=True` (default): these pool the bands, so they are in units of each band's noise scale `s_b`; per-band columns (`intens_<b>`, `rms_<b>`, `grad_<b>`, ...) keep their band's flux units. With the switch off, mixed raw units as in 1.6.0. See `docs/10-multiband.md`. |
 | `tflux_e`, `tflux_c`, `cog`, `cog_annulus` | image flux units | Integrated fluxes. |
 | `npix_e`, `npix_c`, `ndata`, `nflag` | counts | Pixel/point counts. |
 
@@ -103,7 +104,7 @@ Iteration limits and convergence criteria.
 | `minit` | `6` | `int` (> 0) | Iterations before the convergence test is first applied; `minit + 1` iterations run before a ring can converge (see the notes below). |
 | `conver` | `0.05` | `float` (> 0) | Convergence threshold: `max_harmonic_amplitude / rms`. |
 | `convergence_scaling` | `'sector_area'` | `str` | Scale convergence threshold with SMA. Options: `'none'`, `'sector_area'`, `'sqrt_sma'`. |
-| `sigma_bg` | `None` | `Optional[float]` (> 0) | Explicit background noise level per pixel (sigma), in image units. |
+| `sigma_bg` | `None` | `Optional[float]` (> 0) | Explicit background noise level per pixel (sigma), in image units. `IsosterConfigMB` (1.7.0) also takes one value per band, a list in band order or a `{band: value}` dict, each in its band's units; a single number is the same raw value in every band. |
 | `use_lazy_gradient` | `True` | `bool` | Enable Lazy Gradient Evaluation (Modified Newton Method). |
 
 **Interaction notes:**
@@ -131,6 +132,11 @@ Iteration limits and convergence criteria.
   multi-band the same holds: the default `independent` harmonic errors are not floored, the
   `shared` and `simultaneous_*` ones are. On Sersic mocks with pixel noise 1 and `sigma_bg = 1` (`outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py`), the spread of the reported intensity over 150 noise draws was 1.78 times the median reported `intens_err` without the floor and 1.39 times with it (cubic reads; bilinear 1.96 and 1.12). With a variance map the map is the noise and
   `sigma_bg` floors no error.
+- Multi-band (1.7.0): with one `sigma_bg` per band, each band's errors are floored at its own
+  value and the convergence test, which pools the bands, at `sqrt(Σ w_b σ_b² / Σ w_b)` (the
+  reference band's value under `harmonic_combination='ref'`). Under
+  `band_noise_normalization` the values are divided by each band's noise scale together
+  with the image, so the floors act as in raw units.
 - `use_corrected_errors=True` (default) includes the radial gradient uncertainty term
   in the geometric error formulas. This correctly inflates error bars in LSB regions
   where gradient measurement is uncertain, preventing the reported "false confidence"
@@ -563,6 +569,31 @@ the driver retry with perturbed starting conditions before declaring failure.
 - Each retry attempt is logged in `result["first_isophote_retry_log"]`; moment-rescue
   attempts carry `method="second_moments"` (with `eps`, `pa` and `stop_code` `None` where the
   moments were undefined).
+
+### 15. Multi-Band Noise Normalization (`IsosterConfigMB` only, 1.7.0)
+
+| Parameter | Default | Type | Description |
+|-----------|---------|------|-------------|
+| `band_noise_normalization` | `True` | `bool` | Divide each band by its own noise scale `s_b` before the joint fit and multiply its flux-unit columns back afterwards, so the fit does not depend on any band's flux units. `False` reproduces 1.6.0 exactly; a temporary switch, to be removed after a release or two. |
+| `band_noise` | `None` | `Optional[dict \| list]` | Each band's noise scale, in its flux units (a list in band order or a `{band: value}` dict, every value positive and finite). Skips the estimate. Ignored when `band_noise_normalization=False`. |
+| `band_weights` | `None` (all 1.0) | `Optional[dict \| list]` | A relative preference between bands; under the normalization the effective weight is `w_b / s_b²` in raw units, so weights of `1/σ_b²` set by hand would count the noise twice. |
+
+**Interaction notes:**
+
+- Without `band_noise` the scale comes from the variance map (square root of the median of
+  its finite positive entries), else from the image: `1.4826 · MAD / √6` of the second
+  differences of neighbouring pixels, on a regular grid of about 10,000 positions per
+  direction, skipping masked and non-finite pixels. If that is zero or not finite the
+  spread of the pixel values is used, else 1.0, with a `UserWarning`; such a band is not
+  independent of its units. The result records `band_noise_scales` and `band_noise_sources`.
+- The pooled columns `rms`, `grad` and `grad_error` are in units of each band's noise
+  (see Units and Conventions above).
+- `sigma_bg` values, scalar or per band, are given in raw units and divided by each band's
+  scale with the image.
+- Forced photometry (`template_isophotes`) is normalized too. A one-band configuration is
+  fitted by single-band isoster and is not.
+- Full description: `docs/10-multiband.md`, section "Fits independent of each band's flux
+  units".
 
 ---
 

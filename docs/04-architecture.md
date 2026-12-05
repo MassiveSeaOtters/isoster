@@ -37,6 +37,30 @@ band interfaces above are **not** modified.
 `fit_image_multiband` with `len(bands) == 1` delegates to `fit_image` and
 returns the legacy single-band schema unmodified.
 
+Flux-unit independence (1.7.0, `isoster/multiband/band_noise_mb.py`): with
+`IsosterConfigMB.band_noise_normalization=True` (default) the driver resolves the
+stacks once (`prepare_inputs`), measures each band's noise scale `s_b`
+(`estimate_band_noise`: the user's `band_noise`, the root median of the variance map,
+or `second_difference_noise` on a strided grid; `fallback` with a warning), divides the
+image and variance stacks in place (`normalize_band_stacks`, on the driver's own copies)
+and `sigma_bg` (`noise_unit_sigma_bg`), and passes the per-band views as the images and
+maps of every read path. The fitter is unchanged and sees noise-unit data. After the fit
+`restore_flux_units` multiplies the columns listed in `FLUX_UNIT_COLUMNS` (and the raw
+harmonic columns when `harmonics_shared`) back by `s_b`; the pooled `rms`, `grad`,
+`grad_error` stay in noise units. The result carries `band_noise_scales` and
+`band_noise_sources` (written to the FITS META HDU and ASDF like any non-row key).
+`fit_image_multiband` prepares the stacks for both modes and hands them, with the
+sampling stack, to `_fit_image_free_mb` or `_fit_image_template_forced_mb` in a
+`prepared` dict. `fitting_mb.fit_isophote_mb` called directly is not normalized.
+
+Per-band `sigma_bg` (1.7.0): `IsosterConfigMB.sigma_bg` may be a scalar (the same raw
+value in every band) or one value per band; `resolved_sigma_bg()` gives `{band: value}`.
+The fitter floors each band's noise at its own value (`_sigma_bg_variance_floor`
+returns a `(B,)` array; the compiled error kernel takes a `(B,)` `floors` array, NaN for
+none) and the pooled convergence scatter at `sqrt(Σ w_b σ_b² / Σ w_b)` (reference
+band's value under `ref`; `_convergence_sigma_bg`). A scalar `sigma_bg` takes the 1.6.0
+code path unchanged.
+
 A ring whose shape is fully fixed (`fix_center`, `fix_eps`, `fix_pa` all set, which is
 also every ring the LSB lock freezes) reports per band what a single-band fit of that
 band reports on the same ellipse (`fitting_mb._fixed_shape_band_averages`, 1.6.0): the
@@ -50,8 +74,8 @@ intercepts, geometry-parameterised solve, `independent` higher harmonics), in
 both OLS and WLS. Promoted from experimental (beta) on 2026-08-15 after the
 maturity pass (recorded in the authors' internal notes, `docs/agent/`, which is not in the repository):
 consistent WLS gradient weighting, a geometry-parameterised solve, unit
-invariance of the ring solve with variance maps (a whole fit still moves when one
-band's units change; `docs/technical/1.4.5-multiband.md`), planted-truth WLS coverage, repaired loose validity, a
+invariance of the ring solve with variance maps (a whole fit moved when one
+band's units changed until the entry normalization of 1.7.0; `docs/technical/1.4.5-multiband.md`), planted-truth WLS coverage, repaired loose validity, a
 known-truth colour-gradient demonstration, and a B=1 parity harness over a
 16-cell config matrix that pins agreement with single-band at machine
 precision. Individual features still carry their own warnings — see
@@ -110,7 +134,9 @@ outside the public docs tree.
 - `isoster/multiband/`: parallel module tree for
   joint multi-band free fit. Sibling of the core modules, never edits
   them. Contains `sampling_mb.py`, `fitting_mb.py`, `driver_mb.py`,
-  `config_mb.py`, `utils_mb.py`, `plotting_mb.py`, and a multi-band
+  `config_mb.py`, `utils_mb.py`, `plotting_mb.py`, `band_noise_mb.py`
+  (1.7.0: per-band noise scales, entry normalization and the scale-back
+  of flux-unit columns), and a multi-band
   numba kernel module (since 1.5.1 with a compiled ring read and a compiled
   iteration; see "Compiled multi-band iteration"). Imports shared low-level helpers from the core modules
   (`compute_ellipse_coords`, `_prepare_mask_float`, etc.) but provides
