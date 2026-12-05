@@ -5,7 +5,6 @@ import numpy as np
 
 from ._shared import (
     _blank_masked_pixels,
-    _fill_masked_variance,
     _first_isophote_moment_rescue,
     _flag_minor_axis_below_one_pixel,
     _prepare_input_image,
@@ -464,12 +463,15 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
         if variance_map.shape != image.shape:
             raise ValueError(f"variance_map shape {variance_map.shape} does not match image shape {image.shape}")
 
-        # Work on a copy to avoid mutating the caller's array. The entries under the
-        # mask take the nearest unmasked ones before the checks below, so a value
-        # under the mask neither enters a read nor raises a warning.
-        variance_map = _fill_masked_variance(variance_map.astype(np.float64, copy=True), mask)
+        # Work on a copy to avoid mutating the caller's array
+        variance_map = variance_map.astype(np.float64, copy=True)
 
-        non_finite = ~np.isfinite(variance_map)
+        # The entries under the mask are never read (every sample whose footprint
+        # touches the mask is dropped) and are not checked: they become NaN below
+        # without a warning (1.6.0). In intens_err_with_geometry the outer taps of a
+        # cubic read that fall on them take the ring's mean variance.
+        unmasked = True if mask is None else ~mask
+        non_finite = ~np.isfinite(variance_map) & unmasked
         n_non_finite = int(np.sum(non_finite))
         if n_non_finite > 0:
             warnings.warn(
@@ -480,7 +482,7 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
                 stacklevel=2,
             )
 
-        non_positive = ~non_finite & (variance_map <= 0.0)
+        non_positive = np.isfinite(variance_map) & (variance_map <= 0.0) & unmasked
         n_non_positive = int(np.sum(non_positive))
         if n_non_positive > 0:
             warnings.warn(
@@ -493,6 +495,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
             )
 
         variance_map[non_finite | non_positive] = np.nan
+        if mask is not None:
+            variance_map[mask] = np.nan
 
     # Handle template-based forced mode
     if template is not None:

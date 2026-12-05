@@ -209,25 +209,6 @@ def _blank_masked_pixels(image, mask):
     return image
 
 
-def _fill_masked_variance(variance_map, mask):
-    """Return ``variance_map`` with each entry under ``mask`` replaced by the nearest unmasked one (1.6.0).
-
-    The variance map is read bilinearly, so a sample next to a mask blended the
-    variance under it, whatever it was (a saturated star's, or an invalid one that then
-    dropped the sample). The cubic read gives such a sample the nearest unmasked pixel
-    values (:func:`_blank_masked_pixels`); their variances are the nearest unmasked
-    variances, which is what this puts under the mask. Bilinear samples that touch the
-    mask are dropped by the image read anyway. Returned as is without a mask, or when
-    every pixel is masked.
-    """
-    if mask is None or not mask.any() or mask.all():
-        return variance_map
-    from scipy.ndimage import distance_transform_edt
-
-    nearest = distance_transform_edt(mask, return_distances=False, return_indices=True)
-    return variance_map[tuple(nearest)]
-
-
 # ---------------------------------------------------------------------------
 # Mask / Tikhonov helpers (originally in isoster.fitting)
 # ---------------------------------------------------------------------------

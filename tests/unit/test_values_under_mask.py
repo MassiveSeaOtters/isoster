@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from isoster import IsosterConfig, fit_image
-from isoster._shared import _blank_masked_pixels, _fill_masked_variance
+from isoster._shared import _blank_masked_pixels
 from isoster.multiband import IsosterConfigMB, fit_image_multiband
 from isoster.multiband.sampling_mb import extract_isophote_data_multi_prepared, prepare_inputs
 from isoster.sampling import _footprint_touches_mask, extract_isophote_data
@@ -150,7 +150,3 @@ def test_without_a_mask_nothing_is_copied_or_changed():
     image = _galaxy()
     assert _blank_masked_pixels(image, None) is image
     assert _blank_masked_pixels(image, np.zeros(image.shape, bool)) is image
-    variance = np.ones(image.shape)
-    assert _fill_masked_variance(variance, None) is variance
-    filled = _fill_masked_variance(np.where(STAR, -5.0, variance), STAR)
-    assert np.array_equal(filled, variance)
