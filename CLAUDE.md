@@ -45,7 +45,7 @@ ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical is
     shape. Do not describe these two as the same thing.
   - Multi-band pooled `grad`, `grad_error` and `rms` are dimensionless since 1.7.0
     (each band's noise units); never use them to normalize harmonics.
-  - The last two normalize at plot time via `plotting_mb._plot_harmonic`, with
+  - The `shared` and `simultaneous_*` paths normalize at plot time via `plotting_mb._plot_harmonic`, with
     `grad_harmonic_<b>` (1.5.0); on rows without it `grad_<b>` (forced rows store the
     same centred gradient there); on rows with neither (a free fit without
     `debug=True`) a finite difference of `intens_<b>` against `sma`
