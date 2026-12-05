@@ -108,15 +108,18 @@ Main ideas:
    ("anchor") at `sma0` [D1].
 2. If the first ring fails (a stop code other than 0, 1, 2), try a fixed schedule of
    smaller and larger radii at the same centre, some with ε reset to 0.05 or the PA
-   rotated; then probe the next two growth steps from the original start [D2].
-3. Then the moment rescue (1.6.0): refit at `sma0` and `2·sma0` from the ε and PA of the
-   second moments of the bright region around the centre. This rescues very flat galaxies
+   rotated (a fixed ε or PA is kept); then probe the next two growth steps from the original start [D2].
+3. Then the moment rescue (1.6.0; on by default, it follows `max_retry_first_isophote`, so
+   `max_retry_first_isophote=0` turns it off with the retries): refit at `sma0` and
+   `2·sma0` from the ε and PA of the second moments of the bright region around the
+   centre (a fixed ε or PA is kept, as in the retries). This rescues very flat galaxies
    whose first ring otherwise fails, and leaves every fit that succeeded earlier unchanged
    bit for bit [D3]. If everything fails the fit warns and returns at most the central
    pixel.
 4. Grow inward from the anchor down to `max(minsma, 0.5)` px, each ring seeded from the
    last acceptable one, without the gradient test [D4].
-5. The `a = 0` row is the pixel at the centre of the innermost fitted ring (1.6.0) [D5].
+5. The `a = 0` row is the pixel at the centre of the innermost accepted ring (codes 0-2;
+   the ring the inward growth would seed the next one from) (1.6.0) [D5].
 6. Grow outward from the anchor to `maxsma` (default half the larger image side), radii
    growing geometrically (`a(1 + astep)`, `astep = 0.1`). Every ring is kept whatever its
    stop code; the next ring starts from the last acceptable one (codes 0-2). Growth does
@@ -139,8 +142,9 @@ Main ideas:
 1. All `N` coordinates of a ring are computed as arrays. The image is read with a cubic
    B-spline by default (since 1.1.0): the image is turned into spline coefficients once
    per fit, after non-finite pixels are filled and flagged as bad; bilinear reads are an
-   option. The mask is read at the nearest pixel, the variance map always bilinearly
-   [S3-S5].
+   option. Since 1.6.0 masked pixels are `NaN` at entry and a sample is dropped when any
+   pixel of its 2 × 2 footprint is masked (pending user decision, S4; up to 1.5.x the
+   nearest pixel was tested). The variance map is always read bilinearly [S3-S5].
 2. On the default path, one compiled call per iteration (numba translates it to machine
    code at first use) reads the ring, drops bad samples, clips, solves the five-term normal
    equations and returns the scatter. Near-degenerate or singular fits, eccentric-anomaly
@@ -189,7 +193,8 @@ Main ideas:
    correlated pixel noise is not modelled; without a map, unresolved structure counts as
    noise.
 6. `sigma_bg`, optional: a floor on the per-sample scatter in the convergence test and,
-   without a map, in the errors [E2].
+   without a map, in the intensity and geometry errors (and in-loop ISOFIT harmonic
+   errors); the default higher-harmonic errors are not floored [E2].
 7. Point to the Legacy Survey OLS/WLS comparison of Figure 3, as an example, not a
    population calibration.
 
@@ -249,7 +254,8 @@ restrictive.
 1. **Always on: damped, capped steps.** Each step is scaled by 0.7, reduced further when the
    gradient's signal-to-noise is below 3, and capped per iteration (centre 5 px, PA
    0.5 rad, ε 0.1); ε stays at or below 0.95 [H5].
-2. **Always on: first-ring rescue for flat galaxies.** The moment rescue of Section 2.2,
+2. **On by default: first-ring rescue for flat galaxies.** The moment rescue of Section 2.2
+   (off with `max_retry_first_isophote=0`, together with the first-ring retries),
    with the reason the first ring fails: without a variance map, the gradient error comes
    from the samples' own scatter, and on a round trial ring across a flat galaxy that
    scatter is the galaxy [D3, G3]. Pair with the thin-ring flag: where the minor axis is
@@ -494,7 +500,7 @@ function fit_image(image, mask, variance, start, options):
         ring <- fit_ring(a, seed.geometry, gradient test off); keep ring
         if ring's code is 0, 1 or 2 (any code if permissive): seed <- ring
 
-    if minsma <= 0: central row <- pixel at the centre of the innermost fitted ring   [D5]
+    if minsma <= 0: central row <- pixel at the centre of the last seed (innermost accepted ring)   [D5]
 
     # outward growth                                                            [D6, L1, L6]
     seed <- anchor; settings <- options

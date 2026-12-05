@@ -1,7 +1,15 @@
 # Technical section outline — ISOSTER paper
 
-> Note (2026-12-01): the outer regularization described here (inner reference, pull mode,
-> selector penalty) was replaced in isoster 1.3.0; see `docs/08-outer-regularization.md`.
+> **Superseded (2026-12-04).** This outline was written in May 2026 for code before 1.1.0
+> and is not maintained. The current Method plan is `method-section-outline.md` (isoster
+> 1.6.0), checked claim by claim in `method-code-consistency-audit.md`. Statements here
+> that no longer hold include: numba as an optional accelerator with a byte-equivalent
+> NumPy fallback (numba is a core dependency since 1.4.1, and the two paths agree to
+> rounding, not byte for byte), the outer regularization with an inner reference, pull
+> mode and selector penalty (replaced in 1.3.0; see `docs/08-outer-regularization.md`),
+> and the `sigma_bg` floor as a convergence-only term (since 1.6.0 it also floors the
+> intensity and geometry errors without a variance map). Keep it for its framing
+> decisions and figure ideas only.
 
 Working outline for the technical / method section of the ISOSTER paper.
 Two emphases, as requested:

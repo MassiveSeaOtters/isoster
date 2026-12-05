@@ -16,7 +16,7 @@ N1-N5 refer to the pre-drafting review (`docs/archive/review-pre-drafting-2026-1
 | Round-2 combined summary ("main record" below) | 2026-10-11 record | fits made with isoster 1.0.0 (the same fits as the row above) | Its own script on the 1.2.2 metrics gives S4G cubic 1.55 -> 1.38 and an eccentric-anomaly tail of 2 inputs, not 155; its eccentric-anomaly conclusion no longer holds. Session B (N3) |
 | SGA-2020 round-2 residuals | 2026-10-13 record, first section | isoster 1.2.3 | 1.4.0 moved 10.0 % / 3.5 % of 200 galaxies. Session B (N4) |
 | SGA cubic spot check | 2026-10-12 record | isoster 1.1.0 | Re-run gives residuals 0.894 / 0.844 (record: 1.266 / 1.215). Session B (N5) |
-| Multi-band joint / separate (0.78, 0.59, 0.49) | 2026-12-03 multi-band speed records | isoster 1.5.1 / 1.5.2 | Not re-timed on 1.6.0. Session B |
+| Multi-band joint / separate (0.78, 0.59, 0.49) | 2026-12-03 multi-band speed records | isoster 1.5.1 / 1.5.2 | 0.78 is the released 1.5.1, timed next to 1.5.2 (part 2); the first record's 0.76 was timed before 1.5.1's review-fix commits (review N7). Not re-timed on 1.6.0. Session B |
 
 ## Status of the record (2026-11-29)
 
@@ -94,7 +94,8 @@ Supporting documents, in order of events:
   measured with the one-sided gradient.
 - [Speed of the multi-band fit](reference/2026-12-03-multiband-speed.md): isoster 1.5.1.
   Where a joint fit spent its time, the compiled ring read and compiled iteration that
-  make it faster than separate single-band fits (joint / separate 1.89 to 0.76 for g + r),
+  make it faster than separate single-band fits (joint / separate 1.89 to 0.76 for g + r,
+  timed before 1.5.1's review-fix commits; the released 1.5.1 re-times at 0.78 in part 2),
   and how far results move, measured against a control (1.5.0 on images perturbed by
   1e-13). Supersedes the run-time section of the multi-band harmonics record.
 - [Speed of the multi-band fit, part 2](reference/2026-12-03-multiband-speed-part-2.md):
@@ -143,7 +144,8 @@ one machine only.
 | `reference/2026-*.md` | Dated campaign and analysis reports; the current ones are listed above |
 | `reference/round1-no-psf/` | Round-1 reports on PSF-free mocks, superseded for accuracy numbers |
 | `reference/README.md` | What reference papers were consulted |
-| `outline-technical-section.md`, `method-section-outline.md` | Section outlines and planning |
+| `method-section-outline.md` | Method-section plan, rewritten from the 1.6.0 code (current) |
+| `outline-technical-section.md` | May 2026 technical-section outline; **superseded** by `method-section-outline.md`, kept for its framing decisions |
 | `introduction-outline-discussion.md` | Introduction structure, agreed with the author |
 | `method-code-consistency-audit.md` | Audit of the draft against the code |
 | `manuscript-only/` | Sections excised from the public docs because the experiments have not been performed (§1.4.4.8, §1.4.5.9); `huang2013-scientific-analysis.md` there is a round-1 draft marked superseded |

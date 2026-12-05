@@ -4,7 +4,9 @@
 > replaces the 2026-08 version, which described pre-1.1.0 code.
 
 Code checked: branch `prepaper-fixes` at `c4f50fd` (version 1.6.0, after work units U1-U5
-of `docs/specs/2026-12-04-prepaper-fixes.md`). Companion note:
+of `docs/specs/2026-12-04-prepaper-fixes.md`). The rows the U7 review fixes changed (S4,
+D2, D3, D5, F3, K1, K2, MB2, MB12; commits `b1524f7..2f40876`) were re-checked against
+`2f40876` on 2026-12-04; see [Changes from the U7 review](#changes-from-the-u7-review). Companion note:
 `docs/publication/method-section-outline.md`, which refers to the claim IDs below
 (S1, H3, ...).
 
@@ -68,7 +70,8 @@ Where a tracked document repeats a number, the tracked one is cited first.
   multi-band speed of 1.30-1.52 times one band (a joint fit is now faster than separate
   fits).
 - Every headline number in the evidence files was measured on code older than 1.6.0,
-  except the numbers of work units U2-U5. All of them are to be re-measured in session B
+  except the numbers of work units U2-U5 and U7 (listed with their scripts, logs and
+  commits in `docs/publication/reference/2026-12-04-prepaper-fixes-evidence.md`). All of them are to be re-measured in session B
   (the re-measurement on the final 1.6.0 code, after this branch is merged); see
   [Evidence status](#evidence-status-of-existing-demonstrations).
 
@@ -79,7 +82,7 @@ Where a tracked document repeats a number, the tracked one is cited first.
 | S1 | A trial ring of semi-major axis `a` is read at `N = max(64, int(2πa))` positions, uniform in the polar angle φ by default. | `isoster/sampling.py`: `ring_sample_count`, `extract_isophote_data`; `isoster/numba_kernels.py`: `compute_ellipse_coords`, `_ring_iteration_numba` | `unit/test_sampling.py`, `unit/test_compiled_ring_iteration.py` | implemented, caveat |
 | S2 | With `use_eccentric_anomaly=True` the positions are uniform in the eccentric anomaly ψ (`tan φ = (1 − ε) tan ψ`) and every harmonic fit of that ring uses ψ as its angle. | `sampling.py`: `eccentric_anomaly_to_position_angle`, `extract_isophote_data`; `numba_kernels.py`: `_compute_ellipse_coords_numba` | `unit/test_sampling.py`, `unit/test_fitting.py`, `integration/test_isofit_integration.py`, `unit/test_ols_covariance_scaling.py` | implemented, caveat |
 | S3 | The image is read with a cubic B-spline by default (since 1.1.0): the image is converted once per fit into spline coefficients (SciPy `spline_filter`), after non-finite pixels are filled from their nearest finite neighbour and flagged in the mask; `sampling_interpolation="bilinear"` restores the four-pixel read. | `sampling.py`: `prepare_sampling_image`, `fill_non_finite_pixels`, `mask_non_finite_pixels`; `driver.py`: `fit_image` | `unit/test_sampling_interpolation.py`, `multiband/test_sampling_interpolation_mb.py` | implemented, tested |
-| S4 | The mask is read at the nearest pixel. A sample is dropped when it is masked, outside the image, has a non-finite interpolated value, or (with a variance map) has a variance that is not finite and positive. | `sampling.py`: `_nearest_pixel_is_masked`, `extract_isophote_data`; `numba_kernels.py`: `_ring_iteration_numba` | `unit/test_variance_map.py`, `unit/test_invalid_variance.py`, `unit/test_input_hardening.py` | implemented, tested |
+| S4 | Masked pixels (1.6.0, U7 fix 6; **pending user decision**): the fit sets every masked pixel to `NaN` at entry, so its value enters no read. The cubic prefilter replaces it, like any non-finite pixel, with the nearest unmasked value before the spline is built, and a sample is dropped when any pixel of its 2 × 2 bilinear footprint is masked (the same rule in NumPy, the compiled single-band iteration and multi-band). A sample is also dropped when it is outside the image, has a non-finite interpolated value, or (with a variance map) has a variance that is not finite and positive; variance entries under the mask are `NaN`. Up to 1.5.x the mask was looked up at the nearest pixel only and the spline was built over the masked values. | `_shared.py`: `_blank_masked_pixels`; `sampling.py`: `fill_non_finite_pixels`, `_footprint_touches_mask`, `extract_isophote_data`; `numba_kernels.py`: `_ring_iteration_numba`; `multiband/sampling_mb.py` | `unit/test_values_under_mask.py`, `unit/test_variance_map.py`, `unit/test_invalid_variance.py`, `unit/test_input_hardening.py` | implemented, tested; pending user decision |
 | S5 | A variance map is always read bilinearly, whatever the image read. | `sampling.py`: `extract_isophote_data`; `numba_kernels.py`: `_ring_iteration_numba` | `unit/test_variance_map.py`, `unit/test_compiled_ring_iteration.py` | implemented, tested |
 | S6 | On the default path one compiled call per iteration (`numba_kernels.ring_iteration`; "compiled" = translated to machine code by numba at first use) reads the ring, drops bad samples, sigma-clips, fits the five-term model and returns the residual scatter. It runs when numba can be imported and is not disabled, the ring is sampled in polar angle, the in-loop ISOFIT solve is off, the array read (image or spline coefficients) and the variance map are native float64, and the mask is boolean or absent. Otherwise the reference functions run: `extract_isophote_data` (SciPy `map_coordinates`), `sigma_clip`, `fit_first_and_second_harmonics`. | `fitting.py`: `fit_isophote` (the `compiled_iteration` gate), `_compiled_iteration_supports`; `numba_kernels.py`: `_ring_iteration_numba`, `_interpolate_pixel` | `unit/test_compiled_ring_iteration.py`, `integration/test_numba_validation.py` | implemented, caveat |
 | S7 | Eccentric-anomaly sampling, in-loop ISOFIT, the gradient rings, the harmonic-gradient rings, the post-hoc harmonic fits and forced photometry always use the reference read (`map_coordinates`); the gradient rings use the compiled clip `clip_ring_values`. | `fitting.py`: `compute_gradient`, `_read_clipped_ring`, `compute_harmonic_gradient`, `extract_forced_photometry` | `unit/test_compiled_ring_iteration.py`, `unit/test_two_ring_clipping.py` | implemented, tested |
@@ -123,8 +126,9 @@ Notes.
 Notes.
 
 - H5: no test checks the caps (`clip_max_*`) directly. The ε ≤ 0.95 cap means a free fit
-  never reports an axis ratio below 0.05; it is not stated in `docs/03-algorithm.md`
-  ("Geometry Update Mapping" says only "bounds/wrap handling").
+  never reports an axis ratio below 0.05; `docs/03-algorithm.md`, "Geometry Update
+  Mapping", states it since the U6 pass (item 5 of
+  [Documents that disagree](#documents-that-disagree-with-the-code)).
 - H6: an operational criterion, not a statistical test. The samples of one ring share
   pixels through the interpolation, so `rms` is not the scatter of independent data. The
   iteration counter starts at zero, so isoster runs one iteration more than photutils
@@ -163,7 +167,7 @@ Notes.
 | I3 | `intens_err_with_geometry` (1.6.0) is the error of `intens` at fixed `a` that includes (i) neighbouring samples sharing pixels through the interpolation kernel (bilinear 2×2, or the cardinal cubic spline truncated to the 4×4 taps of the read, mirrored at the image edge) and (ii) the linear response of the average to the geometry refit. It is computed once per ring on the reported iteration; only the fixed-geometry part when nothing is refitted (forced photometry; centre, ε and PA all fixed; LSB-locked rings); `NaN` with fewer than six samples or a singular fit. | `isoster/intensity_error.py`: `intensity_error_with_geometry`, `intensity_error_numpy`; `numba_kernels.py`: `_ring_intensity_error_numba`, `_ring_covariance_sums`; `fitting.py`: `_store_intensity_error_with_geometry` | `unit/test_intensity_error.py` | implemented, caveat |
 | I4 | `usable_fraction` (1.6.0) is the number of samples behind `intens` (after masking, the image edge and clipping) over the `max(64, int(2πa))` positions of the full ring; 1.0 or 0.0 for the central pixel. Debug columns `ndata`, `nflag` separate clipping from masking. | `fitting.py`: `fit_isophote`, `extract_forced_photometry`; `driver.py`: `fit_central_pixel` | `unit/test_partial_ring_intensity.py`, `unit/test_stop_code_three.py` | implemented, tested |
 | E1 | Geometry errors come from the covariance of the five coefficients (OLS: `(AᵀA)⁻¹` times the residual variance with `N − 5` degrees of freedom, floored at `sigma_bg²`; WLS: `(AᵀWA)⁻¹` unscaled), propagated through the update relations, including the gradient's own error (`use_corrected_errors=True`, default); once per ring, on the reported iteration. | `fitting.py`: `compute_parameter_errors`, `_store_geometry_errors` | `unit/test_ols_covariance_scaling.py`, `unit/test_gradient_error.py`, `unit/test_input_hardening.py` (independent of flux units, 1.6.0) | implemented, caveat |
-| E2 | `sigma_bg` (default `None`, i.e. off) floors the per-sample scatter: in the convergence test (H6), in `intens_err` and the geometry errors without a variance map, and in the noise of `intens_err_with_geometry` without a map. With a variance map it acts only in the convergence test. Higher-order harmonic errors are not floored. (1.6.0 rule; before, the convergence floor was `sigma_bg/√N` and rarely acted.) | `fitting.py`: `fit_isophote`, `_ring_average`; `intensity_error.py` | `unit/test_sigma_bg_floor.py` | implemented, tested |
+| E2 | `sigma_bg` (default `None`, i.e. off) floors the per-sample scatter: in the convergence test (H6), in `intens_err` and the geometry errors without a variance map, and in the noise of `intens_err_with_geometry` without a map. With a variance map it acts only in the convergence test. The higher-order harmonic errors are floored only under in-loop ISOFIT (they share the geometry errors' residual variance); the default per-order harmonic errors, post-hoc ISOFIT and forced-photometry harmonics are not floored (`compute_deviations` takes no floor). (1.6.0 rule; before, the convergence floor was `sigma_bg/√N` and rarely acted.) | `fitting.py`: `fit_isophote`, `_ring_average`; `intensity_error.py` | `unit/test_sigma_bg_floor.py` | implemented, tested |
 
 Notes.
 
@@ -194,10 +198,10 @@ Notes.
 | ID | Claim | Code | Tests | Status |
 |---|---|---|---|---|
 | D1 | The fit starts at the configured centre or, when none is given, the middle of the pixel grid `((w − 1)/2, (h − 1)/2)` (1.6.0; `w/2` before), with `sma0 = 10`, `ε = 0.2`, `PA = 0`; `maxsma` defaults to `max(h, w)/2`. | `driver.py`: `fit_image`; `multiband/driver_mb.py`: `fit_image_multiband` | `unit/test_central_row.py` | implemented, tested |
-| D2 | First ring: if the ring at `sma0` ends with a stop code outside {0, 1, 2}, isoster tries up to `max_retry_first_isophote` (default 3) starts from a fixed schedule of 10 at the same centre (`sma0` times 0.8, 1.3, 0.6, 1.5, 0.5, 0.4, 0.7, 1.1, 1.6, 2.0, with ε reset to 0.05 or the PA rotated in some entries), then `first_isophote_fail_count − 1` (default 2) probes at the next growth steps from the original start, then the moment rescue (D3). The first acceptable ring becomes the "anchor". If all fail, the fit warns `FIRST_FEW_ISOPHOTE_FAILURE` and returns at most the central pixel. | `driver.py`: `_first_isophote_perturbations`, `fit_image` | `integration/test_first_isophote_retry.py`, `unit/test_edge_on_rescue.py` | implemented, tested |
-| D3 | Moment rescue (1.6.0, only when `max_retry_first_isophote > 0` and everything in D2 failed): the first ring is refitted at `sma0`, then `2·sma0` (not beyond `maxsma`), from the ε and PA of the second moments of the bright region around the starting centre (level: 90th percentile on a circle of radius `a`; region 8-connected to the centre in a box of half-size `2a`; masked pixels connect the region and enter by point reflection; ε clipped to [0.05, 0.95]). A success sets `first_isophote_moment_rescue` and warns; attempts are logged with `method="second_moments"`. A fit that succeeds earlier is unchanged bit for bit. Multi-band uses the reference band. | `_shared.py`: `_second_moment_shape`, `_first_isophote_moment_rescue`; `driver.py`: `fit_image`; `multiband/driver_mb.py`: `fit_image_multiband` | `unit/test_edge_on_rescue.py` | implemented, tested |
+| D2 | First ring: if the ring at `sma0` ends with a stop code outside {0, 1, 2}, isoster tries up to `max_retry_first_isophote` (default 3) starts from a fixed schedule of 10 at the same centre (`sma0` times 0.8, 1.3, 0.6, 1.5, 0.5, 0.4, 0.7, 1.1, 1.6, 2.0, with ε reset to 0.05 or the PA rotated in some entries; a fixed ε or PA, `fix_eps` or `fix_pa`, is kept in every entry since U7), then `first_isophote_fail_count − 1` (default 2) probes at the next growth steps from the original start, then the moment rescue (D3). The first acceptable ring becomes the "anchor". If all fail, the fit warns `FIRST_FEW_ISOPHOTE_FAILURE` and returns at most the central pixel. | `driver.py`: `_first_isophote_perturbations`, `fit_image` | `integration/test_first_isophote_retry.py`, `unit/test_edge_on_rescue.py` | implemented, tested |
+| D3 | Moment rescue (1.6.0, only when `max_retry_first_isophote > 0` and everything in D2 failed): the first ring is refitted at `sma0`, then `2·sma0` (not beyond `maxsma`), from the ε and PA of the second moments of the bright region around the starting centre (level: 90th percentile on a circle of radius `a`; region 8-connected to the centre in a box of half-size `2a`; masked pixels connect the region and enter by point reflection; ε clipped to [0.05, 0.95]; a fixed ε or PA is kept, since U7). A success sets `first_isophote_moment_rescue` and warns; attempts are logged with `method="second_moments"`. A fit that succeeds earlier is unchanged bit for bit. Multi-band uses the reference band. | `_shared.py`: `_second_moment_shape`, `_first_isophote_moment_rescue`; `driver.py`: `fit_image`; `multiband/driver_mb.py`: `fit_image_multiband` | `unit/test_edge_on_rescue.py` | implemented, tested |
 | D4 | Inward growth runs first (when `minsma < sma0` and an anchor exists), down to `max(minsma, 0.5)` px; each ring starts from the last acceptable inward ring (from the last ring under `permissive_geometry`); the gradient test is skipped inward. The order does not change the output. | `driver.py`: `fit_image` | `unit/test_driver.py`, `integration/test_first_isophote_retry.py` | implemented, tested |
-| D5 | The `sma = 0` row (when `minsma ≤ 0`) is the pixel nearest the centre of the innermost fitted ring (1.6.0), or the starting centre with `fix_center` or without a fitted ring; stop code −1 when that pixel is masked, non-finite or outside the image. | `driver.py`: `fit_central_pixel`, `fit_image` | `unit/test_central_row.py` | implemented, tested |
+| D5 | The `sma = 0` row (when `minsma ≤ 0`) is the pixel nearest the centre of the innermost accepted ring (1.6.0): the innermost ring with stop code 0, 1 or 2, the one the inward growth would seed the next ring from (any ring under `permissive_geometry`); the starting centre with `fix_center` or without an anchor; stop code −1 when that pixel is masked, non-finite or outside the image. | `driver.py`: `fit_central_pixel`, `fit_image` | `unit/test_central_row.py` | implemented, tested |
 | D6 | Outward growth runs from the anchor to `maxsma`; each ring starts from the last acceptable ring (the last ring under `permissive_geometry`). Every ring is kept whatever its stop code, and growth does not stop at a failed ring. | `driver.py`: `fit_image` | `unit/test_driver.py`, `integration/test_edge_cases.py` | implemented, tested |
 | D7 | The rows are returned in ascending `a`; every row carries `minor_axis_below_one_pixel`; the curve of growth (P1) is attached when requested. | `driver.py`: `fit_image`, `_build_fit_result`; `_shared.py`: `_flag_minor_axis_below_one_pixel` | `unit/test_edge_on_rescue.py`, `unit/test_cog.py` | implemented, tested |
 | D8 | "Retries use smaller anchor radii with progressively constrained geometry"; "inward growth supplies the reference geometry of the outer regularization". | — | — | do not claim |
@@ -330,7 +334,7 @@ Notes.
 |---|---|---|---|---|
 | F1 | Given a template (results dict, list of rows, FITS or ASDF file), each ring is read at the template's geometry with the same read kernel as a free fit, including the template's cubic-to-bilinear switch radius; nothing is refitted. | `driver.py`: `_resolve_template`, `_fit_image_template_forced`; `fitting.py`: `extract_forced_photometry` | `integration/test_template_forced.py` | implemented, tested |
 | F2 | Each forced ring reports the same clipped-sample average as a free fit (`_ring_average`; 1.6.0: the median under the median integrator also with a map). Fewer than 6 samples after clipping: stop code 3, `valid=False`, the statistic still reported, harmonics `NaN`; one sample: `intens_err = NaN`. | `fitting.py`: `extract_forced_photometry`, `_ring_average` | `unit/test_input_hardening.py`, `unit/test_partial_ring_intensity.py` | implemented, tested |
-| F3 | Forced mode treats `integrator="adaptive"` as the mean (warning), ignores `sclip_low`/`sclip_high`, does not test `fflag`, and ignores the LSB lock, the outer regularization and `simultaneous_harmonics` (warnings). Harmonics are measured per order with `grad_harmonic`, `NaN` where unmeasurable. `intens_err_with_geometry` is the fixed-geometry part. | `driver.py`: `fit_image`, `_fit_image_template_forced`; `fitting.py`: `extract_forced_photometry` | `unit/test_forced_photometry_harmonics.py`, `unit/test_input_hardening.py` | implemented, tested |
+| F3 | Forced mode treats `integrator="adaptive"` as the mean (warning), clips with `sclip_low`/`sclip_high` like a free fit (since U7; ignored before), does not test `fflag`, and ignores the LSB lock, the outer regularization and `simultaneous_harmonics` (warnings). Harmonics are measured per order with `grad_harmonic`, `NaN` where unmeasurable. `intens_err_with_geometry` is the fixed-geometry part. | `driver.py`: `fit_image`, `_fit_image_template_forced`; `fitting.py`: `extract_forced_photometry` | `unit/test_forced_photometry_harmonics.py`, `unit/test_input_hardening.py` | implemented, tested |
 
 ## 11. Curve of growth and model rendering
 
@@ -351,7 +355,7 @@ Notes.
 | ID | Claim | Code | Tests | Status |
 |---|---|---|---|---|
 | MB1 | The joint free fit solves, per iteration, one least-squares system with B per-band intercepts and four shared geometry columns: `(B·N) × (B + 4)` under shared validity. | `multiband/fitting_mb.py`: `fit_first_and_second_harmonics_joint`, `fit_isophote_mb`; `multiband/numba_kernels_mb.py`: `build_joint_design_matrix`, `_joint_ring_iteration_numba` | `multiband/test_fitting_mb.py`, `multiband/test_driver_mb.py` | implemented, tested |
-| MB2 | Default `geometry_parameterized_solve=True`: each band's shared columns are scaled by that band's gradient from the previous iteration, so the shared parameters are geometry steps and a band's effective weight is `w_b·g_b²/σ_b²`; the first iteration uses the amplitude form. With the amplitude form chosen, a warning is raised when band intensities at the anchor differ by more than 30 (1.6.0). | `fitting_mb.py`: `fit_first_and_second_harmonics_geometry`, `_geometry_row_scaling`; `driver_mb.py`: `_warn_amplitude_solve_flux_ratio` | `multiband/test_geometry_parameterised_solve.py`, `multiband/test_unit_invariance_mb.py`, `multiband/test_wls_truth_recovery_mb.py`, `multiband/test_fixed_shape_mb.py` | implemented, tested |
+| MB2 | Default `geometry_parameterized_solve=True`: each band's shared columns are scaled by that band's gradient from the previous iteration, so the shared parameters are geometry steps and a band's effective weight is `w_b·g_b²/σ_b²`; since U7 the first iteration does too, with each band's gradient measured on the ring's starting ellipse before the loop (it used the amplitude form, in raw flux units shared by all bands, which on a clipped ring leaked a bright band's harmonics into a faint band's intensity whenever that iteration was the reported one). With the amplitude form chosen, a warning is raised when band intensities at the anchor differ by more than 30 (1.6.0). | `fitting_mb.py`: `fit_first_and_second_harmonics_geometry`, `_geometry_row_scaling`; `driver_mb.py`: `_warn_amplitude_solve_flux_ratio` | `multiband/test_geometry_parameterised_solve.py`, `multiband/test_unit_invariance_mb.py`, `multiband/test_wls_truth_recovery_mb.py`, `multiband/test_fixed_shape_mb.py` | implemented, tested |
 | MB3 | The default configuration (shared validity, joint intercepts, geometry-parameterised solve, `independent` higher harmonics, OLS or WLS) is supported; `loose_validity=True` (each band keeps its own good samples) is supported, non-default, and does not warn. | `multiband/config_mb.py`: `IsosterConfigMB` | `multiband/test_config_mb.py`, `multiband/test_driver_mb.py`, `multiband/test_forced_loose_validity_mb.py` | implemented, caveat |
 | MB4 | `multiband_higher_harmonics` in `{simultaneous_in_loop, simultaneous_original}`. | `config_mb.py` (warning) | `multiband/test_higher_harmonics.py` | experimental (warns) |
 | MB5 | Each band's reported intensity in the default (coupled) mode is its joint intercept; with `fit_per_band_intens_jointly=False` each band reports its own ring statistic. | `fitting_mb.py`: `fit_isophote_mb`, `_best_iteration_row` | `multiband/test_intercept_error_mb.py`, `multiband/test_fitting_mb.py` | implemented, caveat |
@@ -361,7 +365,7 @@ Notes.
 | MB9 | Multi-band rows carry `intens_err_with_geometry_<b>`. | — (`docs/10-multiband.md`, limitation 15) | — | not implemented |
 | MB10 | Harmonic storage by mode: `independent` stored normalized per band (as single-band); `shared` stored raw and band-distinct (one dimensionless shape written back into each band's units); `simultaneous_*` stored raw and identical across bands (a shared raw residual). `result["harmonics_shared"]` says which; since 1.6.0 it is saved in FITS `META` and ASDF and read back; forced photometry sets it False. | `fitting_mb.py`: `_attach_per_band_harmonics`, `_attach_shared_higher_harmonics`, `_attach_simultaneous_higher_harmonics_from_coeffs`; `driver_mb.py`; `utils_mb.py`: `_stored_harmonics_shared` | `multiband/test_higher_harmonics.py`, `multiband/test_plotting_mb.py`, `multiband/test_input_hardening_mb.py`, `multiband/test_utils_mb.py` | implemented, caveat |
 | MB11 | A one-band call delegates to `fit_image` (with a warning). | `driver_mb.py`: `_delegate_single_band` | `multiband/test_b1_parity_harness.py`, `multiband/test_driver_mb.py` | implemented, tested |
-| MB12 | Forced multi-band photometry reads every band at the template geometry and reduces each with `_ring_average`; iteration-only features are ignored with a warning. | `fitting_mb.py`: `extract_forced_photometry_mb`; `driver_mb.py`: `_fit_image_template_forced_mb` | `multiband/test_forced_loose_validity_mb.py`, `multiband/test_driver_mb.py` | implemented, tested |
+| MB12 | Forced multi-band photometry reads every band at the template geometry and reduces each with `_ring_average`; iteration-only features are ignored with a warning. Since U7 a band needs 6 usable samples on a ring, as in single-band: when every band falls short the row has stop code 3 and `valid=False` (statistics still reported, harmonics `NaN`); when only some do (loose validity) those bands are `NaN` on that ring and the others are measured. | `fitting_mb.py`: `extract_forced_photometry_mb`; `driver_mb.py`: `_fit_image_template_forced_mb` | `multiband/test_forced_loose_validity_mb.py`, `multiband/test_driver_mb.py` | implemented, tested |
 | MB13 | Multi-band fits handle PSF differences between bands, or a mix of bands with and without variance maps. | — (inputs must be PSF-matched; variance maps all or none) | — | not implemented |
 
 Notes.
@@ -379,7 +383,11 @@ Notes.
   (`docs/10-multiband.md`, "Error model (1.6.0)"; U2 record; isoster 1.6.0; current).
   Like single-band `intens_err`, `intens_err_<b>` ignores shared pixels and the geometry
   refit: 0.52-0.88 of the actual scatter in the reviewer's fits with correct variance
-  maps (`docs/10-multiband.md`, limitation 15).
+  maps (`docs/10-multiband.md`, limitation 15). The missing geometry term is worst for a
+  quiet band fitted without variance maps next to a noisy one: the shared geometry follows
+  the noisy band, and in the U7 test band g scattered 17 times more than when fitted alone
+  while its reported error was 32 times too small (same limitation, table; isoster 1.6.0).
+  With each band's variance map band g scattered as when fitted alone.
 - MB10: the "every band normalizes back to one value" check of `shared` mode is exact
   only with `debug=True` (`grad_harmonic_<b>` stored); otherwise the plot falls back to a
   finite difference of `intens_<b>` (review item D6). Do not describe `shared` and
@@ -389,8 +397,8 @@ Notes.
 
 | ID | Claim | Code | Tests | Status |
 |---|---|---|---|---|
-| K1 | Configurations are Pydantic models (65 single-band, 72 multi-band fields) that reject unknown fields and validate every assignment (1.6.0); options removed in 1.3.0 are rejected with an explanation; harmonic orders must be ≥ 3 and unique; `x0`, `y0`, `eps`, `pa`, `minsma`, `maxsma` must be finite; `integrator="adaptive"` needs `lsb_sma_threshold`. | `config.py`: `IsosterConfig`, `check_config_consistency`, `_reject_removed_options`, `_check_unique_harmonic_orders`; `multiband/config_mb.py`: `IsosterConfigMB` | `unit/test_config_validation.py`, `unit/test_input_hardening.py`, `multiband/test_config_mb.py` | implemented, tested |
-| K2 | Inputs are prepared once at entry: array-likes become arrays; anything but a 2-D image is refused; integer and boolean images become float64 (float32/float64 kept); ±inf pixels become NaN on a copy; a masked array's mask joins the mask; a mask of the wrong shape is refused; any non-zero mask value (NaN included) is bad. Inputs are never modified in place. | `_shared.py`: `_prepare_input_image`, `_prepare_input_mask`; `driver.py`: `fit_image`; `driver_mb.py`: `_prepare_band_images`, `_prepare_band_masks` | `unit/test_input_hardening.py`, `multiband/test_input_hardening_mb.py` | implemented, tested |
+| K1 | Configurations are Pydantic models (65 single-band, 72 multi-band fields) that reject unknown fields and validate every assignment (1.6.0), and are validated once more when a fit starts (`config.revalidate_config`, U7), so a copy made with `model_copy(update=...)`, which skips validation, is checked too; options removed in 1.3.0 are rejected with an explanation; harmonic orders must be ≥ 3 and unique; `x0`, `y0`, `eps`, `pa`, `minsma`, `maxsma` must be finite; `integrator="adaptive"` needs `lsb_sma_threshold`. | `config.py`: `IsosterConfig`, `check_config_consistency`, `_reject_removed_options`, `_check_unique_harmonic_orders`; `multiband/config_mb.py`: `IsosterConfigMB` | `unit/test_config_validation.py`, `unit/test_input_hardening.py`, `multiband/test_config_mb.py` | implemented, tested |
+| K2 | Inputs are prepared once at entry: array-likes become arrays; anything but a 2-D image is refused; integer images become float64 (float32/float64 kept); a boolean image is refused (`TypeError`, since U7: it is almost certainly a mask); ±inf pixels become NaN on a copy; a masked array's mask joins the mask; a mask of the wrong shape is refused; any non-zero mask value (NaN included) is bad. Inputs are never modified in place. | `_shared.py`: `_prepare_input_image`, `_prepare_input_mask`; `driver.py`: `fit_image`; `driver_mb.py`: `_prepare_band_images`, `_prepare_band_masks` | `unit/test_input_hardening.py`, `multiband/test_input_hardening_mb.py` | implemented, tested |
 | K3 | The configuration object is immutable. | — (`validate_assignment=True`, not frozen) | — | do not claim |
 
 ## 14. Outputs and I/O
@@ -441,12 +449,16 @@ Notes.
   (smallest 0.42, largest 0.82) without a variance map and 0.54 (0.42, 0.63) with one
   (speed-review record, isoster 1.4.1, 2026-12-02, Apple M1 Ultra). Current as a 1.4.1
   against 1.4.0 comparison; absolute times change with every later version. 1.6.0 added
-  `intens_err_with_geometry` (+8.6 to +11.5 %, I3) and the two-ring clip (G2). Session B.
+  `intens_err_with_geometry` (+8.6 to +11.5 %, I3) and the two-ring clip (G2); U7's
+  masked-pixel handling (S4, pending user decision) adds 24-26 % to masked fits with the
+  cubic read and 5 % with bilinear reads (`docs/01-user-guide.md`, "What changes in
+  1.6.0"). Session B.
 - T3: 61 gradient evaluations against 423 for the classical path on the reference fit,
   wall-time saving median 21 % (IQR 20.0-21.6 %) over eighteen sessions; archived in
   `reference_timings.json` with isoster 1.1.0 (commit `a8063d7`, 2026-10-11), quoted in
-  `docs/technical/1.3-why-fast.md`. `docs/03-algorithm.md` still quotes 60 against 414 and
-  24 % (see [Documents that disagree](#documents-that-disagree-with-the-code)). Since 1.4.1
+  `docs/technical/1.3-why-fast.md`. `docs/03-algorithm.md` quoted 60 against 414 and 24 %
+  until the U6 pass and now quotes the archive (item 1 of
+  [Documents that disagree](#documents-that-disagree-with-the-code)). Since 1.4.1
   `run_draft_timings.py` undercounts samples (review item N6). Session B.
 - T4: joint over separate fit time 0.76 for g + r in 1.5.1, 0.59 for g + r and 0.49 for
   g + r + z in 1.5.2; under loose validity the 40 g + r SGA fits went from 4.810 to
@@ -454,11 +466,33 @@ Notes.
   The 1.5.1-1.5.2 ratios were timed before that version's review-fix commits; the
   released 1.5.1 re-timed 0.78 (review item N7). 1.6.0 added a per-ring error step,
   compiled in U2b (40 SGA g + r fits 1.67 s before the error model, 1.69 s after;
-  `docs/10-multiband.md`, "Error model (1.6.0)"). Session B. The B = 5 figure of about
+  `docs/10-multiband.md`, "Error model (1.6.0)"). U7's first-iteration gradient (MB2) costs
+  1.6 % without variance maps and 10.2 % with them on a 57-ring two-band fit
+  (`docs/10-multiband.md`, "Geometry-parameterised solve"). Session B. The B = 5 figure of about
   twice one band is historical (asteris, May 2026, not reproducible here).
-- T5: `pyproject.toml` says the fit runs "at half the speed" without numba and
-  `docs/01-user-guide.md` says "at the 1.4.0 speed"; neither has a controlled
-  measurement behind it (review item N1 reports one noisy measurement).
+- T5: until the U6 pass `pyproject.toml` said the fit runs "at half the speed" without
+  numba and `docs/01-user-guide.md` said "at the 1.4.0 speed"; both now say only "more
+  slowly", and the user guide quotes the one noisy measurement of review item N1 (about
+  2.5 times the time, on 1.5.3) as such. There is still no controlled measurement.
+
+## Changes from the U7 review
+
+The independent review of the frozen 1.6.0 export (U7, 2026-12-04) led to these code
+changes after this audit was first written; the rows above now describe them.
+
+| Change | Rows | Commit |
+|---|---|---|
+| First-ring retries and the moment rescue keep a fixed ε or PA | D2, D3 | `b1524f7` |
+| The configuration is validated again when a fit starts (`model_copy(update=...)` no longer bypasses the checks) | K1 | `cab292c` |
+| Single-band forced photometry clips with `sclip_low` / `sclip_high` | F3 | `4d81556` |
+| Multi-band forced photometry: 6 usable samples per band and ring, as in single-band | MB12 | `8c05e8a` |
+| Small items: empty YAML with a CLI override, a saved configuration that no longer validates warns, a boolean image is refused, forced `nflag`, multi-band central-row aperture columns, one-band median lock | K2 and others | `a7437ca` |
+| Values under the mask enter no read (NaN at entry, nearest-unmasked prefilter fill, 2 × 2 footprint rule); **pending user decision** | S4 | `6b99f99`, `7d751f6`, `56aef89`, `2f40876` |
+| Multi-band iteration 0 solves in geometry steps | MB2 | `c2c8856` |
+
+The review's other findings changed documents only (numba agreement, S6 and
+`docs/03-algorithm.md`, "Current Caveats"; the limits of `intens_err_with_geometry`, I3;
+the quiet band of MB7; what the moment rescue fits, D3).
 
 ## Evidence status of existing demonstrations
 
@@ -483,6 +517,8 @@ marked so is stale for the paper until then.
 | Partial-ring intensity | U3 record (untracked), part (c) | 1.6.0, 2026-12-04 | Rings with usable fraction below 0.6: median relative error 0.07925 → 0.06793 against the noiseless full-ring mean (71 rings) | No (current) |
 | Two-ring clipping on thin galaxies | U3 record (untracked), part (a) | 1.6.0, 2026-12-04 | With a variance map, first-ring failures at ε 0.9 and 0.95: 12 of 12 → 0 of 12 each | No (current) |
 | Stop-code-3 rows | `docs/01-user-guide.md`; U3 record, part (e) | 1.6.0, 2026-12-04 | Code-3 rows are poor (C3) | No (current) |
+| Values under the mask (S4, pending user decision) | `docs/01-user-guide.md`, "What changes in 1.6.0"; U7 record; `outputs/benchmark_prepaper_fixes/u7/` | 1.6.0, 2026-12-04 | No leak of masked values; cost on masked fits | No (current) |
+| Multi-band first iteration (MB2) | `docs/10-multiband.md`, "Geometry-parameterised solve"; U7 record | 1.6.0, 2026-12-04 | Faint band no longer takes a bright band's harmonics; cost | No (current) |
 | Outer regularization (1.3.0 rule) | `docs/08-outer-regularization.md`, section 6 | 1.3.0 development, 2026-12-01 | Flux-unit independence; faint-zone ε and PA errors about 0.6 of the free fit's on Huang2013 mocks | Yes (mock tables on an experiment commit; HSC table without printed source) |
 | LSB auto lock | `docs/07-lsb-features.md`, section 5.2 | before 1.3.0, not archived | Drift table on six HSC edge cases | Rerun or drop |
 | WLS example (Legacy Survey) | `outputs/example_variance_map/` | files dated 2026-08-12 (pre-1.1.0, pre-1.6.0 intensity) | A real OLS/WLS comparison exists | Rerun before use; do not quote its old error ratios |
@@ -558,5 +594,7 @@ Open:
 6. **Eccentric-anomaly validation figure.** A recovery map over ellipticity,
    signal-to-noise and masked fraction, comparing polar/post-hoc, eccentric/post-hoc and
    eccentric/in-loop fits, is still missing.
-7. **Documents.** The six items above, and the technical-chapter items of the review (D2,
-   D3, D6, D7, D9, D12, D14), before any chapter text is reused.
+7. **Documents.** The six items above are fixed (U6). The technical chapter was brought to
+   1.6.0 in U6 (commit `7983ca4`, review items D2, D3, D6, D7, D9, D12, D14) and checked
+   again by the U7 documents review; still check a chapter passage against this audit
+   before reusing it.
