@@ -1,0 +1,910 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.4.2 Variance-aware fitting" href="1.4.2-variance-aware-fitting.html"><link rel="prev" title="§1.3 Why ISOSTER is fast" href="1.3-why-fast.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="eccentric-anomaly-sampling-and-isofit-style-joint-harmonics">
+<span id="141-eccentric-anomaly-sampling-and-isofit-style-joint-harmonics"></span><h1>§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics<a class="headerlink" href="#eccentric-anomaly-sampling-and-isofit-style-joint-harmonics" title="Link to this heading">¶</a></h1>
+<p>The classical Jedrzejewski (1987) algorithm samples the trial
+ellipse uniformly in the image position angle <span class="math notranslate nohighlight">\(\phi\)</span> and decomposes
+the resulting intensity profile in the same <span class="math notranslate nohighlight">\(\phi\)</span>-basis. This is a
+natural choice for low-ellipticity isophotes, where uniform-in-<span class="math notranslate nohighlight">\(\phi\)</span>
+sampling is approximately uniform-in-arclength and the harmonic
+basis is approximately orthogonal with respect to the path on the
+ellipse. It fails — sometimes severely — when the isophotes
+themselves are highly elliptical, as they are in edge-on disks,
+X-shaped / peanut-bulge galaxies, and strongly barred systems where
+the bar component dominates a range of SMAs. ISOSTER provides two
+related features that together extend the classical algorithm into
+this regime: <em>eccentric-anomaly sampling</em> (Ciambur 2015), which
+replaces <span class="math notranslate nohighlight">\(\phi\)</span> with the eccentric anomaly <span class="math notranslate nohighlight">\(\psi\)</span> as the angular
+basis; and <em>ISOFIT-style joint harmonics</em>, which fits higher-order
+deviation coefficients jointly with the geometry harmonics inside
+the iteration loop rather than as a post-hoc add-on. Both can be
+used independently; together they recover the Ciambur (2015)
+formulation faithfully within the ISOSTER framework.</p>
+<section id="why-uniform-in-phi-sampling-fails-at-high-ellipticity">
+<span id="1411-why-uniform-in--sampling-fails-at-high-ellipticity"></span><h2>§1.4.1.1 Why uniform-in-<span class="math notranslate nohighlight">\(\phi\)</span> sampling fails at high ellipticity<a class="headerlink" href="#why-uniform-in-phi-sampling-fails-at-high-ellipticity" title="Link to this heading">¶</a></h2>
+<p>Consider an elliptical isophote with semi-major axis <span class="math notranslate nohighlight">\(a\)</span>,
+ellipticity <span class="math notranslate nohighlight">\(\varepsilon\)</span>, and semi-minor axis <span class="math notranslate nohighlight">\(b = a(1 -
+\varepsilon)\)</span>. Parametrize the ellipse by the image position angle
+<span class="math notranslate nohighlight">\(\phi\)</span> measured from the major axis. The radial distance from the
+ellipse center to the boundary at angle <span class="math notranslate nohighlight">\(\phi\)</span> is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[r(\phi) = \frac{b}{\sqrt{1 - \varepsilon(2 - \varepsilon)\cos^2\phi}},\]</div>
+</div>
+<p>and the arc-length increment per unit <span class="math notranslate nohighlight">\(\phi\)</span> is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\frac{ds}{d\phi} = \sqrt{r^2(\phi) + \left(\frac{dr}{d\phi}\right)^2}.\]</div>
+</div>
+<p>For <span class="math notranslate nohighlight">\(\varepsilon \to 0\)</span> (a circle), this is constant and uniform
+<span class="math notranslate nohighlight">\(\phi\)</span>-sampling is uniform in arc length. For <span class="math notranslate nohighlight">\(\varepsilon\)</span>
+approaching unity, <span class="math notranslate nohighlight">\(ds / d\phi\)</span> varies by orders of magnitude over
+the ellipse perimeter: it is large near <span class="math notranslate nohighlight">\(\phi = 0\)</span> (along the major
+axis, where the path moves quickly outward in image coordinates per
+unit <span class="math notranslate nohighlight">\(\phi\)</span>) and small near <span class="math notranslate nohighlight">\(\phi = \pi / 2\)</span> (along the minor axis,
+where the path doubles back tightly). The consequence is that
+uniform-in-<span class="math notranslate nohighlight">\(\phi\)</span> sampling <em>under-samples</em> the major-axis region —
+exactly the region where edge-on disks and peanut bulges have their
+most distinctive isophotal structure — and <em>over-samples</em> the
+minor-axis region, where the path is shortest and the structural
+information per sample is least.</p>
+<p>It is worth being precise about what this does and does not cause,
+because the intuitive version of the argument is wrong. Non-uniform
+sampling density does <em>not</em> manufacture harmonic content out of
+nothing: a geometrically perfect ellipse has constant intensity
+along its boundary, and a constant is a constant in any angular
+coordinate. Fitting <span class="math notranslate nohighlight">\(I(\phi) = \mathrm{const}\)</span> in the <span class="math notranslate nohighlight">\(\phi\)</span>-basis
+returns <span class="math notranslate nohighlight">\(I_0\)</span> exactly and all harmonic coefficients zero, at any
+ellipticity. There is no “sampling-density artefact” that a perfect
+ellipse acquires and that a change of basis removes.</p>
+<p>The two real problems are different, and both are consequences of
+the same fact: <span class="math notranslate nohighlight">\(\phi\)</span> and <span class="math notranslate nohighlight">\(\psi\)</span> are related by a <em>nonlinear</em>
+reparametrization, <span class="math notranslate nohighlight">\(\tan\phi = (1 - \varepsilon)\tan\psi\)</span>, and a
+nonlinear reparametrization does not preserve which Fourier orders
+are present.</p>
+<p><strong>First, the geometry-update algebra is derived in <span class="math notranslate nohighlight">\(\psi\)</span>.</strong> This is
+the load-bearing point and it is easy to miss. Consider a trial
+ellipse displaced from the true isophote by a small offset <span class="math notranslate nohighlight">\(\delta\)</span>
+along its major axis, and parametrize position on the trial ellipse
+by the eccentric anomaly: <span class="math notranslate nohighlight">\((a\cos\psi,\ b\sin\psi)\)</span> in the ellipse
+frame. The semi-major axis of the <em>isophote</em> passing through that
+sample point is <span class="math notranslate nohighlight">\(a' \approx a - \delta\cos\psi\)</span>, so the sampled
+intensity is
+<span class="math notranslate nohighlight">\(I \approx I_0 - (dI/da)\,\delta\cos\psi\)</span> — a pure <span class="math notranslate nohighlight">\(\cos\psi\)</span> term.
+Repeating the exercise for a minor-axis offset gives a pure
+<span class="math notranslate nohighlight">\(\sin\psi\)</span> term with an extra factor <span class="math notranslate nohighlight">\((1-\varepsilon)^{-1}\)</span>; for an
+ellipticity error, a pure <span class="math notranslate nohighlight">\(\cos 2\psi\)</span> term with coefficient
+<span class="math notranslate nohighlight">\((dI/da)\,a\,\delta\varepsilon / [2(1-\varepsilon)]\)</span>; for a
+position-angle error, a pure <span class="math notranslate nohighlight">\(\sin 2\psi\)</span> term. Inverting those four
+relations gives exactly the four update formulas ISOSTER applies —
+including the <span class="math notranslate nohighlight">\((1-\varepsilon)\)</span>, <span class="math notranslate nohighlight">\(2(1-\varepsilon)/a\)</span> and
+<span class="math notranslate nohighlight">\([(1-\varepsilon)^2 - 1]\)</span> factors that would otherwise look
+arbitrary. In other words, the classical geometry corrections are
+<em>already</em> an eccentric-anomaly result. Feeding them coefficients
+measured in <span class="math notranslate nohighlight">\(\psi\)</span> is exact; feeding them coefficients measured in
+<span class="math notranslate nohighlight">\(\phi\)</span> is an approximation whose error grows with ellipticity and
+vanishes as <span class="math notranslate nohighlight">\(\varepsilon \to 0\)</span>, where <span class="math notranslate nohighlight">\(\phi \to \psi\)</span>.</p>
+<p><strong>Second, orders mix under the reparametrization, and the mixing
+runs downhill into the geometry terms.</strong> Because the map between
+the two angles is nonlinear, a residual that is a pure order-<span class="math notranslate nohighlight">\(n\)</span>
+harmonic in one basis is <em>not</em> a pure order-<span class="math notranslate nohighlight">\(n\)</span> harmonic in the
+other. The direction that matters is the one that contaminates the
+geometry update: genuine higher-order isophotal structure, expressed
+in <span class="math notranslate nohighlight">\(\phi\)</span>, acquires first- and second-order components, and those
+components are indistinguishable from a geometry mismatch. The
+effect is easy to quantify. Take a residual that is exactly
+<span class="math notranslate nohighlight">\(\cos 3\psi\)</span> — pure third-order shape, no geometry error whatsoever
+— on an isophote of axis ratio <span class="math notranslate nohighlight">\(b/a = 0.3\)</span>. Fitting the
+five-parameter geometry model in <span class="math notranslate nohighlight">\(\psi\)</span> returns all four
+geometry coefficients as zero, correctly. Fitting the same data in
+<span class="math notranslate nohighlight">\(\phi\)</span> returns a first-order cosine coefficient of <span class="math notranslate nohighlight">\(-0.180\)</span>: an
+<span class="math notranslate nohighlight">\(18\%\)</span> spurious geometry signal conjured entirely out of real
+third-order structure by the choice of angular coordinate. The
+iteration then “corrects” a geometry error that does not exist.
+(That figure is for the <em>same sample points</em> — spaced uniformly in
+<span class="math notranslate nohighlight">\(\psi\)</span> — fitted against <span class="math notranslate nohighlight">\(\phi\)</span>, which isolates the change of basis.
+The default <span class="math notranslate nohighlight">\(\phi\)</span>-mode also <em>samples</em> uniformly in <span class="math notranslate nohighlight">\(\phi\)</span>, which
+weights the ring differently; the same least-squares projection
+computed on points spaced uniformly in <span class="math notranslate nohighlight">\(\phi\)</span> gives <span class="math notranslate nohighlight">\(-0.596\)</span>. Both
+are direct projections onto the five-parameter model at
+<span class="math notranslate nohighlight">\(b/a = 0.3\)</span>.)</p>
+<p>Both problems are therefore about <em>interpretation</em> of the
+coefficients rather than about the sampling being visibly sparse
+somewhere, and both are absent for round isophotes and severe for
+flattened ones — which is precisely the regime where edge-on disks
+and peanut bulges live.</p>
+</section>
+<section id="the-eccentric-anomaly-parametrization">
+<span id="1412-the-eccentric-anomaly-parametrization"></span><h2>§1.4.1.2 The eccentric-anomaly parametrization<a class="headerlink" href="#the-eccentric-anomaly-parametrization" title="Link to this heading">¶</a></h2>
+<p>The eccentric anomaly <span class="math notranslate nohighlight">\(\psi\)</span> is the angular parameter that runs
+uniformly along the ellipse when the latter is mapped to an
+auxiliary unit circle. In the ellipse’s principal coordinate system
+(major axis along <span class="math notranslate nohighlight">\(x'\)</span>, minor along <span class="math notranslate nohighlight">\(y'\)</span>), the ellipse is the image
+of the unit circle under the affine map
+<span class="math notranslate nohighlight">\((x', y') = (a\cos\psi, b\sin\psi)\)</span>. The arc-length increment per
+unit <span class="math notranslate nohighlight">\(\psi\)</span> is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\frac{ds}{d\psi} = \sqrt{a^2 \sin^2\psi + b^2 \cos^2\psi},\]</div>
+</div>
+<p>which varies between <span class="math notranslate nohighlight">\(b\)</span> and <span class="math notranslate nohighlight">\(a\)</span> over a full cycle, so its
+maximum-to-minimum ratio is exactly <span class="math notranslate nohighlight">\(a / b\)</span>; it never vanishes, and
+it is more uniform than <span class="math notranslate nohighlight">\(ds / d\phi\)</span> at any fixed ellipticity. At
+<span class="math notranslate nohighlight">\(b/a = 0.3\)</span>, for instance, <span class="math notranslate nohighlight">\(ds/d\psi\)</span> spans a factor of <span class="math notranslate nohighlight">\(3.33\)</span>
+against <span class="math notranslate nohighlight">\(4.87\)</span> for <span class="math notranslate nohighlight">\(ds/d\phi\)</span>. The improvement is real but modest,
+and it is not a clean power law: the <span class="math notranslate nohighlight">\(\phi\)</span>-density ratio has no
+simple closed form and is <em>not</em> <span class="math notranslate nohighlight">\((a/b)^2\)</span>, as an earlier version of
+this section asserted. The sampling-uniformity argument is worth
+making qualitatively and not worth over-quantifying, because — as
+§1.4.1.1 sets out — it is the weaker of the two reasons to prefer
+<span class="math notranslate nohighlight">\(\psi\)</span> anyway.</p>
+<p>The relationship between <span class="math notranslate nohighlight">\(\psi\)</span> and the polar angle <span class="math notranslate nohighlight">\(\theta\)</span>
+measured from the ellipse center (the true anomaly, not the image
+position angle <span class="math notranslate nohighlight">\(\phi\)</span> used elsewhere in this section) is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\tan\theta = \frac{b}{a}\tan\psi = (1 - \varepsilon)\tan\psi.\]</div>
+</div>
+<p>ISOSTER computes ellipse-boundary coordinates by stepping uniformly
+through <span class="math notranslate nohighlight">\(\psi \in [0, 2\pi)\)</span>, evaluating <span class="math notranslate nohighlight">\((x', y')\)</span> on the principal
+axes via the closed-form mapping, then rotating into image
+coordinates by the position angle PA. The sampling step in
+<code class="docutils literal notranslate"><span class="pre">isoster/sampling.py</span></code> is the same vectorized
+<code class="docutils literal notranslate"><span class="pre">scipy.ndimage.map_coordinates</span></code> call described in §1.3.2; only the
+coordinate construction differs. The harmonic fit is then performed
+in the <span class="math notranslate nohighlight">\(\psi\)</span>-basis: the design matrix becomes</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{A}_\psi = [\mathbf{1}, \sin\psi, \cos\psi, \sin 2\psi, \cos 2\psi,
+\sin n_1\psi, \cos n_1\psi, \ldots],\]</div>
+</div>
+<p>and the coefficients <span class="math notranslate nohighlight">\(A_n^\psi\)</span>, <span class="math notranslate nohighlight">\(B_n^\psi\)</span> are the ones the
+geometry-correction algebra of §1.4.1.1 was written for. For a
+perfect ellipse the higher-order coefficients vanish in <em>either</em>
+basis, as §1.4.1.1 established — that property is not what the
+change of basis buys, and claiming it would contradict the argument
+made there. What the <span class="math notranslate nohighlight">\(\psi\)</span>-basis buys is that a <em>non-zero</em> shape
+deviation is expressed in the coordinate the correction formulas
+assume, so it stays in the harmonic order it belongs to instead of
+leaking down into orders 1 and 2.</p>
+<p>One subtlety bears emphasizing, because it is easy to describe
+incorrectly. The eccentric anomaly is defined relative to the
+<em>current trial geometry</em> — its definition depends on the trial
+<span class="math notranslate nohighlight">\(\varepsilon\)</span> and PA — so as the iteration updates the geometry, the
+mapping <span class="math notranslate nohighlight">\(\psi \to (x_\mathrm{image}, y_\mathrm{image})\)</span> updates with
+it. The natural worry is that feeding <span class="math notranslate nohighlight">\(\psi\)</span>-basis coefficients into
+a geometry-update rule derived in the <span class="math notranslate nohighlight">\(\phi\)</span>-basis is a category
+error, and that one should convert the coefficients back to
+<span class="math notranslate nohighlight">\(\phi\)</span>-space first.</p>
+<p>ISOSTER does not perform that conversion, and neither does ISOFIT.
+The coefficients <span class="math notranslate nohighlight">\((A_1, B_1, A_2, B_2)\)</span> fitted in <span class="math notranslate nohighlight">\(\psi\)</span> are fed
+directly to the classical update formulas of §1.1, which map the
+dominant amplitude onto <span class="math notranslate nohighlight">\((x_0, y_0, \varepsilon, \mathrm{PA})\)</span>
+through the local radial gradient. The polar angle <span class="math notranslate nohighlight">\(\phi\)</span> is carried
+alongside <span class="math notranslate nohighlight">\(\psi\)</span> through sampling and sigma-clipping, but only so
+that the angular bookkeeping stays aligned for diagnostics and error
+propagation; it does not enter the update.</p>
+<p>No conversion is needed, because — as §1.4.1.1 sets out — the
+correction formulas were derived in <span class="math notranslate nohighlight">\(\psi\)</span> in the first place. The
+<span class="math notranslate nohighlight">\(\psi\)</span>-basis coefficients are exactly the quantities those formulas
+expect, so consuming them directly is the <em>correct</em> operation, not a
+tolerated approximation. It is the default <span class="math notranslate nohighlight">\(\phi\)</span>-mode that feeds
+the formulas coefficients from the wrong basis, and does so for
+compatibility with IRAF <code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> and <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> rather
+than because it is more accurate.</p>
+<p>It is worth resisting a tempting but invalid defence of the
+<span class="math notranslate nohighlight">\(\phi\)</span>-mode here, since it is the kind of argument that sounds
+right. One might argue that the iteration is driven to a fixed point
+where the residual first- and second-order content vanishes, so the
+two bases must agree on <em>where</em> the mismatch is zero even if they
+disagree about its size mid-iteration. They need not. A nonlinear
+reparametrization does not preserve which orders vanish: the
+<span class="math notranslate nohighlight">\(\cos 3\psi\)</span> example of §1.4.1.1 has exactly zero first- and
+second-order content in <span class="math notranslate nohighlight">\(\psi\)</span> and a first-order coefficient of
+<span class="math notranslate nohighlight">\(-0.180\)</span> in <span class="math notranslate nohighlight">\(\phi\)</span> (on <span class="math notranslate nohighlight">\(\psi\)</span>-uniform points; <span class="math notranslate nohighlight">\(-0.596\)</span> on
+<span class="math notranslate nohighlight">\(\phi\)</span>-uniform ones), so the two bases place the fixed point in
+different locations. The fixed points coincide only in the limit
+<span class="math notranslate nohighlight">\(\varepsilon \to 0\)</span>.</p>
+<p>The practical consequences for a user are therefore narrower than
+“the flag only changes the basis”. The geometry parameters do retain
+their classical geometric meaning, and the converged
+<span class="math notranslate nohighlight">\((x_0, y_0, \varepsilon, \mathrm{PA})\)</span> remain directly comparable
+between modes in the sense that they denote the same things. But the
+two modes do not follow the same path, and on a flattened isophote
+with real higher-order structure they need not converge to the same
+place either. Which one to believe is not a matter of taste: the
+<span class="math notranslate nohighlight">\(\psi\)</span>-mode geometry is the one whose corrections were derived for
+the coefficients being fed to them.</p>
+</section>
+<section id="isofit-style-joint-harmonics">
+<span id="1413-isofit-style-joint-harmonics"></span><h2>§1.4.1.3 ISOFIT-style joint harmonics<a class="headerlink" href="#isofit-style-joint-harmonics" title="Link to this heading">¶</a></h2>
+<p>The default ISOSTER fit (and the classical Jedrzejewski / photutils
+fit) restricts the inside-loop harmonic basis to orders 1 and 2:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{A}_5 = [\mathbf{1}, \sin\theta, \cos\theta, \sin 2\theta, \cos 2\theta],\]</div>
+</div>
+<p>where <span class="math notranslate nohighlight">\(\theta\)</span> is the angular basis (<span class="math notranslate nohighlight">\(\phi\)</span> or <span class="math notranslate nohighlight">\(\psi\)</span> depending on
+the sampling mode). Higher-order coefficients <span class="math notranslate nohighlight">\((A_n, B_n)\)</span> for
+<span class="math notranslate nohighlight">\(n \ge 3\)</span> are fitted <em>post-hoc</em> on the converged geometry: each
+order <span class="math notranslate nohighlight">\(n\)</span> is fit separately with a three-column design matrix
+<span class="math notranslate nohighlight">\([\mathbf{1}, \sin n\theta, \cos n\theta]\)</span> on the sampled profile
+(the <code class="docutils literal notranslate"><span class="pre">compute_deviations</span></code> path), using the samples and gradient of
+the best iteration — the one whose geometry and intensity the ring
+reports. This post-hoc approach has two
+advantages: the inside-loop solve is
+cheap (the design matrix has only five columns); and the
+convergence criterion is decoupled from how many higher orders the
+user wants to measure.</p>
+<p>It has one disadvantage. The higher-order coefficients describe
+isophotal shape that is potentially correlated with the geometry
+update: a slight error in the converged geometry can leak into the
+higher-order coefficients through the cross-correlation of the
+basis functions on the sampled intensity profile. For weak
+deviations from ellipticity the leakage is negligible, and the
+post-hoc approach is the right trade-off. For strong deviations —
+X-shaped bulges, peanut bulges, strongly disky / boxy isophotes —
+the leakage can be a significant fraction of the higher-order
+amplitude itself, and the converged geometry can be biased away
+from the geometry that would minimize the <em>full</em> harmonic residual
+including the higher orders.</p>
+<p>ISOFIT (Ciambur 2015) addresses this by performing the joint
+inside-loop fit on an <em>extended</em> design matrix that includes the
+higher-order columns:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{A}_\mathrm{ISOFIT} = [\mathbf{1}, \sin\theta, \cos\theta, \sin 2\theta, \cos 2\theta,
+\sin n_1\theta, \cos n_1\theta, \ldots, \sin n_L\theta, \cos n_L\theta],\]</div>
+</div>
+<p>where <span class="math notranslate nohighlight">\(\{n_1, \ldots, n_L\}\)</span> are the orders specified in
+<code class="docutils literal notranslate"><span class="pre">harmonic_orders</span></code> (default <span class="math notranslate nohighlight">\(\{3, 4\}\)</span>, with <span class="math notranslate nohighlight">\(L = 2\)</span>). The
+linear-system solve is now <span class="math notranslate nohighlight">\(p = 5 + 2L\)</span> parameters wide rather
+than <span class="math notranslate nohighlight">\(5\)</span>, and the cross-correlations between geometry harmonics
+and higher-order harmonics are absorbed into the joint covariance
+matrix rather than leaked into the geometry update.</p>
+<p>ISOSTER provides two ISOFIT variants, both gated by
+<code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics</span> <span class="pre">=</span> <span class="pre">True</span></code>:</p>
+<ul class="simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">isofit_mode</span> <span class="pre">=</span> <span class="pre">'in_loop'</span></code></strong> runs the joint solve on every
+iteration of every isophote. This is the most aggressive variant:
+the geometry update at each iteration is computed from the joint
+solve, so the geometry trajectory through iteration space differs
+from the post-hoc fit. The cross-correlations are absorbed
+throughout the iteration, not just at the end.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">isofit_mode</span> <span class="pre">=</span> <span class="pre">'original'</span></code></strong> runs the classical 5-parameter
+fit inside the loop and, after convergence, fits all requested
+higher orders jointly in a single post-hoc solve on the
+converged geometry. The post-hoc design matrix is
+<span class="math notranslate nohighlight">\([\mathbf{1}, \sin n_1\theta, \cos n_1\theta, \ldots]\)</span> — it
+carries the higher-order columns <em>without</em> the geometry columns,
+so the orders share one solve and their cross-correlations are
+absorbed into the joint covariance, but the geometry harmonics
+are not re-fit. This matches the original Ciambur (2015)
+procedure’s intent: the inside-loop trajectory is identical to
+the default, and only the reported higher-order coefficients
+(and their uncertainties) differ from the per-order post-hoc
+path. (The multi-band <code class="docutils literal notranslate"><span class="pre">'simultaneous_original'</span></code> mode of §1.4.5
+goes one step further and re-solves the <em>full</em> system — geometry
+columns included — once post-hoc; the two paths deliberately
+differ in that respect.)</p></li>
+</ul>
+<p>In both variants, the extended linear system is solved through
+the same NumPy / LAPACK pipeline used in the 5-parameter fit, and
+the dominant-coefficient selector for the geometry update
+continues to operate on indices 1–4 of the coefficient vector
+(corresponding to <span class="math notranslate nohighlight">\(A_1, B_1, A_2, B_2\)</span>). Inside the solver the
+coefficient vector follows the convention
+<span class="math notranslate nohighlight">\([I_0, A_1, B_1, A_2, B_2, A_{n_1}, B_{n_1}, A_{n_2}, B_{n_2}, \ldots]\)</span>,
+with the <span class="math notranslate nohighlight">\(k\)</span>-th higher order occupying indices <span class="math notranslate nohighlight">\(5 + 2k\)</span> and <span class="math notranslate nohighlight">\(5 + 2k + 1\)</span>.
+The output dictionary does not carry that vector: it stores the
+normalized higher orders under the keys <code class="docutils literal notranslate"><span class="pre">a&lt;n&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">b&lt;n&gt;</span></code> and their
+<code class="docutils literal notranslate"><span class="pre">_err</span></code> companions.</p>
+</section>
+<section id="caveats-and-fallbacks">
+<span id="1414-caveats-and-fallbacks"></span><h2>§1.4.1.4 Caveats and fallbacks<a class="headerlink" href="#caveats-and-fallbacks" title="Link to this heading">¶</a></h2>
+<p>Three caveats apply to the ISOFIT path and are worth flagging
+explicitly:</p>
+<p><strong>Sample-count fallback.</strong> The extended design matrix requires at
+least <span class="math notranslate nohighlight">\(2L + 5\)</span> sample points to be well-posed. At small SMAs where
+<span class="math notranslate nohighlight">\(N\)</span> is at the floor of <span class="math notranslate nohighlight">\(\max(64, \lfloor 2\pi a \rfloor) = 64\)</span>, the
+condition holds easily for <span class="math notranslate nohighlight">\(L = 2\)</span> (<span class="math notranslate nohighlight">\(2L + 5 = 9\)</span>) but begins to
+strain for <span class="math notranslate nohighlight">\(L = 4\)</span> or larger when combined with severe masking
+(say, more than 80% of the ellipse masked out by a defect or a
+nearby source). When the available sample count falls below the
+threshold, ISOSTER falls back to the 5-parameter fit for that
+iteration (the test is made on every iteration, after sigma
+clipping) and emits a <code class="docutils literal notranslate"><span class="pre">RuntimeWarning</span></code> on the isophote’s first
+iteration, so the fallback is announced rather than silent.
+The geometry iterations of the fallback are the same as with
+<code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics</span> <span class="pre">=</span> <span class="pre">False</span></code>; the reported higher orders are
+not, because they are still fitted after convergence in one joint
+solve over all requested orders rather than order by order. The rest
+of the fit proceeds with the joint solve.</p>
+<p><strong>Compute overhead.</strong> The two features cost very different amounts,
+and quoting one figure for the pair obscures which one to worry
+about. Measured on a whole-galaxy fit (<span class="math notranslate nohighlight">\(n = 2\)</span> Sérsic,
+<span class="math notranslate nohighlight">\(R_e = 30\,\mathrm{px}\)</span>, <span class="math notranslate nohighlight">\(\varepsilon = 0.4\)</span>, 59 isophotes,
+<code class="docutils literal notranslate"><span class="pre">harmonic_orders=[3,</span> <span class="pre">4]</span></code>) against the same fit in the default
+configuration:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>configuration</p></th>
+<th class="head"><p>wall time</p></th>
+<th class="head"><p>ratio to default</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>default (<span class="math notranslate nohighlight">\(\phi\)</span>, post-hoc)</p></td>
+<td><p>69.7 ms</p></td>
+<td><p>1.00</p></td>
+</tr>
+<tr class="row-odd"><td><p>eccentric anomaly only</p></td>
+<td><p>71.4 ms</p></td>
+<td><p>1.02</p></td>
+</tr>
+<tr class="row-even"><td><p>ISOFIT <code class="docutils literal notranslate"><span class="pre">in_loop</span></code> only</p></td>
+<td><p>91.5 ms</p></td>
+<td><p>1.31</p></td>
+</tr>
+<tr class="row-odd"><td><p>eccentric anomaly + ISOFIT</p></td>
+<td><p>93.4 ms</p></td>
+<td><p>1.34</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>(Measured with isoster 1.1.0, archived 2026-10-11 in
+<code class="docutils literal notranslate"><span class="pre">benchmarks/draft_timings/reference_timings.json</span></code>; to be re-measured on
+1.6.0. Since 1.4.1 the default polar-angle fit runs the compiled ring
+iteration and neither option does, so both ratios are now larger: a
+re-timing on isoster 1.5.3 for the pre-drafting review of 2026-12-03
+gave 1.60 for eccentric anomaly and 2.06 for in-loop ISOFIT.
+Absolute times are from one session and are machine- and
+session-dependent; the ratios are the less machine-dependent part, though
+not portable either — hardware, BLAS and library versions shift ratios too. Across eighteen
+sessions the combined ratio has a median of <span class="math notranslate nohighlight">\(1.34\)</span> and an interquartile range of <span class="math notranslate nohighlight">\(1.32\)</span>–<span class="math notranslate nohighlight">\(1.35\)</span>. Reproduced by
+<code class="docutils literal notranslate"><span class="pre">benchmarks/draft_timings/run_draft_timings.py</span></code>; measurement
+protocol in §1.6.5.)</p>
+<p>On the 1.1.0 code the eccentric anomaly was nearly free — it
+changes how the sample coordinates are computed, not how much work
+is done — and essentially all of the cost was ISOFIT’s wider linear
+system, at about <span class="math notranslate nohighlight">\(30\%\)</span> for <span class="math notranslate nohighlight">\(L = 2\)</span> orders, growing with the number
+of orders and varying with the platform’s LAPACK. Since 1.4.1 the
+larger cost of both options is that they forgo the compiled ring
+iteration of the default fit (§1.3.2).
+For most science use cases the overhead is dwarfed by the cost of
+the image-level outward loop, but it is real and should be
+budgeted when running ISOSTER on large samples.</p>
+<p><strong>Geometry-update path unchanged.</strong> Both the <code class="docutils literal notranslate"><span class="pre">'in_loop'</span></code> and the
+<code class="docutils literal notranslate"><span class="pre">'original'</span></code> variant update the geometry through the same
+coordinate-descent rule used by the default fit: the largest of
+<span class="math notranslate nohighlight">\(|A_1|, |B_1|, |A_2|, |B_2|\)</span> is identified, and the corresponding
+geometry parameter is updated by an amount proportional to the
+amplitude scaled by the local radial gradient. The ISOFIT path does
+<em>not</em> introduce a multi-parameter update step; the geometry
+trajectory through iteration space differs from the default only
+because the harmonic coefficients themselves differ (their values
+absorb cross-correlations with the higher orders). This is
+intentional and matches Ciambur (2015) §4: the joint solve
+clarifies the values, not the update rule.</p>
+<p>A practical point worth mentioning: the combination
+<code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span> <span class="pre">=</span> <span class="pre">True</span></code> <em>and</em> <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics</span> <span class="pre">=</span> <span class="pre">True</span></code>
+with <code class="docutils literal notranslate"><span class="pre">isofit_mode</span> <span class="pre">=</span> <span class="pre">'in_loop'</span></code> is the closest faithful
+reimplementation of the Ciambur (2015) IRAF <code class="docutils literal notranslate"><span class="pre">Isofit</span></code> task within
+the ISOSTER framework. It is the recommended configuration for
+edge-on disks, peanut bulges, and strongly barred galaxies where
+the higher-order harmonic structure carries the science of
+interest, and where the user wants both the sampling-basis
+correction and the cross-correlation absorption.</p>
+</section>
+<section id="demonstration-synthetic-edge-on-disk">
+<span id="1415-demonstration-synthetic-edge-on-disk"></span><h2>§1.4.1.5 Demonstration: synthetic edge-on disk<a class="headerlink" href="#demonstration-synthetic-edge-on-disk" title="Link to this heading">¶</a></h2>
+<p>To make the difference visible we use a synthetic edge-on disk
+generated through the MockGal renderer in <code class="docutils literal notranslate"><span class="pre">isophote_test</span></code> (an
+external companion repository, not part of the ISOSTER source
+tree). The
+recipe is a single-component Sersic profile with
+<span class="math notranslate nohighlight">\(n_\mathrm{Sersic} = 1.0\)</span> (exponential), effective semi-major axis
+<span class="math notranslate nohighlight">\(R_e = 60\,\mathrm{px}\)</span>, ellipticity <span class="math notranslate nohighlight">\(\varepsilon = 0.70\)</span>
+(near-edge-on aspect ratio <span class="math notranslate nohighlight">\(a / b \approx 3.3\)</span>), position angle
+<span class="math notranslate nohighlight">\(\mathrm{PA} = 45^\circ\)</span>, and total flux scaled so the central
+surface brightness is well above the sky noise. The image is
+<span class="math notranslate nohighlight">\(512 \times 512\,\mathrm{px}\)</span> with Gaussian sky noise corresponding
+to <span class="math notranslate nohighlight">\(\mu_\mathrm{sky} = 26\,\mathrm{mag\,arcsec^{-2}}\)</span> in a fiducial
+band, and the rendered image is convolved with a Gaussian PSF of
+FWHM <span class="math notranslate nohighlight">\(= 2\,\mathrm{px}\)</span> before noise addition.</p>
+<p><strong>A note on what this demonstration must not be.</strong> An earlier
+version of this subsection proposed a <em>pure</em> elliptical mock and
+predicted that the <span class="math notranslate nohighlight">\(\phi\)</span>-mode fit would show a spurious rise in
+<span class="math notranslate nohighlight">\(A_4^\mathrm{norm}\)</span> that the <span class="math notranslate nohighlight">\(\psi\)</span>-mode fit would not. That
+prediction is wrong, for the reason given in §1.4.1.1: a perfect
+ellipse has constant intensity along its boundary, and a constant
+has zero harmonic content in either angular coordinate. Both modes
+would return <span class="math notranslate nohighlight">\(A_4^\mathrm{norm} \approx 0\)</span> and the figure would show
+nothing. A demonstration built on a pure ellipse cannot exhibit the
+effect, because there is no effect to exhibit.</p>
+<p>The mock therefore carries a <em>genuine</em> fourth-order deviation. We
+add a disky perturbation to the exponential disk above, of
+normalized amplitude <span class="math notranslate nohighlight">\(B_4^\mathrm{norm} = 0.03\)</span> applied uniformly
+across the SMA range, on top of the <span class="math notranslate nohighlight">\(\varepsilon = 0.70\)</span> base
+ellipse. The truth is then non-trivial and known: the correct
+recovered profile is a flat line at <span class="math notranslate nohighlight">\(0.03\)</span>, and the correct geometry
+is the planted <span class="math notranslate nohighlight">\((\varepsilon, \mathrm{PA})\)</span> at every radius.</p>
+<p><strong>Which geometry parameter should be affected, and which should
+not.</strong> The perturbation is <em>aligned</em> with the ellipse axes, so it
+enters as a <span class="math notranslate nohighlight">\(\cos 4\psi\)</span> term. Re-expressed in <span class="math notranslate nohighlight">\(\phi\)</span> at
+<span class="math notranslate nohighlight">\(b/a = 0.3\)</span>, that term projects onto the five-parameter geometry
+model with <span class="math notranslate nohighlight">\(B_2 = -0.538\)</span> per unit amplitude and <span class="math notranslate nohighlight">\(A_2 = 0.000\)</span>
+(computed on points spaced uniformly in <span class="math notranslate nohighlight">\(\psi\)</span> and fitted against
+<span class="math notranslate nohighlight">\(\phi\)</span>; on points spaced uniformly in <span class="math notranslate nohighlight">\(\phi\)</span>, as the default mode
+samples, the same projection gives <span class="math notranslate nohighlight">\(B_2 = -0.765\)</span> and
+<span class="math notranslate nohighlight">\(A_2 = 0.000\)</span>) — it
+contaminates the coefficient that drives <em>ellipticity</em> and, by
+symmetry, leaves the position-angle coefficient untouched. (The
+misaligned partner <span class="math notranslate nohighlight">\(\sin 4\psi\)</span> does the reverse, projecting onto
+<span class="math notranslate nohighlight">\(A_2\)</span> with the same magnitude.) An earlier version of this
+subsection predicted a bias in both <span class="math notranslate nohighlight">\(\varepsilon\)</span> and PA from an
+aligned perturbation; that was wrong, and the symmetry makes the
+prediction sharp rather than vague: for this mock the <span class="math notranslate nohighlight">\(\phi\)</span>-mode
+ellipticity should be biased and the <span class="math notranslate nohighlight">\(\phi\)</span>-mode PA should not.
+A figure showing a PA bias here would indicate a bug, not the
+effect.</p>
+<p><strong>The comparison must vary one thing at a time.</strong> Contrasting a
+default <span class="math notranslate nohighlight">\(\phi\)</span>-mode post-hoc fit against an EA+ISOFIT joint fit
+changes the angular basis <em>and</em> the harmonic-fit strategy at once,
+so any difference is unattributable. The demonstration is therefore
+a <span class="math notranslate nohighlight">\(2 \times 2\)</span>: <span class="math notranslate nohighlight">\(\{\phi, \psi\} \times \{\)</span>post-hoc, ISOFIT
+in-loop<span class="math notranslate nohighlight">\(\}\)</span>, four fits on the same image, mask, starting geometry,
+<code class="docutils literal notranslate"><span class="pre">astep</span></code> and <code class="docutils literal notranslate"><span class="pre">maxsma</span></code>. The basis effect is then the difference along
+one axis at fixed strategy, and the ISOFIT effect the difference
+along the other.</p>
+<p><strong>[FIG X.4.1 — to be generated. Four fits as above. Panel A: the
+mock image with the <span class="math notranslate nohighlight">\(\psi\)</span>+ISOFIT isophotes overlaid. Panel B: the
+recovered <span class="math notranslate nohighlight">\(B_4^\mathrm{norm}(a)\)</span> for all four configurations against
+the planted truth (black dashed at <span class="math notranslate nohighlight">\(0.03\)</span>). Panel C: the recovered
+<span class="math notranslate nohighlight">\(\varepsilon(a)\)</span> and <span class="math notranslate nohighlight">\(\mathrm{PA}(a)\)</span> against the planted constants.
+The questions the panels are to answer: does the <span class="math notranslate nohighlight">\(\phi\)</span>-basis
+ellipticity depart from truth at fixed harmonic strategy, and by how
+much; is the PA left unbiased as the symmetry argument requires; and
+does the ISOFIT axis change the answer independently of the basis
+axis. Data source: to be generated by the recipe below. <strong>Nothing in
+this figure has been produced or measured</strong>; the ellipticity/PA
+expectations above are consequences of the projection arithmetic,
+not results.]</strong></p>
+<p>Panel C is the load-bearing panel, and it is the one the earlier
+draft omitted: the argument for the eccentric anomaly is about the
+<em>geometry</em> being contaminated by real higher-order structure, not
+about a phantom higher-order signal appearing on a featureless
+ellipse.</p>
+<p>The recipe for the <span class="math notranslate nohighlight">\(2 \times 2\)</span> is:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">product</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="n">common</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">maxsma</span><span class="o">=</span><span class="mf">180.0</span><span class="p">,</span> <span class="n">harmonic_orders</span><span class="o">=</span><span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span>
+              <span class="n">x0</span><span class="o">=</span><span class="mf">256.0</span><span class="p">,</span> <span class="n">y0</span><span class="o">=</span><span class="mf">256.0</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">pa</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+
+<span class="n">results</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="k">for</span> <span class="n">basis</span><span class="p">,</span> <span class="n">strategy</span> <span class="ow">in</span> <span class="n">product</span><span class="p">((</span><span class="s2">&quot;phi&quot;</span><span class="p">,</span> <span class="s2">&quot;psi&quot;</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;posthoc&quot;</span><span class="p">,</span> <span class="s2">&quot;isofit&quot;</span><span class="p">)):</span>
+    <span class="n">cfg</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+        <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+        <span class="n">use_eccentric_anomaly</span><span class="o">=</span><span class="p">(</span><span class="n">basis</span> <span class="o">==</span> <span class="s2">&quot;psi&quot;</span><span class="p">),</span>
+        <span class="n">simultaneous_harmonics</span><span class="o">=</span><span class="p">(</span><span class="n">strategy</span> <span class="o">==</span> <span class="s2">&quot;isofit&quot;</span><span class="p">),</span>
+        <span class="n">isofit_mode</span><span class="o">=</span><span class="s2">&quot;in_loop&quot;</span> <span class="k">if</span> <span class="n">strategy</span> <span class="o">==</span> <span class="s2">&quot;isofit&quot;</span> <span class="k">else</span> <span class="s2">&quot;original&quot;</span><span class="p">,</span>
+        <span class="n">compute_deviations</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">results</span><span class="p">[(</span><span class="n">basis</span><span class="p">,</span> <span class="n">strategy</span><span class="p">)]</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>All four use the same starting geometry
+(<span class="math notranslate nohighlight">\(x_0 = y_0 = 256\,\mathrm{px}\)</span>, <span class="math notranslate nohighlight">\(\varepsilon = 0.5\)</span>,
+<span class="math notranslate nohighlight">\(\mathrm{PA} = 0\)</span>), so the two axes of the comparison are cleanly
+separated. The output dictionaries can be passed to
+<code class="docutils literal notranslate"><span class="pre">isoster.plotting.plot_comparison_qa_figure</span></code> to build the panels.
+These runs have not been performed; the block above is the intended
+recipe, not a record of an executed experiment.</p>
+<p>A final note on when <em>not</em> to enable this combination. On
+round-ish isophotes (<span class="math notranslate nohighlight">\(\varepsilon \lesssim 0.2\)</span>) both effects of
+§1.4.1.1 are small — <span class="math notranslate nohighlight">\(\phi \to \psi\)</span>, so the correction formulas are
+being fed nearly the right coefficients and the order-mixing is
+weak — and the post-hoc higher-harmonic fit is consistent with the
+joint solve. Switching to EA+ISOFIT in that regime adds the ~30%
+compute overhead measured above without producing scientifically
+distinguishable results. The <span class="math notranslate nohighlight">\(\varepsilon \lesssim 0.2\)</span> boundary is a
+rule of thumb from the scaling of §1.4.1.1 — both effects fall away
+as <span class="math notranslate nohighlight">\(\phi \to \psi\)</span> — and not a measured threshold; where exactly it
+sits depends on how much genuine higher-order structure the galaxy
+carries, since that is what leaks into the geometry terms. The
+combination is therefore reserved for the regime where the user has
+identified strong elliptical or non-elliptical isophote structure as
+a science target; on a survey pipeline the simplest
+policy is to apply EA+ISOFIT only to galaxies with morphological
+classifications or photometric proxies indicating high-ellipticity
+or peanut-bulge morphology.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.4.2-variance-aware-fitting.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.4.2 Variance-aware fitting</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.3-why-fast.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.3 Why ISOSTER is fast</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a><ul>
+<li><a class="reference internal" href="#why-uniform-in-phi-sampling-fails-at-high-ellipticity">§1.4.1.1 Why uniform-in-<span class="math notranslate nohighlight">\(\phi\)</span> sampling fails at high ellipticity</a></li>
+<li><a class="reference internal" href="#the-eccentric-anomaly-parametrization">§1.4.1.2 The eccentric-anomaly parametrization</a></li>
+<li><a class="reference internal" href="#isofit-style-joint-harmonics">§1.4.1.3 ISOFIT-style joint harmonics</a></li>
+<li><a class="reference internal" href="#caveats-and-fallbacks">§1.4.1.4 Caveats and fallbacks</a></li>
+<li><a class="reference internal" href="#demonstration-synthetic-edge-on-disk">§1.4.1.5 Demonstration: synthetic edge-on disk</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

@@ -1,0 +1,876 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.5 Comparison to existing tools" href="1.5-comparison.html"><link rel="prev" title="§1.4.5 Multi-band joint free fit" href="1.4.5-multiband.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.4.6 Diagnostics, QA, and reproducibility infrastructure - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="diagnostics-qa-and-reproducibility-infrastructure">
+<span id="146-diagnostics-qa-and-reproducibility-infrastructure"></span><h1>§1.4.6 Diagnostics, QA, and reproducibility infrastructure<a class="headerlink" href="#diagnostics-qa-and-reproducibility-infrastructure" title="Link to this heading">¶</a></h1>
+<p>The features described in §1.4.1 through §1.4.5 modify what ISOSTER
+computes. The features in the present subsection support how those
+computations are <em>inspected, validated, and reproduced</em> — they do
+not change the algorithm itself but they make every fit the
+algorithm produces traceable, comparable, and replayable. None of
+these features is novel in the sense of replacing a missing piece
+of the classical algorithm; rather, they are the operational
+infrastructure that distinguishes a research code from a research
+<em>tool</em>, and they are part of the technical-section discussion
+because survey-pipeline use of ISOSTER will rest on them at least
+as much as on any algorithmic feature.</p>
+<p>Four pieces of infrastructure are worth describing: the stop-code
+domain that uniformly summarizes per-isophote outcomes; the QA
+plotting subsystem that includes a cross-tool comparison facility
+for ISOSTER, <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>, and AutoProf; the serialization
+layer whose two on-disk formats share a common configuration
+round-trip property, alongside an in-memory table conversion; and the exhausted-benchmark
+framework that drives the cross-tool benchmark chapters of this
+paper.</p>
+<section id="stop-codes-as-a-per-isophote-outcome-summary">
+<span id="1461-stop-codes-as-a-per-isophote-outcome-summary"></span><h2>§1.4.6.1 Stop codes as a per-isophote outcome summary<a class="headerlink" href="#stop-codes-as-a-per-isophote-outcome-summary" title="Link to this heading">¶</a></h2>
+<p>Every isophote in an ISOSTER output dictionary carries a <code class="docutils literal notranslate"><span class="pre">stop_code</span></code>
+field drawn from <span class="math notranslate nohighlight">\(\{0, 1, 2, 3, -1\}\)</span>. The five values encode the
+five algorithmically distinct outcomes the per-isophote fit loop
+can produce:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Code</p></th>
+<th class="head"><p>Meaning</p></th>
+<th class="head"><p>Trigger</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(0\)</span></p></td>
+<td><p>Success</p></td>
+<td><p>Converged: <span class="math notranslate nohighlight">\(\lvert a_\max\rvert &lt; c \cdot S(a) \cdot \sigma_\mathrm{eff}\)</span> with <span class="math notranslate nohighlight">\(i \ge \mathtt{minit}\)</span>; or, only when <code class="docutils literal notranslate"><span class="pre">geometry_convergence=True</span></code>, the geometry changed by less than <code class="docutils literal notranslate"><span class="pre">geometry_tolerance</span></code> on <code class="docutils literal notranslate"><span class="pre">geometry_stable_iters</span></code> consecutive iterations</p></td>
+</tr>
+<tr class="row-odd"><td><p><span class="math notranslate nohighlight">\(1\)</span></p></td>
+<td><p>Too many flagged samples</p></td>
+<td><p><span class="math notranslate nohighlight">\(\mathtt{actual\_points} &lt; \mathtt{total\_points} \cdot (1 - \mathtt{fflag})\)</span></p></td>
+</tr>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(2\)</span></p></td>
+<td><p>Max-iteration fallback</p></td>
+<td><p>Reached <span class="math notranslate nohighlight">\(\mathtt{maxit}\)</span>; best-so-far geometry returned</p></td>
+</tr>
+<tr class="row-odd"><td><p><span class="math notranslate nohighlight">\(3\)</span></p></td>
+<td><p>Ran out of samples</p></td>
+<td><p>An iteration kept fewer than 6 valid samples for the five-parameter harmonic fit (or a singular solve); the row reports the best earlier iteration, if any</p></td>
+</tr>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(-1\)</span></p></td>
+<td><p>Gradient failure</p></td>
+<td><p>Outward-only two-strike rule on gradient diagnostics, or <span class="math notranslate nohighlight">\(\widehat{dI/da} = 0\)</span></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Here <span class="math notranslate nohighlight">\(S(a)\)</span> is the SMA-dependent convergence-scale factor of §1.1
+(<code class="docutils literal notranslate"><span class="pre">convergence_scaling</span></code>, default <code class="docutils literal notranslate"><span class="pre">'sector_area'</span></code>:
+<span class="math notranslate nohighlight">\(\max(1,\ a \cdot \Delta a \cdot \Delta\theta)\)</span>), and
+<span class="math notranslate nohighlight">\(\sigma_\mathrm{eff}\)</span> is the residual RMS, floored at
+<span class="math notranslate nohighlight">\(\sigma_\mathrm{bg}\)</span> when <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> is supplied (§1.4.4.6).
+<code class="docutils literal notranslate"><span class="pre">geometry_convergence</span></code> is off by default and is switched on
+automatically by the outer regularization (§1.4.3.1). The
+central-pixel row (<span class="math notranslate nohighlight">\(a = 0\)</span>) uses code <span class="math notranslate nohighlight">\(-1\)</span> differently: it marks a
+central pixel that is masked, outside the image, or not finite.</p>
+<p>The stop code also decides whether a free-fit ring keeps its
+higher-order harmonics. Since 1.2.0 they are stored as zero (values
+and errors) unless the code is 0 or 2 <em>and</em> the relative gradient
+error is defined and within <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>; rings that converged with an
+unmeasured gradient — inward rings, the one tolerated exceedance,
+permissive geometry — are the cases the second condition catches.</p>
+<p>The codes are not interchangeable. A stop code of <span class="math notranslate nohighlight">\(0\)</span> indicates
+that the isophote met the convergence criterion and that the
+reported geometry is the converged geometry. A stop code of <span class="math notranslate nohighlight">\(2\)</span>
+indicates that the iteration count was exhausted; the reported
+geometry is the <em>best so far</em> (the iteration with the smallest
+effective amplitude — §1.1), which is usually within a small
+fraction of the convergence threshold but not necessarily there.
+Codes <span class="math notranslate nohighlight">\(1\)</span> and <span class="math notranslate nohighlight">\(3\)</span> indicate sample-population problems — too many
+masked or sigma-clipped pixels, or too few valid samples for the
+linear system — and the fit returns a geometry that is the best
+attempt under degraded conditions but does not carry the
+statistical guarantees of a code-<span class="math notranslate nohighlight">\(0\)</span> converged fit. For code <span class="math notranslate nohighlight">\(3\)</span>
+the shortage belongs to the iteration that stopped the ring, not
+necessarily to the reported one: when a trial ellipse walks into a
+mask after an earlier iteration became the best, the row reports
+that earlier iteration, with at least six samples. On masked and
+edge mocks such rows lie a median 7.4 % from the true intensity
+(converged rows 0.71 %) and a median 238 of their own error bars
+away, which is why the label stays a failure code (1.6.0, C18). Code <span class="math notranslate nohighlight">\(-1\)</span>
+indicates a gradient-related failure that ended the ring’s
+iterations without producing a usable geometry; the outward growth
+itself continues to <code class="docutils literal notranslate"><span class="pre">maxsma</span></code>.</p>
+<p>The driver applies a uniform policy across the regular-mode growth
+loops: codes <span class="math notranslate nohighlight">\(\{0, 1, 2\}\)</span> are <em>acceptable</em> and propagate as the
+starting geometry for the next SMA step; codes <span class="math notranslate nohighlight">\(\{3, -1\}\)</span> are
+<em>unacceptable</em> — the failed isophote’s geometry is not propagated
+(in the default strict mode; <code class="docutils literal notranslate"><span class="pre">permissive_geometry</span></code> relaxes this),
+but growth itself continues to the configured radius limit. The
+acceptable set is exposed as the module-level constant
+<code class="docutils literal notranslate"><span class="pre">ACCEPTABLE_STOP_CODES</span></code>. This policy is identical between the
+inward and outward loops. (Template-forced mode does not consult
+stop codes at all: extraction proceeds at every template SMA.)
+A consumer of the output dictionary can filter
+isophotes by stop code with a single rule:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">good</span>   <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">]</span>
+<span class="n">usable</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="ow">in</span> <span class="p">{</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">}]</span>
+<span class="n">failed</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span>
+</pre></div>
+</div>
+<p>The same stop-code domain applies to the multi-band joint fit
+(§1.4.5), where each isophote carries one shared stop code derived
+from the joint-fit convergence rather than per-band stop codes;
+the multi-band stop code reports whether the <em>shared geometry</em>
+converged, not whether any one band’s intensity extraction
+succeeded.</p>
+<p>A property worth flagging: the stop-code domain is <em>closed under
+the §1.4 features</em>. None of the new features in this section adds
+new stop codes, and none of them changes the trigger for an
+existing stop code, with one exception: the outer
+regularization of §1.4.3 switches on <code class="docutils literal notranslate"><span class="pre">geometry_convergence</span></code>, which
+adds the second route to code <span class="math notranslate nohighlight">\(0\)</span> listed in the table. The LSB auto-lock of §1.4.3 commits to a
+locked clone after detecting a gradient-failure trend, but the
+locked-clone isophotes themselves still report stop codes from the
+same five-value domain. Which code they get is not the forced
+extraction one might expect: the gradient test still runs on a
+locked ring, and beyond the lock radius the gradient is poorly
+measured by construction, so on three noisy Sersic mocks every one
+of the 11 locked rings reported code <span class="math notranslate nohighlight">\(-1\)</span>
+(<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u6/locked_stop_codes.log</span></code>,
+isoster 1.6.0). A locked ring still carries its intensity on the
+fixed ellipse; select locked rows by <code class="docutils literal notranslate"><span class="pre">lsb_locked</span></code>, not by stop code. The variance-
+aware WLS path of §1.4.2 changes neither the code-<span class="math notranslate nohighlight">\(0\)</span> convergence
+criterion nor the value of <span class="math notranslate nohighlight">\(\sigma_\mathrm{eff}\)</span> that enters it:
+in single-band, <span class="math notranslate nohighlight">\(\sigma_\mathrm{eff}\)</span> is the <em>unweighted</em> standard
+deviation of the fit residuals <span class="math notranslate nohighlight">\(\mathbf{y} - \mathbf{A}\hat{\mathbf{x}}\)</span>
+on both the OLS and the WLS path. The closure is
+intentional: a consumer of the results
+dictionary can rely on the stop-code domain being a stable contract
+across the configuration surface.</p>
+<p>One deliberate asymmetry belongs here rather than buried in §1.4.5.
+The multi-band joint fit does <em>not</em> inherit the unweighted
+convergence scatter. Its stopping comparison is variance-weighted,
+using the same weights the joint solve applied to each band’s rows.
+The reason is that a multi-band residual pools bands whose flux
+units are arbitrary and unrelated: comparing a weighted amplitude
+against an unweighted pooled scatter makes the stopping decision
+move when a band is rescaled, which is not a property a convergence
+criterion may have. Single-band has no such exposure, since there is
+only one set of units, so it keeps the classical unweighted form.
+The stop-code <em>domain</em> is identical in both; only the quantity
+compared against the threshold differs.</p>
+</section>
+<section id="qa-plotting-and-cross-tool-comparison">
+<span id="1462-qa-plotting-and-cross-tool-comparison"></span><h2>§1.4.6.2 QA plotting and cross-tool comparison<a class="headerlink" href="#qa-plotting-and-cross-tool-comparison" title="Link to this heading">¶</a></h2>
+<p>ISOSTER ships with a QA plotting subsystem in <code class="docutils literal notranslate"><span class="pre">isoster/plotting.py</span></code>
+that takes one or more results dictionaries and produces a
+standardized multi-panel figure summarizing the fit. Three public
+entry points are exposed; the third, <code class="docutils literal notranslate"><span class="pre">plot_qa_summary_extended</span></code>, is
+the first with additional higher-order harmonic panels.</p>
+<p>The first, <code class="docutils literal notranslate"><span class="pre">plot_qa_summary</span></code>, takes the image, the reconstructed
+model image and the isophote list of a single fit and renders a
+two-column figure. The left
+column carries the image panels — the original image with selected
+isophote overlays, the reconstructed 2-D model with its
+iso-brightness contours, and the residual image built from that same
+model. The right column carries a stack of radial-profile panels
+sharing one <span class="math notranslate nohighlight">\(x\)</span> axis: the surface-brightness profile with
+uncertainties, the centroid drift, the axis ratio, the position
+angle, and — when the corresponding blocks are present — the
+higher-order harmonics in their Bender-normalized form and the
+curve of growth. The panel count is therefore not fixed; the
+conditional panels appear only when the fit produced the data they
+display. Radial panels use <span class="math notranslate nohighlight">\(a^{1/4}\)</span> as the abscissa, which
+compresses the outskirts while retaining inner-region resolution,
+and stop-code markers colour the profile points so that a degraded
+isophote is visible in the figure rather than only in the table.
+This is the standard single-galaxy inspection figure, and it is
+deliberately built from the <em>persisted</em> fit products — the same
+profile table and residual model that feed the benchmark metrics —
+rather than recomputed for plotting, so that what a reader inspects
+is what was scored.</p>
+<p>The second, <code class="docutils literal notranslate"><span class="pre">plot_comparison_qa_figure</span></code>, takes the image and one to
+three method profiles (built by <code class="docutils literal notranslate"><span class="pre">build_method_profile</span></code>, below) —
+typically one each from ISOSTER, <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>,
+and AutoProf — and produces a two-column figure: image and residual
+panels on the left (three or four rows, depending on the number of
+methods), and five radial-profile panels on the right (surface
+brightness, relative surface-brightness difference, ellipticity,
+position angle, centroid offset) with all methods overlaid in a
+color-consistent style. It has no harmonic-amplitude panel. The
+function auto-detects the layout mode (solo, 1-vs-1, or three-way)
+from the number of supplied profiles, applies cross-method
+position-angle anchoring (to ensure the three methods’ PA estimates
+are reported on a common branch of the <span class="math notranslate nohighlight">\([0, \pi)\)</span> ambiguity), and
+applies the per-method visual style from a small <code class="docutils literal notranslate"><span class="pre">METHOD_STYLES</span></code>
+table at the top of <code class="docutils literal notranslate"><span class="pre">plotting.py</span></code> so the visual conventions are
+consistent across the figure. This is the figure that drives the
+visual comparison studies in the cross-tool benchmark chapters.</p>
+<p>A subtlety worth flagging is the <em>harmonic-coefficient convention
+dispatch</em>. Different tools report different higher-harmonic
+quantities: ISOSTER in φ-mode reports image-azimuth-space
+coefficients; ISOSTER in ψ-mode reports eccentric-anomaly-space
+coefficients; <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> samples and fits its harmonics
+in the image polar angle φ — the same basis as ISOSTER’s default
+φ-mode — with coefficients normalized by <span class="math notranslate nohighlight">\(a \cdot |dI/da|\)</span>, where
+<span class="math notranslate nohighlight">\(dI/da\)</span> is photutils’ one-sided fit gradient rather than ISOSTER’s
+centred <code class="docutils literal notranslate"><span class="pre">grad_harmonic</span></code> (since 1.4.0; see below);
+AutoProf’s native coefficients are raw amplitudes divided by twice the
+ring’s mean intensity, in a basis chosen per run (polar or eccentric
+anomaly), and the benchmark adapter keeps them under their own names
+(<code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code>, schema version 2). The QA plotting code
+therefore applies a per-tool dispatch on the harmonic-contour
+overlay step:
+ISOSTER φ-mode contours are drawn in image-azimuth space, ISOSTER
+ψ-mode contours are drawn in eccentric-anomaly space,
+<code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> contours are currently routed
+through the eccentric-anomaly helper as a first-order approximation
+(the polar-angle and eccentric-anomaly bases coincide to first
+order in the ellipticity), and AutoProf contours fall back to pure
+ellipses without higher-order shape correction until its
+coefficient scale
+is matched. The dispatch is implemented in <code class="docutils literal notranslate"><span class="pre">select_contour_fn</span></code> in
+<code class="docutils literal notranslate"><span class="pre">plotting.py</span></code>; <code class="docutils literal notranslate"><span class="pre">METHOD_STYLES</span></code> carries only the colours, markers and
+labels.</p>
+<p>Every plotted and scored harmonic is normalized, but the exact
+expression differs between the storage and plot-time paths and it is
+worth being precise. <code class="docutils literal notranslate"><span class="pre">compute_deviations</span></code> stores
+<span class="math notranslate nohighlight">\(a_n = A_n^\mathrm{raw} / (a\,\lvert dI/da\rvert)\)</span>, using the absolute
+gradient; the plot-time helper <code class="docutils literal notranslate"><span class="pre">_normalize_harmonic_for_plot</span></code> applies the
+signed Bender form <span class="math notranslate nohighlight">\(-A_n^\mathrm{raw} / (a\,dI/da)\)</span>. The two coincide
+wherever the gradient is negative, which is the normal outward-declining
+case, and differ in sign on a positive-gradient row. Since 1.4.0 a
+ring whose harmonic gradient is not a finite negative number stores
+no harmonics, so the case arises only at plot time, when the helper
+falls back on a finite difference of the intensity. Either way the
+motivation is the convention of §1.1: raw <span class="math notranslate nohighlight">\(A_n^\mathrm{raw}\)</span> values are not
+directly interpretable because their magnitudes scale with the local
+intensity profile.</p>
+<p>Where the normalization is <em>applied</em> depends on the storage path, and
+this is worth stating precisely because normalizing twice is an easy
+and near-invisible error:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Path</p></th>
+<th class="head"><p>Stored</p></th>
+<th class="head"><p>Normalized</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Single-band ISOSTER</p></td>
+<td><p>already normalized</p></td>
+<td><p>in <code class="docutils literal notranslate"><span class="pre">compute_deviations</span></code>, at fit time</p></td>
+</tr>
+<tr class="row-odd"><td><p>Multi-band, <code class="docutils literal notranslate"><span class="pre">independent</span></code> higher harmonics</p></td>
+<td><p>already normalized</p></td>
+<td><p>at fit time, per band</p></td>
+</tr>
+<tr class="row-even"><td><p>Multi-band, <code class="docutils literal notranslate"><span class="pre">shared</span></code></p></td>
+<td><p><strong>raw</strong> and <em>band-distinct</em>: one shared dimensionless shape reconstructed into each band’s own units via <span class="math notranslate nohighlight">\(-a\,\mathrm{grad}_b\)</span></p></td>
+<td><p>at plot time, per band, using that band’s own gradient — they all normalize back to the one shape, exactly when the rows carry <code class="docutils literal notranslate"><span class="pre">grad_harmonic_&lt;b&gt;</span></code> (<code class="docutils literal notranslate"><span class="pre">debug=True</span></code>); otherwise the plot falls back to a finite difference of <code class="docutils literal notranslate"><span class="pre">intens_&lt;b&gt;</span></code> and the bands part at the ends of the profile</p></td>
+</tr>
+<tr class="row-odd"><td><p>Multi-band, <code class="docutils literal notranslate"><span class="pre">simultaneous_*</span></code></p></td>
+<td><p><strong>raw</strong> and <em>identical</em> across bands, i.e. a shared raw residual rather than a shared shape</p></td>
+<td><p>at plot time, per band; because the raw value is the same in every band, the normalized curves separate once the gradients differ. This is one of the two reasons these modes stay experimental</p></td>
+</tr>
+<tr class="row-even"><td><p>Benchmark audit (<code class="docutils literal notranslate"><span class="pre">scenario_summary.py</span></code>)</p></td>
+<td><p>consumes the stored columns</p></td>
+<td><p>already normalized; no further division</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>So the correct statement is <em>normalize exactly once, at whichever
+point the path in question has not already done it</em> — not “uniformly at
+plot time”, which an earlier version of this section claimed and which
+would double-normalize three of the four rows above. The multi-band
+raw-storage modes are the reason the plot-time path exists at all, and
+they are not alike: <code class="docutils literal notranslate"><span class="pre">shared</span></code> stores one dimensionless shape already
+converted into each band’s raw units, so normalizing per band returns
+the same shape in every band; the <code class="docutils literal notranslate"><span class="pre">simultaneous_*</span></code> modes store one raw
+coefficient for every band, so normalizing per band with each band’s
+own gradient turns it into band-distinct curves.</p>
+<p>Cross-tool comparability follows only when the tools agree on the
+basis, the formula and the gradient. ISOSTER and <code class="docutils literal notranslate"><span class="pre">photutils</span></code> share the
+basis and the formula, <span class="math notranslate nohighlight">\(A_n/(a\,\lvert dI/da\rvert)\)</span>, but since
+ISOSTER 1.4.0 not the gradient: <code class="docutils literal notranslate"><span class="pre">photutils</span></code> divides by its fit’s one-sided
+gradient, ISOSTER by the centred <code class="docutils literal notranslate"><span class="pre">grad_harmonic</span></code>. On a profile that
+flattens outward the one-sided gradient is too shallow, so ISOSTER’s
+stored values are smaller than <code class="docutils literal notranslate"><span class="pre">photutils</span></code>’ by <code class="docutils literal notranslate"><span class="pre">grad</span> <span class="pre">/</span> <span class="pre">grad_harmonic</span></code>, a
+ratio that depends on the profile (on 200 SGA-2020 galaxies the
+one-sided values of ISOSTER 1.3.0 were larger by a median 1.031 inside
+0.1 reference radii and 1.148 to 1.256 beyond;
+<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-02-harmonic-gradient.md</span></code>). A
+comparison with <code class="docutils literal notranslate"><span class="pre">photutils</span></code> or IRAF <code class="docutils literal notranslate"><span class="pre">ellipse</span></code> therefore uses raw
+amplitudes, or rescales ISOSTER’s values by <code class="docutils literal notranslate"><span class="pre">grad_harmonic</span> <span class="pre">/</span> <span class="pre">grad</span></code> from a
+<code class="docutils literal notranslate"><span class="pre">debug=True</span></code> fit. For AutoProf the question is settled the other way: its
+native coefficients divide the raw amplitude by twice the ring’s mean
+intensity, a different denominator, so they are a different quantity
+(<code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code>, “Settled: the AutoProf harmonic scale
+differs”). The benchmark adapter keeps them under their own names and
+leaves the Bender columns empty for AutoProf, and AutoProf’s harmonic
+curves are excluded from published cross-tool comparisons rather than
+overlaid as if commensurable.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">build_method_profile</span></code> helper standardizes the input formats:
+some tools deliver isophote lists, others deliver array dicts, and
+the comparison figure needs a common profile format. The helper
+absorbs the format conversion and lets the figure-construction
+code operate on a single canonical representation.</p>
+</section>
+<section id="reproducible-serialization">
+<span id="1463-reproducible-serialization"></span><h2>§1.4.6.3 Reproducible serialization<a class="headerlink" href="#reproducible-serialization" title="Link to this heading">¶</a></h2>
+<p>ISOSTER provides three serialization paths for results
+dictionaries. The two on-disk paths share the property that the
+saved file records the <em>complete resolved configuration</em> — no
+out-of-band configuration is needed to know what settings produced
+the fit. The property is enforced through a common helper layer in
+<code class="docutils literal notranslate"><span class="pre">isoster/_shared.py</span></code> that serializes the resolved <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code>
+into a JSON-encoded <span class="math notranslate nohighlight">\((\mathtt{PARAM}, \mathtt{VALUE})\)</span> table.</p>
+<p>The scope of that claim is narrower than “the fit can be re-executed
+from the file”, and the difference matters for anyone relying on it.
+The file carries the configuration and the results; it does not
+carry the <em>experiment</em>. The input image, the mask, the variance map,
+the ISOSTER version, and the numerical environment (the BLAS and
+LAPACK build, whether the Numba kernels were available) are all
+outside it. Reproducing a fit means pairing the saved configuration
+with those inputs, supplied separately; what the file removes is the
+possibility of getting the settings wrong, including by silent
+drift in a default between releases.</p>
+<p>The FITS path, <code class="docutils literal notranslate"><span class="pre">isophote_results_to_fits</span></code>, writes a four-HDU
+file: a <code class="docutils literal notranslate"><span class="pre">PrimaryHDU</span></code> (empty), a <code class="docutils literal notranslate"><span class="pre">BinTableHDU</span></code> named <code class="docutils literal notranslate"><span class="pre">ISOPHOTES</span></code>
+with one row per isophote, a <code class="docutils literal notranslate"><span class="pre">BinTableHDU</span></code> named <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code>
+with the two-column <span class="math notranslate nohighlight">\((\mathtt{PARAM}, \mathtt{VALUE})\)</span> layout
+carrying the full configuration, and a <code class="docutils literal notranslate"><span class="pre">BinTableHDU</span></code> named <code class="docutils literal notranslate"><span class="pre">META</span></code>
+in the same two-column layout carrying the top-level result keys
+that are neither per-isophote quantities nor configuration fields —
+LSB lock state, first-isophote retry outcomes, the
+outer-regularization flag. The <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code> HDU is the key to the round-trip
+property: every field of the <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> object that produced
+the fit is recorded, with no reliance on <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code>’s default
+values. A future ISOSTER release that adjusts a default value
+cannot silently change the meaning of an existing FITS file,
+because the file carries the explicit value that was in effect at
+write time. <code class="docutils literal notranslate"><span class="pre">META</span></code> closes the remaining gap: without it, the
+information describing <em>what the driver decided during the fit</em>
+would be lost on the round trip even though the configuration
+survived.</p>
+<p>The ASDF path, <code class="docutils literal notranslate"><span class="pre">isophote_results_to_asdf</span></code>, performs the same
+serialization in ASDF’s tree format, which preserves native Python
+types (in particular, nested dicts and numpy arrays) more
+transparently than FITS. For the multi-band schema (§1.4.5), the
+per-band column proliferation reads more naturally in ASDF’s tree
+than as flat FITS columns, and the ASDF writer is the recommended
+multi-band path.</p>
+<p>The third path, <code class="docutils literal notranslate"><span class="pre">isophote_results_to_astropy_tables</span></code>, returns the
+isophote list as an <code class="docutils literal notranslate"><span class="pre">astropy.table.Table</span></code> without writing to disk.
+This is the API path for downstream analysis code that wants the
+isophote data without round-tripping through a file. The table
+carries the same column set as the FITS <code class="docutils literal notranslate"><span class="pre">ISOPHOTES</span></code> HDU; the
+<code class="docutils literal notranslate"><span class="pre">config</span></code> field is dropped, since an in-memory results dictionary
+already carries the resolved <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> object.</p>
+<p>All three readers (<code class="docutils literal notranslate"><span class="pre">isophote_results_from_fits</span></code>,
+<code class="docutils literal notranslate"><span class="pre">isophote_results_from_asdf</span></code>, and the analogous multi-band variants)
+tolerate legacy files where the <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code> block is absent or was
+written as FITS header keywords (earlier ISOSTER releases): the
+isophote table is read normally and <code class="docutils literal notranslate"><span class="pre">config</span></code> comes back as <code class="docutils literal notranslate"><span class="pre">None</span></code>
+— no attempt is made to reconstruct a configuration from header
+keywords. Within a recognized <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code> block, the
+forward-compatibility convention is that fields known to the
+current release are honored and unknown fields (written by a newer
+release) are dropped, so an older ISOSTER install can still read a
+newer file’s configuration for the fields it understands.</p>
+<p>The round-trip property has a concrete benefit for the benchmark
+chapters of this paper. The benchmark campaigns process thousands
+of galaxies, store the per-galaxy fit outputs as FITS or ASDF
+files, and downstream analyses (composite scoring, residual model
+construction, cross-tool comparison) re-read those files. The
+guarantee that each file records the settings that produced it
+removes a specific class of reproducibility failures — fits being
+compared under subtly different default values, defaults changing
+between ISOSTER releases without the user noticing — that would
+otherwise need to be controlled externally. The remaining
+ingredients (the images themselves, the software version, the
+numerical environment) are controlled by the campaign framework of
+§1.4.6.4 rather than by the serialization layer.</p>
+</section>
+<section id="the-exhausted-benchmark-framework">
+<span id="1464-the-exhausted-benchmark-framework"></span><h2>§1.4.6.4 The exhausted-benchmark framework<a class="headerlink" href="#the-exhausted-benchmark-framework" title="Link to this heading">¶</a></h2>
+<p>The benchmark chapters of this paper rest on a YAML-driven
+campaign framework documented in <code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code>
+and implemented in <code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/</span></code>. We summarize it here
+because several features in §1.4 are evaluated against it.</p>
+<p>The framework operates on the principle that benchmark
+configurations should be <em>enumerable</em> — each combination of
+tool, configuration, and input mock is given a YAML “arm”
+specification, the arms are executed independently and produce
+per-arm outputs in a deterministic directory layout, and the
+analysis-side scoring code reads from those outputs to compute
+per-arm and cross-tool composite scores. The deterministic layout
+plus the round-trip serialization property of §1.4.6.3 together
+mean that a benchmark arm is fully specified by its YAML and its
+input mock: no setting is carried implicitly. Reproducing the
+<em>numbers</em> additionally requires the ISOSTER version and the numerical
+environment, which the campaign framework pins separately through the
+locked dependency set rather than through the arm specification.</p>
+<p>Two scoring modes are supported. The <em>within-tool</em> composite score
+includes method-specific health terms (e.g., a per-tool stop-code
+penalty for ISOSTER, a per-tool convergence-iteration penalty for
+AutoProf) and is used for the per-tool ablation studies (which
+ISOSTER configuration is best on this sample). The <em>cross-tool</em>
+score includes only tool-neutral residual and runtime terms, and
+is used for the head-to-head comparisons of ISOSTER, photutils,
+and AutoProf (which tool best fits the sample under each tool’s
+recommended configuration). The two modes use the same per-galaxy
+data products but different scoring functions; the separation
+makes the cross-tool comparisons fair by excluding terms that
+favor any one tool’s diagnostic ontology.</p>
+<p>Three campaign datasets are <em>targeted</em> by the framework, at differing
+stages of completion; the benchmark chapters report what each has
+actually produced, and this subsection should not be read as a claim
+that all three have been processed end to end. They are the
+Huang2013 mocks of nearby elliptical galaxies (multi-Sersic
+models, varying resolution and noise), the S4G mocks of nearby
+galaxies (300 late-type-focused systems, multi-component models),
+and the SGA-2020 real galaxies on LegacySurvey imaging (~2,000
+galaxies, real-data robustness). The campaigns are described in
+detail in the benchmark chapters of this paper and are not
+re-described here; the relevance for the present subsection is
+that all three campaigns use the same exhausted-benchmark
+framework, the same serialization formats, and the same
+QA plotting subsystem. A reader who wants to inspect the
+per-galaxy outputs of any campaign can re-read the saved fits
+and apply <code class="docutils literal notranslate"><span class="pre">plot_qa_summary</span></code> or <code class="docutils literal notranslate"><span class="pre">plot_comparison_qa_figure</span></code> to
+reproduce any QA figure in the paper. The infrastructure for
+inspection and the infrastructure for benchmarking are the same
+infrastructure.</p>
+</section>
+<section id="closing-remarks-on-1-4">
+<span id="1465-closing-remarks-on-14"></span><h2>§1.4.6.5 Closing remarks on §1.4<a class="headerlink" href="#closing-remarks-on-1-4" title="Link to this heading">¶</a></h2>
+<p>This concludes the survey of new features in §1.4. The six
+subsections cover what ISOSTER does <em>differently</em> from the
+classical algorithm — eccentric-anomaly sampling and ISOFIT-style
+joint harmonics (§1.4.1), variance-aware WLS fitting (§1.4.2),
+the low-surface-brightness outskirt strategy (§1.4.3),
+operations-grade batch robustness primitives (§1.4.4), the
+multi-band joint free fit (§1.4.5), and the diagnostics and
+reproducibility infrastructure (§1.4.6). The §1.4 <em>algorithmic</em>
+features are opt-in and inert under their disabled defaults. That is
+a narrower statement than “ISOSTER reduces to the classical
+algorithm when the flags are off”, which would be false: the
+gradient-SNR damping and step clipping of §1.4.4 are always active,
+the first-isophote retry defaults to three attempts, and the
+sampling, convergence rule and stop-code semantics differ from the
+classical implementations regardless of configuration (§1.5). The
+diagnostics of this subsection are not an algorithmic feature at all
+and have no disabled state. They
+compose with one another with a single documented exception: the
+outer regularization of §1.4.3 is not connected to the
+wider ISOFIT joint fit of §1.4.1, so enabling both skips the
+regularization. The single-band configuration warns when that pair
+is requested; the multi-band one does not, although the multi-band
+fit skips the regularization under <code class="docutils literal notranslate"><span class="pre">simultaneous_in_loop</span></code> in the same
+way (<code class="docutils literal notranslate"><span class="pre">docs/08-outer-regularization.md</span></code>).</p>
+<p>The features were developed in the order they are presented:
+§1.4.1 and §1.4.2 came first because they are direct
+generalizations of well-established algorithmic ideas (Ciambur
+2015; classical statistical estimation theory); §1.4.3 came next
+to address the LSB-regime failure modes that motivated the
+development of ISOSTER for HSC-SSP science; §1.4.4 followed when
+the survey-scale deployment of ISOSTER exposed the failure modes
+the robustness primitives address; §1.4.5 was developed once the
+single-band feature set had stabilized; §1.4.6 was iterated
+throughout to support the benchmark and QA needs of the paper
+this subsection is part of. The historical order is not the
+recommended-reading order for users, but it is informative for
+understanding which features are mature (§1.4.1, §1.4.2) and
+which are still being refined on new data (§1.4.3’s
+outer regularization, redesigned in 1.3.0; §1.4.5’s loose-validity calibration).</p>
+<p>§1.5 turns to the comparison of ISOSTER, on a feature-by-feature
+basis, against <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>, AutoProf, and IRAF
+<code class="docutils literal notranslate"><span class="pre">Isofit</span></code>. The comparison rests on the features described in §1.4
+and on the algorithmic-speed argument of §1.3; the quantitative
+performance comparisons come from the benchmark chapters that
+follow this technical section.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.5-comparison.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.5 Comparison to existing tools</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.4.5-multiband.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.4.5 Multi-band joint free fit</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a><ul>
+<li><a class="reference internal" href="#stop-codes-as-a-per-isophote-outcome-summary">§1.4.6.1 Stop codes as a per-isophote outcome summary</a></li>
+<li><a class="reference internal" href="#qa-plotting-and-cross-tool-comparison">§1.4.6.2 QA plotting and cross-tool comparison</a></li>
+<li><a class="reference internal" href="#reproducible-serialization">§1.4.6.3 Reproducible serialization</a></li>
+<li><a class="reference internal" href="#the-exhausted-benchmark-framework">§1.4.6.4 The exhausted-benchmark framework</a></li>
+<li><a class="reference internal" href="#closing-remarks-on-1-4">§1.4.6.5 Closing remarks on §1.4</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

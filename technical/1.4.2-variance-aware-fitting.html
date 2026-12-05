@@ -1,0 +1,1061 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.4.3 Low-surface-brightness outskirt strategy" href="1.4.3-lsb-outskirts.html"><link rel="prev" title="§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics" href="1.4.1-eccentric-anomaly-isofit.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.4.2 Variance-aware fitting - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="variance-aware-fitting">
+<span id="142-variance-aware-fitting"></span><h1>§1.4.2 Variance-aware fitting<a class="headerlink" href="#variance-aware-fitting" title="Link to this heading">¶</a></h1>
+<p>The Jedrzejewski (1987) algorithm and the Python predecessors that
+implement it fit harmonics by ordinary least squares with uniform
+weights. Modern wide-field surveys — HSC-SSP, DECaLS / BASS / MzLS,
+DES, eventually LSST — deliver a per-pixel inverse-variance map
+alongside the science image, but the classical algorithm has no
+mechanism for consuming it. The information is therefore thrown
+away, with two consequences: outlier pixels (cosmic rays, hot
+pixels, masked-bad pixels that survived the bad-pixel map) carry
+the same weight in the harmonic fit as good pixels; and parameter
+uncertainties are estimated from the <em>scatter on the ellipse</em> —
+which conflates per-pixel photon noise with the intrinsic
+azimuthal scatter from galaxy structure (spiral arms, dust lanes,
+bars, faint companions) — rather than from the photon noise the
+variance map already encodes.</p>
+<p>ISOSTER closes this gap by accepting a <code class="docutils literal notranslate"><span class="pre">variance_map</span></code> argument to
+<code class="docutils literal notranslate"><span class="pre">fit_image</span></code> and routing all harmonic fits through a weighted
+least-squares (WLS) path when one is supplied. The path is
+algorithmically separate from the OLS path: every WLS branch is
+gated on a variance map having actually been supplied, so when
+<code class="docutils literal notranslate"><span class="pre">variance_map</span> <span class="pre">=</span> <span class="pre">None</span></code> not one weighted operation executes and the
+linear solves are exactly the unweighted ones the code performed
+before the WLS path existed. (That is a statement about the solver
+branch, not about the output across releases: the default ring read
+became cubic in 1.1.0 and the stored-harmonics rule changed in 1.2.0,
+both independently of the variance map.) When a variance map is supplied, every
+harmonic fit on every isophote — geometry fit, ISOFIT extended fit,
+post-hoc higher-order fit, forced-extraction fit, multi-band joint
+fit — switches to WLS uniformly. There is no half-WLS configuration
+in which some harmonic fits use weights and others do not.</p>
+<section id="ols-vs-wls-at-the-algorithm-level">
+<span id="1421-ols-vs-wls-at-the-algorithm-level"></span><h2>§1.4.2.1 OLS vs WLS at the algorithm level<a class="headerlink" href="#ols-vs-wls-at-the-algorithm-level" title="Link to this heading">¶</a></h2>
+<p>The OLS normal equations for the design matrix <span class="math notranslate nohighlight">\(\mathbf{A}\)</span> and the
+sampled intensities <span class="math notranslate nohighlight">\(\mathbf{y}\)</span> are</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{A}^\mathsf{T}\mathbf{A}\,\mathbf{x} = \mathbf{A}^\mathsf{T}\mathbf{y},\]</div>
+</div>
+<p>with parameter covariance</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathrm{Cov}(\hat{\mathbf{x}})_\mathrm{OLS}
+= (\mathbf{A}^\mathsf{T}\mathbf{A})^{-1}\,\hat\sigma_\mathrm{res}^2,\]</div>
+</div>
+<p>where <span class="math notranslate nohighlight">\(\hat\sigma_\mathrm{res}^2\)</span> is the <em>residual variance</em>
+estimated empirically from the fit residuals,</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\hat\sigma_\mathrm{res}^2
+= \frac{1}{N - P}\sum_{i=1}^{N}
+  \left(y_i - [\mathbf{A}\hat{\mathbf{x}}]_i\right)^2,\]</div>
+</div>
+<p>with <span class="math notranslate nohighlight">\(P\)</span> the number of parameters the fit actually carried. The
+residual-variance rescaling is necessary precisely because OLS has no
+external scale for the noise — the matrix
+<span class="math notranslate nohighlight">\((\mathbf{A}^\mathsf{T}\mathbf{A})^{-1}\)</span> alone has the wrong units,
+and the only available scale is what the residuals themselves
+provide.</p>
+<p>Two details of that rescaling matter enough to state. First, it is
+computed <strong>once per isophote</strong>, from the exact fitted model — the
+five-parameter model, or the wider ISOFIT model when higher orders
+were fit inside the loop — evaluated at the angular coordinate the
+coefficients were fitted in. That single value scales both the
+geometry block and the higher-order harmonic errors, so one fit
+yields one error scale; the optional background floor
+<span class="math notranslate nohighlight">\(\hat\sigma_\mathrm{res}^2 \ge \sigma_\mathrm{bg}^2\)</span> is applied at the
+same point, once, rather than on individual consumers. Evaluating a
+<em>truncated</em> model to rescale a wider fit would charge genuine fitted
+structure to the noise, and would leave two parts of the same
+isophote reporting errors on different scales. Second, when the fit
+is exactly determined — as many samples as parameters, which is
+precisely where ISOFIT switches on — the model passes through every
+point and the data carry no information about the noise level. The
+residual variance is then reported as zero, meaning “not measurable”,
+which is a different statement from “not supplied”.</p>
+<p>The WLS normal equations replace <span class="math notranslate nohighlight">\(\mathbf{A}^\mathsf{T}\mathbf{A}\)</span>
+and <span class="math notranslate nohighlight">\(\mathbf{A}^\mathsf{T}\mathbf{y}\)</span> with their weighted analogues,
+using the diagonal weight matrix <span class="math notranslate nohighlight">\(\mathbf{W} = \mathrm{diag}(1 /
+\sigma_i^2)\)</span> where <span class="math notranslate nohighlight">\(\sigma_i^2\)</span> is the per-pixel variance at the
+<span class="math notranslate nohighlight">\(i\)</span>-th sample point along the ellipse:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{A}^\mathsf{T}\mathbf{W}\mathbf{A}\,\mathbf{x}
+= \mathbf{A}^\mathsf{T}\mathbf{W}\mathbf{y},\]</div>
+</div>
+<p>with parameter covariance</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathrm{Cov}(\hat{\mathbf{x}})_\mathrm{WLS}
+= (\mathbf{A}^\mathsf{T}\mathbf{W}\mathbf{A})^{-1}.\]</div>
+</div>
+<p>The WLS covariance requires no residual-variance rescaling. The
+inverse-variance weights have units of <span class="math notranslate nohighlight">\(1/\mathrm{intensity}^2\)</span>, so
+the dimensional argument that forced the OLS rescaling does not
+apply here: <span class="math notranslate nohighlight">\((\mathbf{A}^\mathsf{T}\mathbf{W}\mathbf{A})^{-1}\)</span>
+already has units of <span class="math notranslate nohighlight">\(\mathrm{intensity}^2\)</span> on the parameter axes
+that are themselves in intensity units.</p>
+<p>Calling it <em>exact</em> would overstate the case, and the conditions
+under which it is a calibrated uncertainty are worth naming, since
+both are routinely violated by survey data. The first is that the
+variance map correctly describes the per-pixel noise; correlated
+noise from coaddition, underestimated sky variance, or a zeropoint
+calibration error all propagate straight through into
+over-confident error bars, and §1.4.2.4 returns to this. The
+second is subtler and is a property of ISOSTER’s own sampling
+rather than of the input: the samples along a ring are produced by
+interpolation (cubic B-spline by default, bilinear on request) from
+the underlying pixel grid, so neighbouring samples share source
+pixels and are <em>not</em>
+statistically independent, while <span class="math notranslate nohighlight">\(\mathbf{W}\)</span> is diagonal and the
+covariance expression assumes they are. At the default sampling
+density of roughly one sample per pixel of perimeter the
+correlation is modest, but it grows as the sampling density rises
+relative to the pixel scale, and it biases the reported
+uncertainties low. The WLS covariance is therefore best described
+as free of the OLS estimator’s structural bias, and calibrated to
+the extent that the variance map is calibrated and the ring samples
+can be treated as independent.</p>
+<p>The two practical consequences of switching from OLS to WLS are
+worth naming explicitly. <em>Outlier down-weighting</em>: a single
+hot-pixel sample with <span class="math notranslate nohighlight">\(\sigma_i^2 = 10^{6}\)</span> relative to the
+<span class="math notranslate nohighlight">\(\sigma^2 \sim 1\)</span> of the neighbouring sky-noise pixels carries a
+weight <span class="math notranslate nohighlight">\(10^{-6}\)</span> times smaller than its neighbours in the harmonic
+fit. The classical OLS path would weight that pixel equally and let
+a single outlier swing the dominant harmonic amplitude;
+WLS effectively masks it without the caller having to identify the
+pixel ahead of time. <em>Error-bar decoupling</em>: the two estimators
+answer different questions, and it is worth being careful about
+what does and does not follow from that.</p>
+<p>Under the textbook model the residual-scatter estimator is not
+deficient at all. If the samples are independent with a common
+variance, then <span class="math notranslate nohighlight">\(\hat\sigma_\mathrm{res}^2\)</span> is an unbiased estimate
+of that variance and the OLS covariance is a correct — indeed
+optimal — description of the photon noise. In that case OLS and WLS
+have the <em>same</em> expected covariance, and neither is systematically
+larger. Any claim that the scatter estimator is “bounded below by
+the photon noise it fails to capture” is simply false in this
+regime, and an earlier version of this section made it.</p>
+<p>What separates the two in practice is the failure of the textbook
+model’s two assumptions. When the variance is <em>not</em> common across
+the ring, the weighted estimator uses information the unweighted one
+discards, and the two diverge in a direction that depends on where
+the low-variance samples sit relative to the structure being fitted
+— it is not one-signed. When the residual contains real azimuthal
+structure the five-parameter model does not absorb — spiral arms,
+dust lanes, orders <span class="math notranslate nohighlight">\(n \ge 3\)</span> — the scatter estimator counts that
+structure as noise and is inflated relative to pure photon noise;
+this is the regime where OLS error bars are <em>larger</em>, not smaller.
+And <span class="math notranslate nohighlight">\(\hat\sigma_\mathrm{res}^2\)</span> carries its own sampling error of
+order <span class="math notranslate nohighlight">\(\sqrt{2/(N-P)}\)</span>, so on a single ring it can land either side
+of the truth.</p>
+<p>How far apart the two estimators fall on real survey data, and in
+which direction, is what the demonstration of §1.4.2.5 is for. That
+galaxy has not yet been selected and the comparison has not been
+run, so no ratio is quoted here; an earlier version of this section
+gave one, but it described an experiment that had not been
+performed. The durable argument for WLS does not depend on the
+answer: it is that WLS returns error bars traceable to a stated
+noise model, which can be checked against the survey’s own variance
+map, rather than to a residual scatter that mixes photon noise with
+whatever the model failed to fit.</p>
+</section>
+<section id="per-pixel-gradient-error-propagation">
+<span id="1422-per-pixel-gradient-error-propagation"></span><h2>§1.4.2.2 Per-pixel gradient error propagation<a class="headerlink" href="#per-pixel-gradient-error-propagation" title="Link to this heading">¶</a></h2>
+<p>The error bar on the mean intensity <span class="math notranslate nohighlight">\(\bar I\)</span> propagates
+straightforwardly from the variance map. Since 1.6.0 the free fit,
+like forced photometry, reports the inverse-variance-weighted mean of
+the samples that survive clipping, so its variance is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathrm{Var}(\bar I)_\mathrm{WLS}
+= \left(\sum_i \sigma_i^{-2}\right)^{-1},\]</div>
+</div>
+<p>and ISOSTER reports its square root as <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> in the WLS path.
+Until 1.6.0 the free fit reported the intercept <span class="math notranslate nohighlight">\(I_0\)</span> of the harmonic
+fit instead, with the intercept element
+<span class="math notranslate nohighlight">\(\left[(\mathbf{A}^\mathsf{T}\mathbf{W}\mathbf{A})^{-1}\right]_{0,0}\)</span>
+as its variance; on a complete ring the two agree, on a partial ring
+<span class="math notranslate nohighlight">\(I_0\)</span> extrapolates the five-term model over the missing arc. <span class="math notranslate nohighlight">\(I_0\)</span> is
+kept in the debug output as <code class="docutils literal notranslate"><span class="pre">intens_fit_intercept</span></code>. Under the
+<code class="docutils literal notranslate"><span class="pre">'median'</span></code> integrator the reported intensity is the median, so
+<code class="docutils literal notranslate"><span class="pre">intens_err</span></code> comes from the median’s own variance instead; see the
+paragraph on the deliberate mean/median asymmetry below. The OLS
+analogue is <span class="math notranslate nohighlight">\(\mathrm{rms} / \sqrt{N}\)</span> (with the <span class="math notranslate nohighlight">\(\sqrt{\pi/2}\)</span> median
+penalty where applicable), which inherits the
+photon-noise-vs-azimuthal-scatter conflation discussed above.</p>
+<p><strong>What <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> leaves out (1.6.0).</strong> Both forms above treat the
+ring’s samples as independent and its ellipse as known, and neither
+holds. Neighbouring samples are 0.6–1 px apart and interpolate the same
+pixels. The fit also moves the centre, ellipticity and PA in response
+to the same noise that moves the average, which matters at fixed sma on
+a sloping profile. On noise draws of a Sérsic mock, <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> is
+0.36–0.57 of the actual scatter of the reported intensity on complete
+rings, 0.16–0.26 with a quarter of the image masked and 0.05–0.08 with
+half masked. Since 1.6.0 a second column, <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code>,
+propagates the pixel noise exactly through the read. Write each sample
+as <span class="math notranslate nohighlight">\(s_i = \sum_p K_{ip} I_p\)</span>, with bilinear weights or the cardinal
+cubic spline truncated to the read’s <span class="math notranslate nohighlight">\(4\times4\)</span> taps. The samples then
+have covariance <span class="math notranslate nohighlight">\(\sigma^2 \mathbf{G}\)</span>, <span class="math notranslate nohighlight">\(\mathbf{G} = \mathbf{K}\mathbf{S}\mathbf{K}^\mathsf{T}\)</span>,
+with <span class="math notranslate nohighlight">\(\mathbf{S}\)</span> the variance map. The average with weights
+<span class="math notranslate nohighlight">\(\mathbf{w}\)</span> has variance</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathrm{Var} = \sigma^2\, \mathbf{u}^\mathsf{T}\mathbf{G}\,\mathbf{u},
+\qquad
+\mathbf{u} = \mathbf{w} - \mathbf{P}^\mathsf{T}\mathbf{b},
+\qquad
+\mathbf{b} = (\mathbf{P}\mathbf{D})^{-\mathsf{T}}\mathbf{D}^\mathsf{T}\mathbf{w}.\]</div>
+</div>
+<p>Here <span class="math notranslate nohighlight">\(\mathbf{P}\)</span> is the harmonic rows of the fit’s linear map
+<span class="math notranslate nohighlight">\((\mathbf{A}^\mathsf{T}\mathbf{W}\mathbf{A})^{-1}\mathbf{A}^\mathsf{T}\mathbf{W}\)</span>
+that the free geometry parameters zero, and <span class="math notranslate nohighlight">\(\mathbf{D}\)</span> the change of
+each sample’s elliptical radius per unit parameter. The radial gradient
+cancels. Without a map, <span class="math notranslate nohighlight">\(\sigma^2\)</span> is the residual sum of squares
+divided by <span class="math notranslate nohighlight">\(\operatorname{tr}\mathbf{G} - \operatorname{tr}(\mathbf{M}\mathbf{A}^\mathsf{T}\mathbf{G}\mathbf{A})\)</span>,
+which corrects it for the kernel’s smoothing and for the noise the
+harmonic fit absorbs. Over 200 full fits per case the column reads
+1.02–1.19 of the actual scatter on complete, star-masked, quarter- and
+half-masked and edge-cut rings, for bilinear and cubic reads, the mean
+and the median, with and without a variance map. Derivation, the
+median’s arcsin form and the full table: <code class="docutils literal notranslate"><span class="pre">docs/03-algorithm.md</span></code>,
+“Intensity error with the geometry refit”.</p>
+<p>It has the limits of the estimates it builds on. The variance map is
+taken at its word: correlated pixel noise, as in resampled coadds, makes
+the column too small, by a factor 0.85 for a correlation length of
+0.5 px and 0.56 for 1 px at fixed geometry, and the map does not help
+(0.82 and 0.52). Without a map, structure that the five-term model does
+not describe counts as noise and makes the column too large. On a
+PSF-convolved mock it reads 1.69 at sma 2–8 with cubic reads and
+4.30 with bilinear ones. It assumes a converged fit whose geometry steps
+are not damped by the outer or central regularisation. Multi-band rows
+do not carry it yet.</p>
+<p>The more interesting propagation is the <em>radial gradient</em> error,
+because that is the quantity that drives the convergence criterion
+and the gradient-SNR damping (§1.1, §1.3) and because its OLS
+estimate is structurally biased in a way the intensity-error
+estimate is not. The radial gradient <span class="math notranslate nohighlight">\(dI / da\)</span> is computed in
+ISOSTER from two samples at offset SMAs: a central sample at the
+current <span class="math notranslate nohighlight">\(a\)</span> and an offset sample at <span class="math notranslate nohighlight">\(a + \Delta a\)</span> (or
+<span class="math notranslate nohighlight">\(a (1 + \Delta a)\)</span> for multiplicative SMA stepping). The two
+samples produce two mean intensities <span class="math notranslate nohighlight">\(\bar I_c\)</span> and <span class="math notranslate nohighlight">\(\bar I_g\)</span>
+(plain unweighted means, or medians under the <code class="docutils literal notranslate"><span class="pre">'median'</span></code>
+integrator), and the gradient is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\widehat{dI/da}
+= \frac{\bar I_g - \bar I_c}{\Delta r},\]</div>
+</div>
+<p>with <span class="math notranslate nohighlight">\(\Delta r\)</span> equal to the radial separation between the two
+samples (either <span class="math notranslate nohighlight">\(\Delta a\)</span> in linear-stepping mode or <span class="math notranslate nohighlight">\(a \cdot
+\Delta a\)</span> in multiplicative-stepping mode). Assuming the two
+samples are statistically independent — they sample different
+elliptical paths through the image and the per-pixel photon noise
+is uncorrelated between distinct pixels — the variance of the
+gradient is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathrm{Var}\!\left(\widehat{dI/da}\right)
+= \frac{\mathrm{Var}(\bar I_c) + \mathrm{Var}(\bar I_g)}{(\Delta r)^2},\]</div>
+</div>
+<p>and the WLS gradient error is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\sigma_{dI/da}^\mathrm{WLS}
+= \frac{\sqrt{\mathrm{Var}(\bar I_c) + \mathrm{Var}(\bar I_g)}}{\Delta r}.\]</div>
+</div>
+<p>The per-ring variance on the right-hand side must be the variance of
+<em>the estimator that was actually used to locate the ring</em>, and this is
+the point at which a plausible-looking shortcut goes wrong. The two
+ring locations are an unweighted mean or an unweighted median; the
+variance of an inverse-variance-<em>weighted</em> mean,
+<span class="math notranslate nohighlight">\(\left(\sum_i \sigma_i^{-2}\right)^{-1}\)</span>, belongs to a different
+estimator and understates the uncertainty of an unweighted mean
+whenever the variances differ around the ring. ISOSTER therefore
+computes location and variance together in one helper
+(<code class="docutils literal notranslate"><span class="pre">_ring_statistic_and_variance</span></code> in <code class="docutils literal notranslate"><span class="pre">isoster/_shared.py</span></code>), so the
+reported gradient and its error can never come from two different
+estimators on two different sample sets. For a ring of <span class="math notranslate nohighlight">\(N\)</span> surviving
+samples with per-sample variances <span class="math notranslate nohighlight">\(\sigma_i^2\)</span> the two forms are</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathrm{Var}(\bar I)_\mathrm{mean}
+= \frac{1}{N^2}\sum_{i=1}^{N} \sigma_i^2,
+\qquad
+\mathrm{Var}(\bar I)_\mathrm{median}
+= \frac{\pi N}{2 \left(\sum_{i=1}^{N} \sigma_i^{-1}\right)^{2}}.\]</div>
+</div>
+<p>The first is the ordinary variance of a mean of independent,
+non-identically-distributed measurements. The second is a
+normal-theory asymptotic result which, for uniform variance
+<span class="math notranslate nohighlight">\(\sigma_i^2 = \sigma^2\)</span>, reduces to <span class="math notranslate nohighlight">\(\pi\sigma^2 / (2N)\)</span> — the mean’s
+<span class="math notranslate nohighlight">\(\sigma^2/N\)</span> inflated by the familiar factor <span class="math notranslate nohighlight">\(\pi/2 \approx 1.571\)</span>
+that makes the median the less efficient estimator under Gaussian
+noise. The median form is an approximation rather than an exact
+result: its derivation assumes independent, identically distributed
+Gaussian samples, whereas a real ring carries genuine azimuthal
+structure and neighbouring samples are correlated through the
+interpolation that produced them. Monte Carlo tests agree
+with the closed forms to about <span class="math notranslate nohighlight">\(0.08\%\)</span> for uniform per-sample
+variance and <span class="math notranslate nohighlight">\(1.4\%\)</span> for spatially varying variance — accurate enough
+to trust as an error estimate, but not exact in the way a
+first-principles derivation on independent samples would be.</p>
+<p>Either way the expression is <em>pure photon noise</em>: the only quantities
+on the right-hand side are the per-pixel variances at the two sampled
+ellipses and the geometric separation <span class="math notranslate nohighlight">\(\Delta r\)</span>. Galaxy-structure
+scatter does not appear, because the harmonic-fit residuals are not
+used.</p>
+<p><strong>A deliberate asymmetry between the reported intensity and the
+gradient.</strong> Under WLS with the default mean integrator, the ring
+intensity ISOSTER reports is <em>not</em> the unweighted mean that enters the
+gradient: it is the inverse-variance-weighted mean of the clipped
+samples (the weighted harmonic intercept before 1.6.0), whose error is
+given in §1.4.2.2 above. The gradient, by contrast, always uses the
+unweighted ring statistic on both rings. The two quantities are
+computed for different purposes and the difference is intentional.
+The intensity is a per-isophote photometric measurement, where
+down-weighting noisier pixels is exactly what one wants; the gradient
+is a <em>comparison</em> between two rings, where using the same simple
+estimator on both sides is what keeps the comparison honest. Under
+the median integrator the free fit’s reported intensity is an unweighted median
+even when a variance map is supplied, so <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> comes from the
+median’s own variance above rather than from the weighted mean.
+Rescaling the weighted intercept’s error by <span class="math notranslate nohighlight">\(\sqrt{\pi/2}\)</span> to
+manufacture a median error is correct only for uniform variance:
+once the noise varies with angle, the intercept of a five-parameter
+fit becomes correlated with the sine and cosine terms and its variance
+is no longer the median’s by any constant factor. Measured across
+several spatial variance patterns, the rescaled value ranged from
+<span class="math notranslate nohighlight">\(0.75\times\)</span> to <span class="math notranslate nohighlight">\(3.21\times\)</span> the correct median error, so the
+shortcut can understate as well as overstate the uncertainty.</p>
+<p>The OLS analogue, by contrast, replaces both <span class="math notranslate nohighlight">\(\mathrm{Var}(\bar
+I_c)\)</span> and <span class="math notranslate nohighlight">\(\mathrm{Var}(\bar I_g)\)</span> with scatter-based estimates of
+the form <span class="math notranslate nohighlight">\(s_c^2 / N_c\)</span> and <span class="math notranslate nohighlight">\(s_g^2 / N_g\)</span>, where <span class="math notranslate nohighlight">\(s_c^2\)</span> and <span class="math notranslate nohighlight">\(s_g^2\)</span>
+are the plain sample variances of the intensities around the two
+ellipses (with the same <span class="math notranslate nohighlight">\(\pi/2\)</span> penalty applied under the median
+integrator). This substitution looks innocent — both quantities
+have units of <span class="math notranslate nohighlight">\(\mathrm{intensity}^2\)</span> — but it conflates two
+different sources of variance. The scatter <span class="math notranslate nohighlight">\(s_c^2\)</span> at a single
+ellipse contains both the per-pixel photon noise <em>and</em> the intrinsic
+azimuthal variation of the galaxy structure at that radius. The
+latter is precisely what the harmonic decomposition is trying to
+<em>measure</em>. Subtracting the fitted harmonic contribution would help,
+and would be the natural refinement, but even the residual after the
+five-parameter fit still carries azimuthal structure from orders
+<span class="math notranslate nohighlight">\(n \ge 3\)</span> that the geometry fit does not absorb. The scatter-based
+gradient error should therefore be read as an <em>upper bound</em> on the
+photon noise rather than an estimate of it, and the size of the
+excess depends on the morphological complexity of the galaxy in a
+way that is difficult to characterize a priori.</p>
+<p>The bias matters because <span class="math notranslate nohighlight">\(\sigma_{dI/da}\)</span> does not merely decorate
+the output: it feeds the convergence criterion through the
+gradient-SNR damping (§1.3.2), where a gradient SNR below 3 reduces
+the geometry-update damping factor to prevent overfitting the noise
+floor, and it feeds the <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> gate that decides when the outward
+sweep has run out of usable gradient. It also decides, through the
+relative error <span class="math notranslate nohighlight">\(|\sigma_{dI/da} / (dI/da)|\)</span>, whether ISOSTER pays for
+a second, wider-baseline gradient sample at <span class="math notranslate nohighlight">\(a + 2\Delta a\)</span> before
+accepting the value. Overestimating <span class="math notranslate nohighlight">\(\sigma_{dI/da}\)</span> — the typical
+scatter-estimator failure mode on a galaxy with prominent spiral
+structure — therefore damps the geometry update <em>more aggressively
+than the data warrants</em>, spends sampling effort on a second baseline
+that was not needed, and can stop the outward sweep early on a
+gradient that was in fact well measured. WLS removes the bias by
+replacing the scatter estimate with the variance-map propagation, and
+the gradient-SNR criterion then reflects the actual photon noise. When
+either ring’s variance is not finite, ISOSTER reports the gradient
+error as <em>unavailable</em> rather than as an enormous number, so a
+degenerate ring cannot masquerade as a merely uncertain one.</p>
+<p>A practical observation. The WLS gradient error formula above is
+algebraically equivalent to the standard photon-noise propagation
+for the difference of two means; nothing in it is novel. What is
+novel is that the classical isophote-fit literature <em>predates</em> the
+routine availability of per-pixel inverse-variance maps, and
+implementations written in that era reasonably estimated gradient
+errors from residual scatter because that was the only available
+estimate. The WLS path in ISOSTER simply uses the better estimate
+when the user supplies the data for it.</p>
+</section>
+<section id="input-handling-and-safeguards">
+<span id="1423-input-handling-and-safeguards"></span><h2>§1.4.2.3 Input handling and safeguards<a class="headerlink" href="#input-handling-and-safeguards" title="Link to this heading">¶</a></h2>
+<p>The <code class="docutils literal notranslate"><span class="pre">variance_map</span></code> argument is an array of the same shape as the
+science image (a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> is raised at the top of <code class="docutils literal notranslate"><span class="pre">fit_image</span></code>
+otherwise) carrying the per-pixel variance <span class="math notranslate nohighlight">\(\sigma_i^2\)</span>. The
+following sanitization rules are applied in order:</p>
+<ul class="simple">
+<li><p><strong>Shape and dtype check.</strong> The variance map is coerced to a
+float-64 NumPy array; integer or float-32 inputs are converted
+with a copy. The caller’s array is never mutated.</p></li>
+<li><p><strong>Invalid entries are marked, then dropped.</strong> A per-pixel variance
+carries usable information only if it is finite and strictly
+positive. Every entry that is not — <code class="docutils literal notranslate"><span class="pre">NaN</span></code>, <span class="math notranslate nohighlight">\(\pm\infty\)</span>, zero, or
+negative — is marked <code class="docutils literal notranslate"><span class="pre">NaN</span></code> internally, and the sampler then
+<em>excludes the affected samples outright</em>, exactly the way it
+already excludes masked pixels. One <code class="docutils literal notranslate"><span class="pre">RuntimeWarning</span></code> is emitted
+per category (non-finite, non-positive) reporting how many entries
+were affected. The marking is performed on a copy; the caller’s
+<code class="docutils literal notranslate"><span class="pre">variance_map</span></code> remains as supplied.</p></li>
+<li><p><strong>Copy-on-write.</strong> The internal sanitized array is held in a
+buffer separate from the caller’s <code class="docutils literal notranslate"><span class="pre">variance_map</span></code>. A caller can
+pass the same <code class="docutils literal notranslate"><span class="pre">variance_map</span></code> to multiple <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> calls
+(typical of survey pipelines that fit the same galaxy at
+multiple bands or with multiple <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> variants)
+without worrying about cumulative side effects.</p></li>
+</ul>
+<p>The governing principle is that <strong>a ring statistic and its
+uncertainty must always describe the identical set of samples</strong>.
+Dropping is the only policy that satisfies it. Two earlier
+mechanisms, both now retired, substituted a placeholder value
+instead: non-finite entries became a large sentinel (<span class="math notranslate nohighlight">\(10^{30}\)</span>),
+intended to give the pixel a negligible weight, and non-positive
+entries were clamped to a small positive value (<span class="math notranslate nohighlight">\(10^{-30}\)</span>),
+intended to bound the weight instead of dividing by zero. Both
+kept the flagged pixel <em>inside</em> the ring while distorting how much
+it counted. The sentinel is finite and strictly positive, so the
+validity rule kept it despite the intent; the clamp was worse, giving
+a single unusable pixel a near-infinite weight that could collapse
+an inverse-variance-weighted error by fourteen orders of magnitude.
+Neither failure announced itself in the output, which is the reason
+to state the policy explicitly rather than leave it to a docstring.</p>
+<p><strong>Checking the sampled value alone is not sufficient.</strong> Variances are
+read with bilinear interpolation, which blends each sample from the
+four surrounding image pixels. A <code class="docutils literal notranslate"><span class="pre">NaN</span></code> or an infinity propagates
+through that blend on its own and always reaches the validity check.
+Zero and negative entries do not: an isolated zero-variance pixel
+averaged with three positive neighbours yields a positive
+interpolated variance that the check accepts, leaving an unusable
+sample in the ring with an understated variance. Measured on a flat
+test map with a true variance of <span class="math notranslate nohighlight">\(4.0\)</span>, one zero-variance source
+pixel produced an interpolated variance of <span class="math notranslate nohighlight">\(1.95\)</span>, and one negative
+pixel produced <span class="math notranslate nohighlight">\(1.44\)</span>. ISOSTER therefore also validates the four
+source pixels feeding each sample. Because <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> has already
+marked every unusable entry before any sampling happens, the source
+check is redundant on that path and is skipped there; it costs at
+most about <span class="math notranslate nohighlight">\(0.11\,\mathrm{ms}\)</span> per ring (measured on the 1.0.0
+development code, 2026-08-12, no archived printout) on a direct call to the
+lower-level fitting functions, which are public and may legitimately
+be handed a raw, unvalidated map. Instrumenting a 62-isophote fit of
+a <span class="math notranslate nohighlight">\(1133 \times 1133\)</span> image confirms the check runs <em>zero</em> times
+inside <code class="docutils literal notranslate"><span class="pre">fit_image</span></code>, so the normal pipeline carries no extra cost.</p>
+<p>The canonical inverse-variance-to-variance conversion is therefore:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">variance_map</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">invvar</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">/</span> <span class="n">invvar</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>This states the <code class="docutils literal notranslate"><span class="pre">invvar</span> <span class="pre">=</span> <span class="pre">0</span></code> masked-out convention explicitly at the
+call site, which is clearer than relying on ISOSTER’s internal
+marking, though the two give the same result. Callers who prefer to
+be explicit about exclusion may equivalently fold those pixels into
+the <code class="docutils literal notranslate"><span class="pre">mask</span></code> argument; ISOSTER treats the two routes identically.</p>
+<p>The multi-band path (§1.4.5) applies the same rule to each band’s
+map. It differs in one structural detail: every multi-band entry point
+that accepts a raw variance map routes through a single resolver, so
+the arrays handed to the sampler are always pre-marked and the
+source-pixel check has nothing left to catch. There is consequently no
+multi-band equivalent of the “already prepared” flag, because there is
+no unprepared path.</p>
+</section>
+<section id="caveats-and-composability">
+<span id="1424-caveats-and-composability"></span><h2>§1.4.2.4 Caveats and composability<a class="headerlink" href="#caveats-and-composability" title="Link to this heading">¶</a></h2>
+<p>Three caveats apply to the WLS path:</p>
+<p><strong>Variance maps do not replace masking.</strong> The drop policy of
+§1.4.2.3 applies only to variances that are <em>invalid</em> — non-finite or
+non-positive. A pixel that is merely very noisy is valid data: with
+<span class="math notranslate nohighlight">\(\sigma_i^2 = 10^{6}\)</span> it still contributes a weight of <span class="math notranslate nohighlight">\(10^{-6}\)</span> to
+the harmonic fit, not zero. For a single bad pixel on an
+isophote with <span class="math notranslate nohighlight">\(N \sim 1000\)</span> samples this is negligible; for
+pathological cases where a large fraction of the ellipse is
+covered by high-variance pixels (a defect that spans an arc of the
+ellipse, a bright companion’s diffraction spike crossing the
+isophote) the residual weight can still bias the fit. The
+recommended practice is to combine <code class="docutils literal notranslate"><span class="pre">variance_map</span></code> with a binary
+<code class="docutils literal notranslate"><span class="pre">mask</span></code> array that excludes pixels the caller knows to be unusable;
+WLS then operates on the remaining pixels with weights derived
+from their physical photon noise.</p>
+<p><strong>Variance maps inherit upstream systematics.</strong> If the survey
+inverse-variance map underestimates the true noise — typically the
+case for coadded imaging where pixel-to-pixel noise is correlated
+and the naive per-pixel variance does not reflect the effective
+noise per resolution element — WLS produces over-confident error
+bars on the harmonic-fit parameters and on the gradient. ISOSTER
+cannot diagnose this from the variance map alone; the caller is
+responsible for correcting the variance map upstream, typically
+through a noise-rescaling factor estimated from blank-sky regions
+or from a covariance-matrix model of the coaddition.</p>
+<p><strong>Uniform variance: the same solve, not always the same fit.</strong> WLS
+differs from OLS in the harmonic solve only through the relative
+weights it gives the samples, so a ring whose per-pixel variances are
+all equal produces the same normal equations either way, at any
+signal level. Where the variances <em>do</em> vary around the ring — a coadd
+depth gradient, a dither-pattern seam, a masked region’s soft edge —
+the weights are non-uniform, and the fitted geometry, harmonic
+coefficients and curve-of-growth differ between the two paths
+regardless of how bright the galaxy is. A uniform map does not make
+the whole fit identical, however. The error of the radial gradient is
+computed differently on the two paths — from the propagated variance
+with a map, from the scatter of the ring’s own samples without one —
+and that error decides the <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> test (whether a gradient counts as
+measured) and how strongly a geometry step is damped. Where the
+relative gradient error is far below <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> the two fits agree to
+rounding; where it approaches the threshold, in the faint outskirts,
+they can take different paths. On an exponential disk with uniform
+noise (<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u6/uniform_variance.py</span></code>,
+isoster 1.6.0) a uniform map leaves 52 of 59 rings unchanged
+(differences below 1e-8); from <span class="math notranslate nohighlight">\(a = 74\)</span> px outward, where the relative
+gradient error reaches 0.295 (WLS) and 0.393 (OLS), the ellipticity
+differs by 0.055 at that ring and the centre by up to 5.24 px further
+out, against a control of 3.0e-11 (the same OLS fit on the image
+changed in its 13th digit). The error bars
+differ on every ring, WLS using the variance-map propagation and OLS
+the residual scatter. Users who
+do not have a variance map should not invent one to enable WLS
+“just in case”; the OLS path produces correct geometry estimates
+on its own, and a fabricated variance map only contaminates the
+error bars.</p>
+<p>The WLS path composes cleanly with every other ISOSTER feature.
+All sampling modes (φ-uniform and ψ-uniform), all harmonic-fit
+modes (post-hoc, <code class="docutils literal notranslate"><span class="pre">'in_loop'</span></code> ISOFIT, <code class="docutils literal notranslate"><span class="pre">'original'</span></code> ISOFIT), all
+constraint flags (<code class="docutils literal notranslate"><span class="pre">fix_center</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_pa</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_eps</span></code>), the LSB
+outskirt features (§1.4.3), the batch-robustness primitives
+(§1.4.4), and the multi-band joint free fit (§1.4.5) all carry the
+WLS weights through unchanged. (The multi-band case adds a wrinkle
+worth naming here rather than leaving entirely to §1.4.5.2: the joint
+solve composes the per-pixel inverse-variance weights with a per-band
+factor derived from that band’s radial gradient, so the <em>effective</em>
+weight on the shared geometry is not <span class="math notranslate nohighlight">\(1/\sigma_i^2\)</span> alone. The
+per-pixel weights enter unchanged; what changes is what they are
+multiplied by.) The composability is a property of
+the implementation: the weight matrix enters as a single row-wise
+prescaling of <span class="math notranslate nohighlight">\(\mathbf{A}\)</span> before the normal equations are formed,
+<span class="math notranslate nohighlight">\(\mathbf{A}_W = \mathbf{W}\mathbf{A}\)</span>, after which
+<span class="math notranslate nohighlight">\(\mathbf{A}_W^\mathsf{T}\mathbf{A}\)</span> and
+<span class="math notranslate nohighlight">\(\mathbf{A}_W^\mathsf{T}\mathbf{y}\)</span> are solved directly. (The OLS
+branch instead calls NumPy’s least-squares driver on the unweighted
+<span class="math notranslate nohighlight">\(\mathbf{A}\)</span>; the two branches are deliberately separate so that the
+OLS path is untouched by the existence of the WLS one, which is what
+makes the unchanged-solver claim at the head of this section checkable rather than
+merely asserted.) Every harmonic fit in the package — the
+five-parameter geometry solve, the wider ISOFIT solves, the
+higher-order post-hoc fits — goes through this same pair of
+branches. Adding a new feature that affects the harmonic fit does
+not require a parallel WLS implementation; it inherits the
+weighted solve automatically.</p>
+</section>
+<section id="demonstration-legacysurvey-galaxy-with-inverse-variance-map">
+<span id="1425-demonstration-legacysurvey-galaxy-with-inverse-variance-map"></span><h2>§1.4.2.5 Demonstration: LegacySurvey galaxy with inverse-variance map<a class="headerlink" href="#demonstration-legacysurvey-galaxy-with-inverse-variance-map" title="Link to this heading">¶</a></h2>
+<p>To make the OLS / WLS difference visible we use a LegacySurvey
+(DECaLS) galaxy from the SGA-2020 sample, drawn from the curated
+demonstration subset in <code class="docutils literal notranslate"><span class="pre">sga_isoster/data/demo/</span></code> (an external
+companion repository, not part of the ISOSTER source tree). The galaxy is a
+moderately bright disk-dominated late-type system at intermediate
+inclination, large enough that the outward fit pushes well into
+the LSB regime where the OLS / WLS distinction becomes
+quantitatively significant. The science image is the <span class="math notranslate nohighlight">\(r\)</span>-band
+coadded frame in nanomaggies, and the variance map is constructed
+from the LegacySurvey per-pixel inverse-variance (<span class="math notranslate nohighlight">\(\mathtt{invvar}\)</span>)
+extension by</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\begin{split}\sigma^2(x, y) = \begin{cases}
+1 / \mathtt{invvar}(x, y) &amp; \mathtt{invvar} &gt; 0,\\
+\mathrm{NaN} &amp; \mathtt{invvar} = 0,
+\end{cases}\end{split}\]</div>
+</div>
+<p>following the canonical recipe of §1.4.2.3, so that pixels the
+survey excluded from its own inverse-variance calculation are
+excluded from the isophote fit as well rather than being assigned a
+weight.</p>
+<p><strong>[FIG X.4.2 — to be generated. Two-panel figure. Panel A: the LegacySurvey <span class="math notranslate nohighlight">\(r\)</span>-band
+image with the WLS-fitted isophotes overlaid in cyan. Panel B: the
+surface-brightness profiles <span class="math notranslate nohighlight">\(\mu(a)\)</span> in <span class="math notranslate nohighlight">\(\mathrm{mag\,arcsec^{-2}}\)</span>
+from the <em>two separate fits</em> of the recipe below — OLS (red) and WLS
+(blue) — each drawn with its own central curve and its own error
+envelope. The two fits share a configuration and an image but not a
+result: the weights enter the solve, so the fitted geometry and
+intensities can differ as well as the error bars, and drawing one
+shared central curve would hide that. Whether the two central curves
+in fact lie close together is a property of the galaxy’s variance map
+that the figure should <em>report</em>, not assume: it holds to the extent
+that the LegacySurvey inverse-variance map is uniform across each
+ring, which we have not verified for any particular object, and even
+then only inside the radius where the gradient error stays well below
+<code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> (§1.4.2.4, “Uniform variance”). Two ways
+to make this honest are open — select the galaxy on a stated
+ring-uniformity criterion and say so, or select on other grounds and
+show the ring-variance profile alongside — and the figure should
+adopt one of them explicitly. Whether the error envelopes converge in
+the inner <span class="math notranslate nohighlight">\(\mu \lesssim 25\,\mathrm{mag\,arcsec^{-2}}\)</span> region is
+governed by the same unverified condition, so it too is something the
+panel would show rather than something we can state in advance. How they compare
+in the LSB outskirts
+(<span class="math notranslate nohighlight">\(\mu \gtrsim 26.5\,\mathrm{mag\,arcsec^{-2}}\)</span>) — by how much, and
+in which direction — is the question the panel exists to answer;
+§1.4.2.1 explains why it cannot be predicted in advance.
+Data source:
+<code class="docutils literal notranslate"><span class="pre">sga_isoster/data/demo/</span></code> (external companion repository); the
+specific galaxy has not yet been selected, so no envelope ratio is
+quoted here — the figure and its numbers are pending.]</strong></p>
+<p>The comparison this figure is meant to draw is between two <em>error
+models</em>, not between a right answer and a wrong one. In the LSB
+outskirts — the regime where the photometric science cases are most
+demanding: disk-truncation edges, intracluster light, stellar-halo
+profiles — the two estimators are answering different questions, and
+the figure’s job is to show how far apart their answers fall on real
+survey data and in which direction. As §1.4.2.1 sets out, that
+direction is not determined a priori: the scatter estimator is
+inflated where the model leaves real azimuthal structure in the
+residual and can fall either side of the truth on any single ring.
+Whichever way the envelopes separate, the argument for WLS is that
+its envelope is traceable to a stated noise model that can be
+checked independently.</p>
+<p>The inner region is the intended control, and it is a control only
+if a condition holds that we have not yet checked. The two solves
+coincide when the weights are near-constant around a ring — a
+<em>variance-uniformity</em> condition, not a signal-to-noise one — and the
+two fits then coincide as long as the gradient error stays well below
+<code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>, which holds in the bright inner region. Whether
+the LegacySurvey inverse-variance map satisfies it for the galaxy
+eventually chosen is exactly the thing the figure should report,
+either by stating the ring-uniformity criterion the object was
+selected on or by showing the ring-variance profile alongside. If it
+does not hold, the inner envelopes will separate too, and that would
+be a finding rather than a failure of the figure.</p>
+<p>The reproducibility recipe is:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">astropy.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">fits</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="n">image</span> <span class="o">=</span> <span class="n">fits</span><span class="o">.</span><span class="n">getdata</span><span class="p">(</span><span class="s2">&quot;galaxy-r.fits.fz&quot;</span><span class="p">)</span>
+<span class="n">invvar</span> <span class="o">=</span> <span class="n">fits</span><span class="o">.</span><span class="n">getdata</span><span class="p">(</span><span class="s2">&quot;galaxy-invvar-r.fits.fz&quot;</span><span class="p">)</span>
+<span class="n">variance_map</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">invvar</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">/</span> <span class="n">invvar</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span><span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">maxsma</span><span class="o">=</span><span class="mf">200.0</span><span class="p">,</span>
+                       <span class="n">full_photometry</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="c1"># OLS baseline (no variance map)</span>
+<span class="n">results_ols</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+
+<span class="c1"># WLS fit (same config, variance map supplied)</span>
+<span class="n">results_wls</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
+                        <span class="n">variance_map</span><span class="o">=</span><span class="n">variance_map</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The two <code class="docutils literal notranslate"><span class="pre">results</span></code> dictionaries are two independent fits, and how far
+they differ outside the <code class="docutils literal notranslate"><span class="pre">*_err</span></code> fields depends on the variance map.
+Where the weights are nearly constant along each ellipse — the
+uniform-variance condition of §1.4.2.4 — the fitted geometry, the
+harmonic coefficients and the curve-of-growth fields agree to
+rounding on rings whose gradient is well measured; in the faint
+outskirts, where the relative gradient error nears <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>, the two
+gradient-error estimates can send the fits along different paths even
+then. Where the map varies on the scale of a ring, the weights change
+the solve itself and the fitted values move too. The
+plotting recipe accordingly reads both dictionaries and draws
+<em>each fit’s own</em> <span class="math notranslate nohighlight">\(\mu(a)\)</span> curve with its own envelope. Collapsing
+them onto one shared central curve would silently assert the
+uniform-variance case rather than displaying it.</p>
+<p>A final practical point. The structural cost of WLS is small: the
+weighted solve is the same size as the unweighted one, the weights
+enter as a single elementwise row scaling, and the wider design
+matrix that makes the ISOFIT path of §1.4.1 expensive has no
+counterpart here. The one genuine addition is sampling the variance
+map alongside the image on every ring, which is a second, bilinear
+read per sampling pass: inside the compiled ring iteration on the
+default path since 1.4.1, a second <code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code> call on the
+reference path. We have not isolated the
+resulting overhead in a controlled benchmark, so we quote no
+number for it; the expectation from the operation count is that it
+is small relative to a fit’s total cost, and confirming that belongs
+with the other timing measurements in the benchmark chapters. For
+survey pipelines processing
+thousands of galaxies with already-computed inverse-variance maps,
+turning on WLS is the obvious default.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.4.3-lsb-outskirts.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.4.3 Low-surface-brightness outskirt strategy</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.4.1-eccentric-anomaly-isofit.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.4.2 Variance-aware fitting</a><ul>
+<li><a class="reference internal" href="#ols-vs-wls-at-the-algorithm-level">§1.4.2.1 OLS vs WLS at the algorithm level</a></li>
+<li><a class="reference internal" href="#per-pixel-gradient-error-propagation">§1.4.2.2 Per-pixel gradient error propagation</a></li>
+<li><a class="reference internal" href="#input-handling-and-safeguards">§1.4.2.3 Input handling and safeguards</a></li>
+<li><a class="reference internal" href="#caveats-and-composability">§1.4.2.4 Caveats and composability</a></li>
+<li><a class="reference internal" href="#demonstration-legacysurvey-galaxy-with-inverse-variance-map">§1.4.2.5 Demonstration: LegacySurvey galaxy with inverse-variance map</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

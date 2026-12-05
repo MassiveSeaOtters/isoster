@@ -1,0 +1,922 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics" href="1.4.1-eccentric-anomaly-isofit.html"><link rel="prev" title="§1.2 Implementation overview" href="1.2-implementation-overview.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.3 Why ISOSTER is fast - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="why-isoster-is-fast">
+<span id="13-why-isoster-is-fast"></span><h1>§1.3 Why ISOSTER is fast<a class="headerlink" href="#why-isoster-is-fast" title="Link to this heading">¶</a></h1>
+<p>ISOSTER and its Python predecessors implement the same underlying
+Jedrzejewski (1987) algorithm. Most of the runtime difference between
+them is therefore not a difference in <em>what</em> is being computed but in
+<em>how</em> that computation is organized across Python, C, and JIT-compiled
+code — with one exception, the lazy gradient below, which does change
+the numbers and is treated as such —
+and in how much of it the implementation is willing to amortize across
+iterations and across the callers (regular fitting and forced
+extraction) that need elliptical sampling. This section explains the four algorithmic choices that
+together account for the speed gap. Concrete numerical comparisons
+across image size, sampling density, and configuration combination
+live in the separate benchmark chapters that draw from the Huang2013,
+S4G, and SGA2020 campaigns; here we focus on the <em>reasons</em>.</p>
+<div class="note admonition">
+<p class="admonition-title">Status of the numbers (2026-12-04)</p>
+<p>Every timing in this section comes from
+<code class="docutils literal notranslate"><span class="pre">benchmarks/draft_timings/reference_timings.json</span></code>, archived with isoster
+1.1.0 on 2026-10-11 (commit <code class="docutils literal notranslate"><span class="pre">a8063d7</span></code>) on an Apple M1 Ultra, and is
+checked against that archive in CI. The archive predates the compiled
+ring iteration of 1.4.1, which halved the default single-band fit
+(median ratio 0.51 on SGA-2020 galaxies,
+<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-02-speed-review.md</span></code>), and the 1.6.0
+changes, of which <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> alone adds 8.6 to 11.5 % to
+a fit. The times are therefore stale and will be re-measured on 1.6.0
+before the paper is drafted; the counts (61 against 423 gradient
+evaluations) were reproduced on isoster 1.5.3.</p>
+</div>
+<section id="where-python-predecessors-spend-their-time">
+<span id="131-where-python-predecessors-spend-their-time"></span><h2>§1.3.1 Where Python predecessors spend their time<a class="headerlink" href="#where-python-predecessors-spend-their-time" title="Link to this heading">¶</a></h2>
+<p>Three patterns dominate the runtime of the existing Python
+elliptical-isophote stack. We name them at the abstraction level of
+“loops vs vectors” rather than by specific function name, since
+implementations evolve and a citation to a function name in a release
+notes section would age out within a release cycle.</p>
+<p><strong>Per-point Python-level sampling.</strong> The classical formulation samples
+intensity at <span class="math notranslate nohighlight">\(N\)</span> points around each trial ellipse. A direct
+implementation evaluates each point through a Python-callable
+integrator that pulls a small neighborhood of pixels out of the image
+and returns either the bilinear-interpolated central value or a small
+area integral. With <span class="math notranslate nohighlight">\(N\)</span> on the order of <span class="math notranslate nohighlight">\(2\pi a\)</span>, an isophote at
+<span class="math notranslate nohighlight">\(a = 100\,\mathrm{px}\)</span> requires more than six hundred such calls <em>per
+iteration</em>, and there are typically ten to thirty iterations per
+isophote and tens to hundreds of isophotes per image. Each call is
+fast in absolute terms but carries Python interpreter overhead, and
+the cumulative cost is what dominates wall time at the image level.</p>
+<p><strong>Redundant gradient evaluation.</strong> The geometry-update step needs the
+local radial intensity gradient <span class="math notranslate nohighlight">\(dI / da\)</span>, estimated by a one-sided
+difference: the image is sampled at one SMA offset above the current
+one, and the sample at the current SMA is reused. (The stored
+harmonics divide by a separate, centred gradient since 1.4.0, read
+once per ring after the iteration has ended; it is not part of this
+loop.) In the
+classical algorithm this gradient is re-evaluated <em>on every
+iteration</em>, even though the geometry typically changes by a few
+percent per iteration once it has approximately settled. Each
+gradient evaluation costs one additional sampling pass — an
+extra ellipse sampled at <span class="math notranslate nohighlight">\(N\)</span> points — so the gradient alone
+roughly doubles the sampling cost per iteration in the classical
+formulation.</p>
+<p><strong>Duplicated sampling code paths.</strong> Regular fitting and forced
+photometry extraction both need to sample the image along
+elliptical paths, but for historical reasons each is implemented
+with its own sampling helpers. The same operation — “compute the
+pixel coordinates of <span class="math notranslate nohighlight">\(N\)</span> points along an ellipse with parameters
+<span class="math notranslate nohighlight">\((x_0, y_0, a, \varepsilon, \mathrm{PA})\)</span> and look up the image
+intensities at those points” — is written and tested more than
+once. The duplication is not just a code-maintenance liability; it
+also means that an optimization applied to one caller does not
+automatically benefit the other, and that the call sites can drift
+in their conventions (half-pixel offsets, boundary handling, mask
+treatment) until they disagree on what “the same isophote” means.</p>
+<p>These three patterns compound. A fit at moderate image size and SMA
+density is bottlenecked by tens of thousands of Python-level sampling
+calls, each of which is redundantly invoked through one of several
+parallel code paths. None of them is individually fatal, but together
+they set the wall-clock floor.</p>
+</section>
+<section id="what-isoster-does-differently">
+<span id="132-what-isoster-does-differently"></span><h2>§1.3.2 What ISOSTER does differently<a class="headerlink" href="#what-isoster-does-differently" title="Link to this heading">¶</a></h2>
+<p>ISOSTER replaces these patterns with four choices. Three are
+independently speedups — vectorized sampling, the Numba kernels, and
+the lazy gradient. The fourth, the shared sampling stack, is
+primarily a maintenance-and-correctness design whose performance
+effect is indirect: it lets an optimization written once benefit both
+sampling callers. Together they form the core of the performance
+argument.</p>
+<section id="vectorized-path-based-sampling">
+<h3>Vectorized path-based sampling<a class="headerlink" href="#vectorized-path-based-sampling" title="Link to this heading">¶</a></h3>
+<p>The first and most fundamental change is to replace the per-point
+sampling loop with a single vectorized call into
+<code class="docutils literal notranslate"><span class="pre">scipy.ndimage.map_coordinates</span></code>. Given an image array and an array of
+<span class="math notranslate nohighlight">\(N\)</span> fractional pixel coordinates <span class="math notranslate nohighlight">\((x_j, y_j)\)</span>, <code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code>
+evaluates a <span class="math notranslate nohighlight">\(k\)</span>-th order spline interpolation at all <span class="math notranslate nohighlight">\(N\)</span> points in a
+single C-level pass, returning the intensity vector
+<span class="math notranslate nohighlight">\(\mathbf{I} \in \mathbb{R}^N\)</span> as a NumPy array. ISOSTER uses a cubic
+B-spline (third-order spline, prefiltered once per image; the default
+since 1.1.0, with bilinear available on request) for the intensity
+samples, bilinear interpolation (first-order spline) for the variance
+samples and nearest-neighbor for the mask, which matches the accuracy
+needs of the isophote fit while collapsing the Python loop into one
+external call. The timings in this chapter were archived with the
+cubic read, the default since 1.1.0; a cubic sample costs about twice
+a bilinear one, which is 1 to 3 % of a whole fit when harmonics are
+fitted and up to about half of a bare fit on a small image where the
+reads dominate. The coordinate array itself is
+computed analytically from the ellipse parameters in a few NumPy
+operations. In the default mode the angle <span class="math notranslate nohighlight">\(\theta_j = \phi_j\)</span> is
+the image position angle, stepped uniformly, and the radius follows
+the polar equation of the ellipse:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[r_j = \frac{a(1-\varepsilon)}
+           {\sqrt{(1-\varepsilon)^2\cos^2\phi_j + \sin^2\phi_j}},\]</div>
+</div>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[x_j = x_0 + r_j \cos\phi_j \cos\mathrm{PA} -
+              r_j \sin\phi_j \sin\mathrm{PA},\]</div>
+</div>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[y_j = y_0 + r_j \cos\phi_j \sin\mathrm{PA} +
+              r_j \sin\phi_j \cos\mathrm{PA},\]</div>
+</div>
+<p>In eccentric-anomaly mode (§1.4.1) the eccentric anomaly <span class="math notranslate nohighlight">\(\psi\)</span> is
+stepped uniformly instead, with
+<span class="math notranslate nohighlight">\((x'_j, y'_j) = (a\cos\psi_j,\ a(1-\varepsilon)\sin\psi_j)\)</span> on the
+principal axes before the same rotation by PA.</p>
+<p>so the entire sampling pipeline — coordinates, interpolation, and
+mask application — is a small constant number of NumPy / SciPy calls
+per isophote regardless of <span class="math notranslate nohighlight">\(N\)</span>. The Python interpreter is involved
+only in launching the call, not in iterating over the <span class="math notranslate nohighlight">\(N\)</span> points.
+Since 1.4.1 the default fit goes one step further: the read is done
+inside the compiled ring iteration described in the next subsection,
+with the same interpolation (samples agree with <code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code> to
+about <span class="math notranslate nohighlight">\(10^{-15}\)</span> relative on float64 input). The <code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code>
+call remains the reference read and the path for eccentric-anomaly
+sampling, in-loop ISOFIT, gradient rings, forced photometry and an
+environment without Numba.</p>
+<p>This single change accounts for the largest share of the speed gap
+between ISOSTER and the direct Python predecessor. It is also the
+choice that fixes the loop overhead <em>exactly</em> — there is no “Python
+loop with <span class="math notranslate nohighlight">\(N\)</span> iterations” left in the sampling layer at all. The
+remaining Python loops in the fit are over iterations of the per-SMA
+solver, which numbers in the tens, not over sample points, which
+number in the hundreds.</p>
+</section>
+<section id="numba-accelerated-inner-kernels">
+<h3>Numba-accelerated inner kernels<a class="headerlink" href="#numba-accelerated-inner-kernels" title="Link to this heading">¶</a></h3>
+<p>A small number of operations sit between sampling and convergence
+checking that are awkward to vectorize cleanly in NumPy but are
+trivially expressible as JIT-compiled loops. The chief examples are
+the harmonic design-matrix builder
+<span class="math notranslate nohighlight">\(\mathbf{A} = [\mathbf{1}, \sin\theta, \cos\theta, \sin 2\theta,
+\cos 2\theta]\)</span> for the five-parameter geometry fit, the
+ellipse-coordinate construction behind the sampling call above, the
+harmonic-model evaluation used to reconstruct the fitted model on a
+ring (for residuals and convergence), and the
+eccentric-anomaly to position-angle conversion of §1.4.1. ISOSTER
+implements these with Numba <code class="docutils literal notranslate"><span class="pre">&#64;njit</span></code> decorators in
+<code class="docutils literal notranslate"><span class="pre">isoster/numba_kernels.py</span></code> so that
+each one compiles to a tight loop in machine code at first call, then
+runs at speeds comparable to a hand-written C implementation. (The
+joint multi-band design-matrix builder of §1.4.5 gets the same
+treatment in <code class="docutils literal notranslate"><span class="pre">isoster/multiband/numba_kernels_mb.py</span></code>; the
+dominant-coefficient selection <span class="math notranslate nohighlight">\(\max(|A_1|, |B_1|, |A_2|, |B_2|)\)</span> is
+a one-line <code class="docutils literal notranslate"><span class="pre">np.argmax</span></code> in <code class="docutils literal notranslate"><span class="pre">isoster/fitting.py</span></code> and is not
+JIT-compiled.)</p>
+<p>Two implementation properties are worth flagging. First, every Numba
+kernel has a numerically equivalent NumPy fallback in the same file: if the
+Numba import fails or the user explicitly disables it, the fallback
+is dispatched transparently and produces the same numerical output
+(the tests pin the two to within <span class="math notranslate nohighlight">\(10^{-14}\)</span>, not to identical bytes).
+This matters for reproducibility on systems where LLVM is unavailable
+and for the configuration where ISOSTER is run on a small number of
+galaxies. The cold-process penalty is real, and §1.6.5 breaks it into
+the three costs it is usually conflated from: importing the stack
+(<span class="math notranslate nohighlight">\(0.90\,\mathrm{s}\)</span> (IQR <span class="math notranslate nohighlight">\(0.89\)</span>–<span class="math notranslate nohighlight">\(0.90\)</span>) on the reference machine),
+reading the compiled kernels back from Numba’s on-disk cache on first
+dispatch (<span class="math notranslate nohighlight">\(0.109\,\mathrm{s}\)</span> (IQR <span class="math notranslate nohighlight">\(0.108\)</span>–<span class="math notranslate nohighlight">\(0.110\)</span>)), and genuinely
+compiling them when that cache is empty (a further
+<span class="math notranslate nohighlight">\(0.37\,\mathrm{s}\)</span> (IQR <span class="math notranslate nohighlight">\(0.36\)</span>–<span class="math notranslate nohighlight">\(0.38\)</span>)). Only the last is
+compilation, and it is paid once per <em>compatible cache</em> rather than
+once per installation: a Numba or ISOSTER upgrade invalidates the
+cached objects, and an environment that cannot write the cache
+directory pays it every time. This is why an earlier version of this
+section, which observed the <span class="math notranslate nohighlight">\(0.1\,\mathrm{s}\)</span> cache load on a machine
+that had already run ISOSTER and called it “JIT compilation”,
+understated the cost by about a factor of four.
+Second, through release 1.4.0 the kernels were deliberately <em>small</em>:
+the Numba-compiled region was the design-matrix construction and the
+coordinate and angle arithmetic, and the linear solve was delegated to
+NumPy (<code class="docutils literal notranslate"><span class="pre">numpy.linalg.lstsq</span></code> on the unweighted design matrix in the OLS
+path, <code class="docutils literal notranslate"><span class="pre">numpy.linalg.solve</span></code> on the explicitly formed weighted normal
+equations in the WLS path of §1.4.2), on the assumption that compiling
+the solver would bring no measurable gain. A profile of the default fit
+showed that assumption to be wrong for the fit as a whole: on a ring of
+64 samples, which is every ring inside 10 pixels, the chain of separate
+NumPy and SciPy calls costs about ten times its own arithmetic. Since
+1.4.1 the ring read, masking, clipping, five-term fit and residual
+scatter of an iteration are one compiled routine
+(<code class="docutils literal notranslate"><span class="pre">ring_iteration</span></code>), which solves the 5×5 normal equations directly and
+hands rings that the mask has reduced to a short arc back to the
+SVD-based path. The timings quoted in this chapter were archived before
+that change and are therefore conservative for the default fit; the
+measurement behind the change is recorded in
+<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-02-speed-review.md</span></code>. Since 1.5.1 the
+joint multi-band fit of §1.4.5 has the same kind of routine
+(<code class="docutils literal notranslate"><span class="pre">joint_ring_iteration</span></code>), which makes a joint fit of two or three bands
+faster than separate fits of the same bands
+(<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-03-multiband-speed.md</span></code>); since 1.5.3
+the loose-validity fit has one as well (<code class="docutils literal notranslate"><span class="pre">joint_ring_iteration_loose</span></code>).</p>
+</section>
+<section id="lazy-gradient-evaluation">
+<h3>Lazy gradient evaluation<a class="headerlink" href="#lazy-gradient-evaluation" title="Link to this heading">¶</a></h3>
+<p>The radial gradient <span class="math notranslate nohighlight">\(dI / da\)</span> is the single most expensive quantity
+in the per-iteration cost budget, because evaluating it requires one
+additional sampling pass at an SMA offset from the current isophote.
+The classical formulation re-evaluates it every iteration. ISOSTER
+instead computes the gradient on iteration <span class="math notranslate nohighlight">\(i = 0\)</span>, caches the value,
+and reuses it on every subsequent iteration of the same isophote
+unless one of three conditions forces a re-evaluation: the dominant
+harmonic amplitude <span class="math notranslate nohighlight">\(|a_\max|\)</span> fails to improve for three consecutive
+iterations; the cached value carries no usable uncertainty; or a
+gradient-quality strike is currently outstanding (§1.4.6). The last
+condition matters more than its size suggests — a cached gradient
+computed before the first strike is exactly the value whose
+reliability the strike is questioning, so reusing it would let a
+stale number decide whether to record a gradient failure.</p>
+<p>The justification for caching at all is that the gradient is a local
+property of the image at the current geometry. Once the iteration is
+reasonably close to the converged isophote, the geometry moves by a
+few percent per iteration and the gradient changes by less, because
+the gradient is itself a slowly varying function of <span class="math notranslate nohighlight">\(a\)</span> wherever the
+fit is well conditioned. The stall detector is an inexpensive
+safeguard for the case where the cached value is meaningfully wrong —
+for instance when the iteration has wandered into a region of low
+gradient SNR — and restores the classical behaviour there at the cost
+of a few extra sampling passes on the affected isophote.</p>
+<p><strong>What it saves.</strong> On a representative fit — an <span class="math notranslate nohighlight">\(n = 2\)</span> Sérsic model,
+<span class="math notranslate nohighlight">\(R_e = 30\,\mathrm{px}\)</span>, <span class="math notranslate nohighlight">\(\varepsilon = 0.4\)</span>, <span class="math notranslate nohighlight">\(S/N = 50\)</span>, 59
+isophotes from <span class="math notranslate nohighlight">\(a_0 = 10\)</span> to <span class="math notranslate nohighlight">\(a_\max = 120\,\mathrm{px}\)</span> — the lazy
+path performs <strong>61 gradient evaluations against 423</strong> for the
+classical path — a factor of <span class="math notranslate nohighlight">\(6.9\)</span>, and the one figure here that is
+exactly reproducible, since it is a count rather than a time. The
+wall-clock saving that follows has a <strong>median of <span class="math notranslate nohighlight">\(21\%\)</span></strong> across
+eighteen sessions, with an interquartile range of <span class="math notranslate nohighlight">\(20.0\%\)</span> to <span class="math notranslate nohighlight">\(21.6\%\)</span>.</p>
+<p>We quote the median and the interquartile range, and deliberately
+not the extremes, because the extremes are not a stable statistic
+here. In the archived set the individual sessions fall between <span class="math notranslate nohighlight">\(19.3\%\)</span> and <span class="math notranslate nohighlight">\(24.1\%\)</span>. That looks tight, and within a single archive
+it is; but an earlier eighteen-session archive on the same machine
+contained a session that returned a <em>negative</em> saving, with the
+cached path running slower. We did not diagnose it. The result is
+consistent with external load on the machine during that session,
+which is the usual cause, but we did not instrument the run and
+cannot say so; it stands as an unexplained timing outlier. That is
+the point: the width of the extremes is itself a property of the
+particular run, and quoting it would present as a measured bound
+something that changed by a factor of several between two archives
+taken on one machine. The median and the quartiles reproduce across
+independent sets to within a percentage point; the minimum and
+maximum do not reproduce at all.
+Earlier drafts of this section quoted min-to-max intervals from three
+sessions and had to revise them three times, which is what that
+instability looks like from the inside. The evaluation count remains
+the robust part of the result — what it converts into depends on how
+much of a given fit is sampling, which varies with the galaxy and
+the configuration (reproduced by
+<code class="docutils literal notranslate"><span class="pre">benchmarks/draft_timings/run_draft_timings.py</span> <span class="pre">--sessions</span> <span class="pre">18</span></code>;
+measurement protocol in §1.6.5). Note that the <em>iteration</em> count is essentially
+unchanged (424 lazy against 423 classical, counted again on isoster
+1.5.3 for the pre-drafting review of 2026-12-03; the archive does not
+record it, and an earlier “414 against 414” here had no source). The saving is in sampling passes
+per iteration, not in shorter iteration sequences, and describing it
+as “fewer iterations” would misattribute where the time goes.</p>
+<p><strong>What it costs.</strong> This is the only change in §1.3.2 that is not a
+pure software-engineering optimization: it modifies the algorithm.
+Because a cached gradient differs slightly from the freshly evaluated
+one, each geometry update differs slightly, and the differences
+accumulate along the iteration trajectory. The converged output is
+therefore <strong>not</strong> identical to the classical path, and it is worth
+being precise about the size of the difference rather than asserting
+equivalence. Comparing <code class="docutils literal notranslate"><span class="pre">use_lazy_gradient=True</span></code> against <code class="docutils literal notranslate"><span class="pre">False</span></code> on
+the fit above, and on the same model at two other noise levels:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p><span class="math notranslate nohighlight">\(S/N\)</span></p></th>
+<th class="head"><p>median <span class="math notranslate nohighlight">\(\lvert\Delta\rvert / \sigma\)</span></p></th>
+<th class="head"><p>max <span class="math notranslate nohighlight">\(\lvert\Delta\rvert / \sigma\)</span></p></th>
+<th class="head"><p>max <span class="math notranslate nohighlight">\(\lvert\Delta x_0\rvert\)</span> (px)</p></th>
+<th class="head"><p>max <span class="math notranslate nohighlight">\(\lvert\Delta\mathrm{PA}\rvert\)</span> (rad)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>200</p></td>
+<td><p><span class="math notranslate nohighlight">\(5 \times 10^{-4}\)</span></p></td>
+<td><p>0.17</p></td>
+<td><p>0.0080</p></td>
+<td><p>0.0029</p></td>
+</tr>
+<tr class="row-odd"><td><p>50</p></td>
+<td><p><span class="math notranslate nohighlight">\(2 \times 10^{-3}\)</span></p></td>
+<td><p>2.0</p></td>
+<td><p>0.77</p></td>
+<td><p>0.022</p></td>
+</tr>
+<tr class="row-even"><td><p>10</p></td>
+<td><p><span class="math notranslate nohighlight">\(9 \times 10^{-3}\)</span></p></td>
+<td><p>2.5</p></td>
+<td><p>4.2</p></td>
+<td><p>0.087</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>(<span class="math notranslate nohighlight">\(\Delta\)</span> is the difference in a geometry parameter between the two
+modes; <span class="math notranslate nohighlight">\(\sigma\)</span> is that parameter’s own reported uncertainty on the
+same isophote. The first two columns aggregate over <span class="math notranslate nohighlight">\(x_0\)</span>, <span class="math notranslate nohighlight">\(y_0\)</span>,
+<span class="math notranslate nohighlight">\(\varepsilon\)</span> and PA. Every entry is a median across eighteen noise
+realisations of the same model — one per session, since the
+difference between two converged fits is fixed once the image is
+fixed, so a single realisation would report a spread of zero rather
+than no spread at all. Run-to-run variation in the tail is
+appreciable: across those realisations the <span class="math notranslate nohighlight">\(S/N = 50\)</span> maximum has an interquartile range of <span class="math notranslate nohighlight">\(1.1\)</span>–<span class="math notranslate nohighlight">\(3.0\)</span> and individual realisations range from <span class="math notranslate nohighlight">\(0.72\)</span> to <span class="math notranslate nohighlight">\(3.7\)</span>. The column to read is therefore the order of
+magnitude, not the digits.)</p>
+<p>The pattern is the honest summary of the trade. For the overwhelming
+majority of isophotes the two modes agree to a small fraction of the
+fitted uncertainty — the median disagreement stays below one percent
+of <span class="math notranslate nohighlight">\(\sigma\)</span> at every noise level tested. But the <em>tail</em> grows sharply
+as the data get noisier: at <span class="math notranslate nohighlight">\(S/N = 200\)</span> the worst isophote in the
+sequence moves by about a fifth of its own uncertainty, while at
+<span class="math notranslate nohighlight">\(S/N = 10\)</span> it moves by more than <span class="math notranslate nohighlight">\(2\sigma\)</span> and its centre by a few
+pixels. This is the expected behaviour rather than a defect: the
+low-gradient, low-SNR regime is exactly where a cached gradient is
+least representative and where the geometry update is most sensitive
+to it. It does mean that the lazy gradient should be understood as a
+<em>fast approximation</em> rather than an exact reformulation, and that a
+user pursuing per-isophote geometry in the LSB outskirts — the regime
+of §1.4.3 — has a defensible reason to set
+<code class="docutils literal notranslate"><span class="pre">use_lazy_gradient=False</span></code> and pay the roughly 27% surcharge.</p>
+</section>
+<section id="shared-sampling-stack">
+<h3>Shared sampling stack<a class="headerlink" href="#shared-sampling-stack" title="Link to this heading">¶</a></h3>
+<p>The fourth change addresses the duplicated-sampling-path pattern of
+the classical Python implementations. ISOSTER has one sampling
+module (<code class="docutils literal notranslate"><span class="pre">isoster/sampling.py</span></code>) that exposes one entry point
+(<code class="docutils literal notranslate"><span class="pre">extract_isophote_data</span></code>) and one return type (<code class="docutils literal notranslate"><span class="pre">IsophoteData</span></code>). Both
+sampling callers route through it:</p>
+<ul class="simple">
+<li><p><strong>Regular fitting</strong> (<code class="docutils literal notranslate"><span class="pre">isoster/fitting.py</span></code>) calls it for the
+gradient rings and, on every path other than the default compiled
+iteration of §1.3.2 (whose read uses the same coordinates and
+interpolation inside the compiled call), on each iteration of each
+isophote.</p></li>
+<li><p><strong>Forced photometry extraction</strong> (<code class="docutils literal notranslate"><span class="pre">extract_forced_photometry</span></code> in
+the same module) calls it once per template isophote with the
+template geometry held fixed.</p></li>
+</ul>
+<p>2-D model reconstruction (<code class="docutils literal notranslate"><span class="pre">isoster/model.py</span></code>) is the exception, and
+naming it matters because the earlier version of this section
+claimed it as a third caller. It does not sample along elliptical
+paths at all: it solves the opposite problem. Sampling asks “what is
+the image intensity at these <span class="math notranslate nohighlight">\(N\)</span> points on this ellipse”; model
+reconstruction asks “what intensity does the fitted model assign to
+every pixel in this grid”, which it answers by determining each
+pixel’s semi-major-axis coordinate under the locally interpolated
+geometry and evaluating a radial interpolant of the fitted
+intensities there. That is a different operation with a different
+kernel (<code class="docutils literal notranslate"><span class="pre">scipy.interpolate.interp1d</span></code> over the isophote list, not
+<code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code> over the image), so it neither shares the sampling
+stack’s mask and boundary conventions nor inherits its
+optimizations. Each pixel’s semi-major-axis coordinate is solved to
+<code class="docutils literal notranslate"><span class="pre">radius_tolerance</span></code> (<span class="math notranslate nohighlight">\(10^{-4}\,\mathrm{px}\)</span> by default since 1.2.2) by
+a few fixed-point steps, with bisection (since 1.2.1) for the pixels
+those steps leave unsolved where the geometry twists quickly, and a
+harmonic order is drawn on a ring only where its amplitude
+signal-to-noise reaches <code class="docutils literal notranslate"><span class="pre">harmonic_min_snr</span></code> (2 by default, since
+1.2.0).</p>
+<p>A bug fix to mask treatment, a change to the boundary-handling
+convention, or an optimization to the coordinate-construction
+arithmetic therefore lands once and benefits both <em>sampling</em>
+callers. The half-pixel offset convention is enforced in one place
+for them. The sampling output schema — what <code class="docutils literal notranslate"><span class="pre">IsophoteData</span></code> carries —
+is the same wherever sampling happens.</p>
+<p>This is a software-engineering argument, not directly an
+algorithmic-speed argument. Its one concrete performance consequence
+is that optimizations to the shared sampling stack amortize across
+both sampling callers; in particular, the
+vectorized-<code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code> choice automatically benefits forced
+photometry in addition to regular fitting, which is significant
+because forced photometry is the dominant workflow in multi-band
+survey pipelines. Separately, the multi-band
+extension (§1.4.5) was buildable as a parallel module precisely
+because the single-band sampling stack was self-contained: the
+multi-band path imports the low-level coordinate helpers without
+having to also inherit the sampling callers’ historical
+peculiarities.</p>
+</section>
+</section>
+<section id="algorithmic-complexity-and-where-it-goes">
+<span id="133-algorithmic-complexity-and-where-it-goes"></span><h2>§1.3.3 Algorithmic complexity and where it goes<a class="headerlink" href="#algorithmic-complexity-and-where-it-goes" title="Link to this heading">¶</a></h2>
+<p>The four choices in §1.3.2 do not change the asymptotic complexity
+of the algorithm — they reduce the constant factors. It is worth
+naming the asymptotic structure explicitly so that the speed argument
+can be quantified later without ambiguity.</p>
+<p>Per-isophote cost is dominated by two terms. The sampling step
+performs <span class="math notranslate nohighlight">\(N = \max(64, \lfloor 2\pi a \rfloor)\)</span> interpolations (inside
+the compiled ring iteration, or through one <code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code> call on
+the reference path), costing <span class="math notranslate nohighlight">\(\mathrm{O}(N)\)</span> in image-area
+terms and <span class="math notranslate nohighlight">\(\mathrm{O}(1)\)</span> in the Python interpreter. The linear-system
+solve is <span class="math notranslate nohighlight">\(\mathrm{O}(p^2 N)\)</span> where <span class="math notranslate nohighlight">\(p\)</span> is the number of fit
+parameters (five for the geometry-only fit, <span class="math notranslate nohighlight">\(5 + 2L\)</span> for an extended
+ISOFIT fit with <span class="math notranslate nohighlight">\(L\)</span> higher orders, and <span class="math notranslate nohighlight">\(B + 4 + 2L\)</span> for a multi-band
+joint fit with <span class="math notranslate nohighlight">\(B\)</span> bands; see §1.4.1 and §1.4.5). Both terms are
+linear in <span class="math notranslate nohighlight">\(N\)</span>, so per-isophote cost is asymptotically linear in the
+semi-major axis <span class="math notranslate nohighlight">\(a\)</span> and effectively independent of image area beyond
+what enters through <code class="docutils literal notranslate"><span class="pre">map_coordinates</span></code>’ interpolation kernel.</p>
+<p>Image-level cost is the per-isophote cost summed over the inward and
+outward growth loops. Let <span class="math notranslate nohighlight">\(K\)</span> be the number of isophotes (typically
+of order 50 in a geometric-stepping fit from <span class="math notranslate nohighlight">\(a_0 = 10\,\mathrm{px}\)</span>
+to <span class="math notranslate nohighlight">\(a_\max = 200\,\mathrm{px}\)</span> with <code class="docutils literal notranslate"><span class="pre">astep</span> <span class="pre">=</span> <span class="pre">0.1</span></code>), and let
+<span class="math notranslate nohighlight">\(\overline{m}\)</span> be the average per-isophote iteration count.
+Worst-case total cost is
+<span class="math notranslate nohighlight">\(\mathrm{O}(K \cdot \overline{m} \cdot N_\max)\)</span> where <span class="math notranslate nohighlight">\(N_\max\)</span> is the
+sample count at the largest SMA. In practice <span class="math notranslate nohighlight">\(\overline{m}\)</span> is well
+below the configured <code class="docutils literal notranslate"><span class="pre">maxit</span></code> because most isophotes converge in
+under twenty iterations, and the lazy-gradient optimization makes
+<span class="math notranslate nohighlight">\(\overline{m}\)</span> matter less because each additional iteration costs
+just one sampling pass rather than two.</p>
+<p>The two consequences worth pointing out:</p>
+<ul class="simple">
+<li><p><strong>Image area enters once per fit, through the cubic prefilter.</strong>
+A ring read touches only a small neighborhood (<span class="math notranslate nohighlight">\(k+1\)</span> pixels per
+dimension for a <span class="math notranslate nohighlight">\(k\)</span>-th order spline) around each of the <span class="math notranslate nohighlight">\(N\)</span> sample
+points, so the pixel reads per isophote are <span class="math notranslate nohighlight">\(\mathrm{O}(N \cdot k^2)\)</span>
+and do not grow with the image. The default cubic read (since
+1.1.0) first prefilters the whole image into spline coefficients,
+once per fit, and that step is proportional to the image area:
+about 20 ms per megapixel, measured when the cubic read became the
+default (round-2 combined summary record of 2026-10-11, isoster
+1.1.0; §1.6.5 gives its size on the timing fixture). The fit time
+is therefore the ring work, which scales with the number of
+isophotes and the typical semi-major axis, plus this constant
+per-image term: a small galaxy fitted inside a full survey frame
+pays for the frame. A bilinear read
+(<code class="docutils literal notranslate"><span class="pre">sampling_interpolation=&quot;bilinear&quot;</span></code>) has no prefilter.</p></li>
+<li><p><strong>Sampling density and ISOFIT cost.</strong> The user-facing knobs that
+most strongly affect runtime are <code class="docutils literal notranslate"><span class="pre">astep</span></code> (geometric SMA step,
+which sets <span class="math notranslate nohighlight">\(K\)</span>) and the harmonic-fit configuration (which sets
+<span class="math notranslate nohighlight">\(p\)</span>, and therefore the LAPACK solve cost). The ISOFIT path with
+<code class="docutils literal notranslate"><span class="pre">harmonic_orders=[3,</span> <span class="pre">4]</span></code> carries <span class="math notranslate nohighlight">\(p = 9\)</span> rather than <span class="math notranslate nohighlight">\(p = 5\)</span>,
+raising the solve cost by a constant factor that the benchmark
+chapters quantify in absolute terms.</p></li>
+</ul>
+<p>The point of this complexity sketch is not to predict wall time but
+to clarify which knobs in <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> are the runtime-relevant
+ones. The benchmark chapters then quantify the constants.</p>
+</section>
+<section id="correctness-guarantees-alongside-speed">
+<span id="134-correctness-guarantees-alongside-speed"></span><h2>§1.3.4 Correctness guarantees alongside speed<a class="headerlink" href="#correctness-guarantees-alongside-speed" title="Link to this heading">¶</a></h2>
+<p>The performance argument is only useful if the faster code computes
+the same thing as the slower code where the algorithm overlaps.
+ISOSTER provides three guarantees that together establish this:</p>
+<ol class="arabic simple">
+<li><p><strong>Plain OLS path when <code class="docutils literal notranslate"><span class="pre">variance_map</span> <span class="pre">=</span> <span class="pre">None</span></code>.</strong> The
+weighted-least-squares (WLS) machinery introduced in §1.4.2 is
+only engaged when the user supplies a variance map; in its
+absence, the five-term fit is the ordinary unweighted
+least-squares fit used by every classical implementation. The
+compiled ring iteration (since 1.4.1) solves its normal equations
+directly and hands a ring the mask has reduced to a short arc,
+where that squares an already poor condition number, back to
+NumPy’s SVD-based least-squares driver on the design matrix
+itself; the two agree to <span class="math notranslate nohighlight">\(10^{-14}\)</span> of the scatter on the same
+samples. The configuration flag is therefore binary at the
+algorithm-correctness level: <code class="docutils literal notranslate"><span class="pre">variance_map</span></code> is either supplied
+(WLS) or it is not (OLS), and the two paths share no mutable
+state.</p></li>
+<li><p><strong>Round-trip serialization preserves the fit and its
+configuration.</strong> Saving a fit through
+<code class="docutils literal notranslate"><span class="pre">isophote_results_to_fits</span></code> and reading it back through
+<code class="docutils literal notranslate"><span class="pre">isophote_results_from_fits</span></code> recovers the per-isophote values and
+reconstructs an <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> whose fields match the original;
+the same holds for the ASDF writer–reader pair, and the <code class="docutils literal notranslate"><span class="pre">META</span></code>
+HDU carries the top-level result keys that are neither
+per-isophote nor configuration fields so that they survive too.
+Because the <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code> HDU records the <em>resolved</em> configuration —
+every field, including those the user left at their default — the
+settings need never be supplied out of band, and a default that
+changes between releases cannot silently alter the meaning of an
+existing file. What we claim is reproducibility of the
+<em>configuration</em>, not of the fit from the file alone: the file
+contains neither the image, the mask nor the variance map, and
+reproducing the numbers additionally depends on the ISOSTER
+version, the host LAPACK, and whether the Numba kernels were
+available.</p></li>
+<li><p><strong>Regression-test coverage of the fast paths.</strong> The test suite
+pins the small Numba kernels against their NumPy fallbacks
+element-by-element — design-matrix construction, ellipse
+coordinates, harmonic-model evaluation, and the
+eccentric-anomaly conversion — including the degenerate and
+high-ellipticity cases where the two implementations would be
+most likely to diverge, and compares the compiled ring iteration
+(1.4.1), the compiled multi-band routines (1.5.x) and the
+compiled intensity-error kernel (1.6.0) with the separate
+functions they replace, to rounding rather than bit for bit. Serialization round-trips, the
+stop-code contract, and the per-feature behaviour of each
+configuration flag are covered at the per-SMA dictionary level on
+synthetic galaxies generated deterministically from seeded
+factories rather than from stored reference files. The suite is
+run locally (<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">pytest</span> <span class="pre">tests/</span></code>); the repository’s automated
+workflow runs the documentation number checkers and the docs
+build, not the test suite.</p></li>
+</ol>
+<p>Two things §1.3.4 deliberately does <em>not</em> claim. It does not claim a
+specific numerical-agreement number with <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>,
+<code class="docutils literal notranslate"><span class="pre">Isofit</span></code>, or <code class="docutils literal notranslate"><span class="pre">AutoProf</span></code>; those are quantitative empirical questions
+that the benchmark chapters answer on representative samples. And it
+does not claim that every fast path is output-identical to its slow
+counterpart. Vectorized sampling and the shared sampling stack
+compute the same numbers as the implementations they replace; the
+compiled ring iteration computes them to rounding (a whole fit agrees
+with the separate functions to a median of <span class="math notranslate nohighlight">\(10^{-13}\)</span> of the reported
+errors; <code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-02-speed-review.md</span></code>). The
+lazy gradient does not, by construction, and §1.3.2 quantifies the
+difference rather than asserting it away.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.4.1-eccentric-anomaly-isofit.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.2-implementation-overview.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.2 Implementation overview</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.3 Why ISOSTER is fast</a><ul>
+<li><a class="reference internal" href="#where-python-predecessors-spend-their-time">§1.3.1 Where Python predecessors spend their time</a></li>
+<li><a class="reference internal" href="#what-isoster-does-differently">§1.3.2 What ISOSTER does differently</a><ul>
+<li><a class="reference internal" href="#vectorized-path-based-sampling">Vectorized path-based sampling</a></li>
+<li><a class="reference internal" href="#numba-accelerated-inner-kernels">Numba-accelerated inner kernels</a></li>
+<li><a class="reference internal" href="#lazy-gradient-evaluation">Lazy gradient evaluation</a></li>
+<li><a class="reference internal" href="#shared-sampling-stack">Shared sampling stack</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#algorithmic-complexity-and-where-it-goes">§1.3.3 Algorithmic complexity and where it goes</a></li>
+<li><a class="reference internal" href="#correctness-guarantees-alongside-speed">§1.3.4 Correctness guarantees alongside speed</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

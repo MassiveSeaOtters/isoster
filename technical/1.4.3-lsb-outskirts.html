@@ -1,0 +1,961 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.4.4 Robustness primitives for batch and survey pipelines" href="1.4.4-batch-robustness.html"><link rel="prev" title="§1.4.2 Variance-aware fitting" href="1.4.2-variance-aware-fitting.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.4.3 Low-surface-brightness outskirt strategy - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="low-surface-brightness-outskirt-strategy">
+<span id="143-low-surface-brightness-outskirt-strategy"></span><h1>§1.4.3 Low-surface-brightness outskirt strategy<a class="headerlink" href="#low-surface-brightness-outskirt-strategy" title="Link to this heading">¶</a></h1>
+<p>The fitting of galaxy isophotes in the low-surface-brightness (LSB)
+regime — at radii where the galaxy intensity has dropped to within a
+factor of a few of the sky noise — is a different problem from the
+fitting of inner isophotes, even though the algorithm is nominally
+unchanged. Three things go wrong simultaneously. The radial intensity
+gradient <span class="math notranslate nohighlight">\(dI/da\)</span> shrinks toward the photon-noise floor, so the
+geometry-update step (which divides each harmonic amplitude by
+<span class="math notranslate nohighlight">\(dI/da\)</span>) becomes unstable: small numerator noise produces large
+denominator-amplified geometry corrections. The harmonic-fit
+residual RMS drops below the sky noise per sample, so the convergence
+criterion <span class="math notranslate nohighlight">\(|a_\max| &lt; c \cdot S(a) \cdot \sigma_\mathrm{eff}\)</span> (with
+the SMA-dependent scale factor <span class="math notranslate nohighlight">\(S(a)\)</span> of §1.1) would let the
+solver chase noise-induced asymmetries indefinitely unless the user
+sets the background noise <span class="math notranslate nohighlight">\(\sigma_\mathrm{bg}\)</span>, which floors the
+scatter at <span class="math notranslate nohighlight">\(\max(\sigma, \sigma_\mathrm{bg})\)</span> (§1.1; 1.6.0, and
+off by default). And contaminants —
+faint companions, scattered light, diffuse intracluster light, a
+bright source’s extended PSF wings — that were negligible in the
+inner high-<span class="math notranslate nohighlight">\(S/N\)</span> region now contribute fractional intensity
+perturbations of order unity to the isophote, biasing the
+geometry-update direction.</p>
+<p>The textbook solution is to fix the geometry — center, ellipticity,
+position angle — at some user-chosen SMA and let the outer isophotes
+be evaluated as forced photometry on that fixed geometry. This works
+but is harsh in two ways. The transition SMA is set by hand, which
+is a per-galaxy parameter that scales poorly to survey samples; and
+the transition is binary, with no graceful degradation between the
+fully-free inner fit and the fully-fixed outer extraction. ISOSTER
+introduces two complementary features that together replace the
+hand-tuned transition with an adaptive one. The <em>outer
+regularization</em> is a soft mechanism: on every outward ring it
+shrinks each geometry step by an amount set by how well that ring’s
+own data can measure the parameter, negligibly where the ring is
+bright and strongly where it is lost in the noise. It runs
+in every outward iteration and never freezes anything. The <em>automatic LSB geometry lock</em> is a
+hard mechanism: a one-way state-machine triggered by per-isophote
+gradient diagnostics that, once committed, freezes the geometry to
+the last clean isophote and runs the remaining outward growth as
+forced extraction with a robust integrator. The two features are
+independent — either can be used alone — but they are designed to
+compose: the soft regularization runs in the pre-lock phase and has
+nothing left to act on once the hard lock has fixed the geometry.</p>
+<p>This section explains both features and their composition. We
+focus on the algorithmic and implementation details; the empirical
+performance of the strategy across many galaxies belongs to the
+benchmark chapters.</p>
+<section id="soft-outer-regularization">
+<span id="1431-soft-outer-regularization"></span><h2>§1.4.3.1 Soft outer regularization<a class="headerlink" href="#soft-outer-regularization" title="Link to this heading">¶</a></h2>
+<section id="motivation-and-design">
+<h3>Motivation and design<a class="headerlink" href="#motivation-and-design" title="Link to this heading">¶</a></h3>
+<p>In the inner high-<span class="math notranslate nohighlight">\(S/N\)</span> region every ring measures its own geometry
+well, and the fit needs no help. In the outer LSB region the same
+harmonic fit on a much noisier signal gives a much larger
+uncertainty on each geometry parameter, and the geometry begins to
+wander from ring to ring. Part of that wander is noise: a random
+harmonic amplitude divided by a small gradient. Part of it can be
+real signal from something that is not the galaxy: contaminants pull
+the center toward themselves. The two parts need different cures,
+and the soft regularization addresses the first one only.</p>
+<p>The design asks one question of each ring and each parameter: <em>can
+this ring measure this parameter to a useful precision?</em> If it can,
+the step is left alone. If it cannot, the step is shrunk, and the
+ring stays close to the ring before it. Nothing else enters: no
+radius at which the mechanism switches on, and no reference geometry
+toward which the outer rings are pulled.</p>
+</section>
+<section id="the-rule">
+<h3>The rule<a class="headerlink" href="#the-rule" title="Link to this heading">¶</a></h3>
+<p>On every iteration of an outward ring, let <span class="math notranslate nohighlight">\(\sigma_\mathrm{amp}\)</span> be
+the <span class="math notranslate nohighlight">\(1\sigma\)</span> error of a geometry harmonic amplitude on the ring:
+the square root of the mean of the four variances of
+<span class="math notranslate nohighlight">\(A_1, B_1, A_2, B_2\)</span>, in image flux units. Under WLS it is read from
+the exact covariance of the harmonic fit; under OLS the matrix
+<span class="math notranslate nohighlight">\((A^\mathsf{T} A)^{-1}\)</span> is scaled by the scatter of the ring about
+its fitted harmonic model. Let <span class="math notranslate nohighlight">\(c_g\)</span> be the coefficient that
+converts a harmonic amplitude into a step of geometry parameter <span class="math notranslate nohighlight">\(g\)</span>
+— for example <span class="math notranslate nohighlight">\(c = (1 - \varepsilon)/(dI/da)\)</span> for the minor-axis
+center term and <span class="math notranslate nohighlight">\(c = 2(1-\varepsilon)/(a \cdot dI/da)\)</span> for the
+ellipticity term; every <span class="math notranslate nohighlight">\(c_g\)</span> scales as <span class="math notranslate nohighlight">\(1/(dI/da)\)</span>. Then</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\sigma_g = |c_g| \, \sigma_\mathrm{amp}\]</div>
+</div>
+<p>is the <span class="math notranslate nohighlight">\(1\sigma\)</span> uncertainty of parameter <span class="math notranslate nohighlight">\(g\)</span> on this ring, in
+pixels for the center, dimensionless for the ellipticity and in
+radians for the position angle. It is compared with a <em>tolerance</em>
+<span class="math notranslate nohighlight">\(\tau_g\)</span> in the same units (config field <code class="docutils literal notranslate"><span class="pre">outer_reg_tolerance</span></code>;
+defaults <span class="math notranslate nohighlight">\(0.05\,a\)</span> for the center, <span class="math notranslate nohighlight">\(0.05\)</span> for the ellipticity,
+<span class="math notranslate nohighlight">\(0.1\,\mathrm{rad}\)</span> for the position angle), and the step is shrunk
+by</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\alpha_g
+= \frac{\lambda \, (\sigma_g / \tau_g)^2}
+       {1 + \lambda \, (\sigma_g / \tau_g)^2},
+\qquad
+\Delta g_\mathrm{damped} = (1 - \alpha_g) \, \Delta g ,\]</div>
+</div>
+<p>with <span class="math notranslate nohighlight">\(\lambda\)</span> the strength (<code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span></code>, default <span class="math notranslate nohighlight">\(3\)</span>).
+The tolerance has three keys — <code class="docutils literal notranslate"><span class="pre">&quot;center&quot;</span></code>, covering both center
+axes, <code class="docutils literal notranslate"><span class="pre">&quot;eps&quot;</span></code>, and <code class="docutils literal notranslate"><span class="pre">&quot;pa&quot;</span></code> — with the same defaults in single-band
+and multi-band fits; an infinite tolerance gives <span class="math notranslate nohighlight">\(\sigma_g/\tau_g = 0\)</span>
+and leaves that parameter undamped. The closed form has
+<span class="math notranslate nohighlight">\(\alpha_g \in [0, 1)\)</span>, so the damped update keeps its direction and
+never overshoots. A ring whose uncertainty equals the tolerance has
+its step cut to a quarter at the default strength; a ring ten times
+more precise than the tolerance keeps <span class="math notranslate nohighlight">\(97\%\)</span> of it.</p>
+<p>Three properties follow.</p>
+<p><em>The fit does not depend on the image’s flux units.</em> Multiplying the
+image by a constant multiplies <span class="math notranslate nohighlight">\(\sigma_\mathrm{amp}\)</span> and <span class="math notranslate nohighlight">\(dI/da\)</span> by
+the same constant, so <span class="math notranslate nohighlight">\(\sigma_g\)</span> is unchanged, and <span class="math notranslate nohighlight">\(\tau_g\)</span> carries
+no flux units. Measured on an exponential mock, scaling the image by
+<span class="math notranslate nohighlight">\(10^{-3}\)</span> and <span class="math notranslate nohighlight">\(10^{3}\)</span> changes no geometry value by more than
+<span class="math notranslate nohighlight">\(4.2 \times 10^{-14}\)</span>.</p>
+<p><em>No onset radius is needed.</em> A bright ring has
+<span class="math notranslate nohighlight">\(\sigma_g \ll \tau_g\)</span> at any radius and is left free. An optional
+logistic ramp in SMA can still multiply the strength
+(<code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_sma_width</span></code>; default <code class="docutils literal notranslate"><span class="pre">None</span></code>, no
+ramp), for users who want the inner rings to be exactly those of the
+free fit.</p>
+<p><em>The tolerances shift the transition.</em> The ratio <span class="math notranslate nohighlight">\(\sigma_g/\tau_g\)</span>
+passes through unity where the ring stops measuring the parameter to
+within its tolerance, so a smaller tolerance moves the damping of
+that parameter to brighter rings and a larger one to fainter rings.
+The tolerance is the only per-parameter setting. (The behaviour away
+from the default tolerances has not been checked with a sweep.)</p>
+</section>
+<section id="what-was-removed-in-1-3-0-and-why">
+<span id="what-was-removed-in-130-and-why"></span><h3>What was removed in 1.3.0, and why<a class="headerlink" href="#what-was-removed-in-1-3-0-and-why" title="Link to this heading">¶</a></h3>
+<p>Up to 1.2.4 the shrinkage factor was
+<span class="math notranslate nohighlight">\(\lambda w_g c_g^2 / (1 + \lambda w_g c_g^2)\)</span>: a Tikhonov-style
+factor with the bare coefficient <span class="math notranslate nohighlight">\(c_g\)</span> in place of the ratio
+<span class="math notranslate nohighlight">\(\sigma_g/\tau_g\)</span>. Because <span class="math notranslate nohighlight">\(c_g \propto 1/(dI/da)\)</span> in image units,
+<span class="math notranslate nohighlight">\(\lambda w_g c_g^2\)</span> carried units of <span class="math notranslate nohighlight">\(1/\mathrm{flux}^2\)</span>, and the
+same strength damped harder on an image stored in small flux units.
+On a mock, multiplying the image by <span class="math notranslate nohighlight">\(1000\)</span> moved the fitted center
+by <span class="math notranslate nohighlight">\(0.20\)</span> px. On Legacy Survey images (nanomaggies) the default
+froze the geometry far inside the onset radius, and the model built
+from the fit lost the inner-zone residual against the free fit on
+<span class="math notranslate nohighlight">\(98\%\)</span> of 200 galaxies. In the LSB regime the factor saturated for
+any weight a user would type, so the weights acted as a switch
+rather than a dial, which is why the multi-band default was once
+<span class="math notranslate nohighlight">\(\{1, 0, 0\}\)</span>. The per-parameter weights <span class="math notranslate nohighlight">\(w_g\)</span> (<code class="docutils literal notranslate"><span class="pre">outer_reg_weights</span></code>)
+were removed in 1.3.0 as well: in the new rule a weight would only
+rescale the tolerance, <span class="math notranslate nohighlight">\(\tau_g \to \tau_g/\sqrt{w_g}\)</span>, so the two
+settings would do the same job.</p>
+<p>Two further mechanisms pulled the outer rings toward one <em>inner
+reference geometry</em>, a flux-weighted mean of the inner rings: a
+direct pull in the step (<code class="docutils literal notranslate"><span class="pre">outer_reg_mode='solver'</span></code>), and a penalty
+on the distance from the reference in the choice of which iteration
+of a ring is recorded. Galaxies change ellipticity and position
+angle with radius, and one fixed reference contradicts that. On
+mocks with a known answer the pull made the ellipticity errors
+<span class="math notranslate nohighlight">\(1.4\)</span> to <span class="math notranslate nohighlight">\(3.6\)</span> times those of the free fit in every zone and every
+variant tried, and the iteration-choice penalty turned a faint-zone
+gain in ellipticity (<span class="math notranslate nohighlight">\(0.80\)</span> of the free fit’s error) into a loss
+(<span class="math notranslate nohighlight">\(1.21\)</span>). Both were removed, with the options <code class="docutils literal notranslate"><span class="pre">outer_reg_mode</span></code> and
+<code class="docutils literal notranslate"><span class="pre">outer_reg_ref_sma_factor</span></code> and the result keys that carried the
+reference.</p>
+</section>
+<section id="measured-effect">
+<h3>Measured effect<a class="headerlink" href="#measured-effect" title="Link to this heading">¶</a></h3>
+<p>On mocks with a known answer (93 Huang2013 galaxies with the pixel
+noise multiplied by 5), the default strength reduces the rms errors
+of ellipticity and position angle in the faint zone to <span class="math notranslate nohighlight">\(0.62\)</span> and
+<span class="math notranslate nohighlight">\(0.56\)</span> of the free fit’s, and to <span class="math notranslate nohighlight">\(0.94\)</span> and <span class="math notranslate nohighlight">\(0.98\)</span> in the bright
+zone. On 200 SGA-2020 galaxies it changes the image residual by no
+more than two fits that should agree already differ, and reduces the
+median outer wander of the center from <span class="math notranslate nohighlight">\(6.47\)</span> to <span class="math notranslate nohighlight">\(4.67\)</span> px, of the
+ellipticity from <span class="math notranslate nohighlight">\(0.082\)</span> to <span class="math notranslate nohighlight">\(0.059\)</span>, and of the position angle from
+<span class="math notranslate nohighlight">\(9.11^\circ\)</span> to <span class="math notranslate nohighlight">\(6.17^\circ\)</span>. The full tables, including the
+comparison with a flux-independent rule that ignores the noise, are
+in <code class="docutils literal notranslate"><span class="pre">docs/08-outer-regularization.md</span></code>.</p>
+<p>One side effect on convergence should be stated. Enabling
+<code class="docutils literal notranslate"><span class="pre">use_outer_center_regularization</span></code> automatically sets
+<code class="docutils literal notranslate"><span class="pre">geometry_convergence=True</span></code> (with a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code>), because a damped
+step otherwise rarely meets the harmonic criterion and the fit would
+run to <code class="docutils literal notranslate"><span class="pre">maxit</span></code> on many outer rings. With that switch on, a ring also
+receives stop code 0 when its geometry changes by less than
+<code class="docutils literal notranslate"><span class="pre">geometry_tolerance</span></code> on <code class="docutils literal notranslate"><span class="pre">geometry_stable_iters</span></code> consecutive
+iterations (§1.4.6.1).</p>
+</section>
+</section>
+<section id="hard-automatic-lsb-geometry-lock">
+<span id="1432-hard-automatic-lsb-geometry-lock"></span><h2>§1.4.3.2 Hard automatic LSB geometry lock<a class="headerlink" href="#hard-automatic-lsb-geometry-lock" title="Link to this heading">¶</a></h2>
+<p>The soft regularization is a <em>gentle</em> mechanism that scales with
+the noise of each ring; it does not enforce a hard upper bound on how
+far the geometry can drift, and it does not act on a drift that the
+data report with confidence. For deep enough LSB tails the soft
+regularization is insufficient on its own, and the algorithm needs
+a <em>hard</em> mechanism that freezes the geometry once the per-isophote
+diagnostics indicate that the fit has crossed into a regime where
+free fitting is no longer scientifically meaningful.</p>
+<section id="trigger-detector-and-debouncing">
+<h3>Trigger detector and debouncing<a class="headerlink" href="#trigger-detector-and-debouncing" title="Link to this heading">¶</a></h3>
+<p>The detector runs after each outward isophote has converged (or
+failed to converge) and inspects three per-isophote quantities:
+the radial gradient <span class="math notranslate nohighlight">\(\widehat{dI/da}\)</span>, the gradient uncertainty
+<span class="math notranslate nohighlight">\(\sigma_{dI/da}\)</span>, and the stop code. The relative gradient error</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\rho = \frac{\sigma_{dI/da}}{\left|\widehat{dI/da}\right|}\]</div>
+</div>
+<p>is the primary trigger. The detector flags the isophote as
+triggered when <span class="math notranslate nohighlight">\(\rho\)</span> exceeds a user-configurable
+threshold <span class="math notranslate nohighlight">\(\rho_\mathrm{trig}\)</span> (config field
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_maxgerr</span></code>, default <span class="math notranslate nohighlight">\(0.30\)</span>), when the gradient is
+non-negative (<span class="math notranslate nohighlight">\(\widehat{dI/da} \ge 0\)</span> — an unphysical flat or
+rising profile at this point in the fit), or when the isophote
+ended
+with stop code <span class="math notranslate nohighlight">\(-1\)</span> (a gradient-related failure). The threshold <span class="math notranslate nohighlight">\(\rho_\mathrm{trig}
+= 0.30\)</span> is deliberately tighter than the per-isophote gradient
+acceptability threshold <span class="math notranslate nohighlight">\(\rho_\mathrm{accept} = 0.50\)</span> (config
+<code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>) that produces stop code <span class="math notranslate nohighlight">\(-1\)</span> on its own. This is the
+key design choice: the lock detector fires <em>before</em> the gradient
+checks start failing rings. A failed ring (code <span class="math notranslate nohighlight">\(-1\)</span>) does not stop
+the outward growth, which continues to <code class="docutils literal notranslate"><span class="pre">maxsma</span></code> in any case, but
+its geometry is not passed on, so without the lock the outskirts
+fill with failed rings seeded from the last accepted one; the lock
+commits while there are still clean isophotes upstream to anchor
+to.</p>
+<p>Single isolated triggers are not sufficient to commit the lock. A
+faint companion intersected by a single isophote, an interpolation
+artefact along one ellipse, or a transient noise spike can produce
+a one-off elevated <span class="math notranslate nohighlight">\(\rho\)</span> without indicating that the LSB
+transition has actually been reached. The detector therefore
+<em>debounces</em> the trigger: <span class="math notranslate nohighlight">\(N_\mathrm{deb}\)</span> consecutive outward
+isophotes (config field <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_debounce</span></code>, default <span class="math notranslate nohighlight">\(2\)</span>)
+must all be triggered for the lock to commit. A clean isophote
+appearing in the streak resets the counter to zero. The debounce
+default of <span class="math notranslate nohighlight">\(2\)</span> means that two consecutive bad isophotes are
+required, which empirically distinguishes a genuine LSB transition
+(where the gradient diagnostics break down monotonically as
+<span class="math notranslate nohighlight">\(a\)</span> grows) from isolated isophote failures.</p>
+</section>
+<section id="anchor-selection-and-the-locked-clone">
+<h3>Anchor selection and the locked clone<a class="headerlink" href="#anchor-selection-and-the-locked-clone" title="Link to this heading">¶</a></h3>
+<p>When the debounce streak reaches <span class="math notranslate nohighlight">\(N_\mathrm{deb}\)</span>, the lock commits.
+The locked-anchor isophote is <em>not</em> the most recent triggered
+isophote (whose geometry may already have drifted); it is the
+<em>last clean isophote before the streak began</em>. Concretely, if the
+streak occupies indices <span class="math notranslate nohighlight">\(k, k+1, \ldots, k + N_\mathrm{deb} - 1\)</span>
+in the outward growth list, the anchor is isophote <span class="math notranslate nohighlight">\(k - 1\)</span>. Its
+geometry <span class="math notranslate nohighlight">\((x_0^\star, y_0^\star, \varepsilon^\star,
+\mathrm{PA}^\star)\)</span> is the geometry that will be enforced on every
+subsequent outward isophote.</p>
+<p>The lock is implemented as a <em>cloned configuration</em>. In outline
+(the helper is <code class="docutils literal notranslate"><span class="pre">_build_locked_cfg</span></code> in <code class="docutils literal notranslate"><span class="pre">isoster/driver.py</span></code>):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">locked_config</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">model_copy</span><span class="p">(</span>
+    <span class="n">deep</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">update</span><span class="o">=</span><span class="p">{</span>
+        <span class="s2">&quot;x0&quot;</span><span class="p">:</span> <span class="n">anchor</span><span class="p">[</span><span class="s2">&quot;x0&quot;</span><span class="p">],</span> <span class="s2">&quot;y0&quot;</span><span class="p">:</span> <span class="n">anchor</span><span class="p">[</span><span class="s2">&quot;y0&quot;</span><span class="p">],</span>
+        <span class="s2">&quot;eps&quot;</span><span class="p">:</span> <span class="n">anchor</span><span class="p">[</span><span class="s2">&quot;eps&quot;</span><span class="p">],</span> <span class="s2">&quot;pa&quot;</span><span class="p">:</span> <span class="n">anchor</span><span class="p">[</span><span class="s2">&quot;pa&quot;</span><span class="p">],</span>
+        <span class="s2">&quot;fix_center&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">&quot;fix_pa&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">&quot;fix_eps&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="s2">&quot;integrator&quot;</span><span class="p">:</span> <span class="n">config</span><span class="o">.</span><span class="n">lsb_auto_lock_integrator</span><span class="p">,</span>
+        <span class="s2">&quot;lsb_sma_threshold&quot;</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>   <span class="c1"># no adaptive switch on the clone</span>
+        <span class="s2">&quot;lsb_auto_lock&quot;</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>      <span class="c1"># the clone does not re-detect</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>(One <code class="docutils literal notranslate"><span class="pre">update</span></code> rather than one assignment per field: since 1.6.0 the
+config validates every assignment, and the intermediate state with
+<code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code> while <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock</span></code> is still on is rejected.)</p>
+<p>and the subsequent outward isophotes are fit with the locked
+clone. Three concrete effects follow. First, the geometry-update
+machinery (§1.1) sees <code class="docutils literal notranslate"><span class="pre">fix_center=True,</span> <span class="pre">fix_pa=True,</span> <span class="pre">fix_eps=True</span></code>
+and zeros all four geometry coordinates’ updates by zeroing the
+corresponding harmonic amplitudes before the dominant-amplitude
+selector runs. The fitted geometry is held at the anchor exactly;
+no iterative drift is possible. Second, the integrator switches
+from the default <code class="docutils literal notranslate"><span class="pre">'mean'</span></code> to whatever the user-configured
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_integrator</span></code> is — by default <code class="docutils literal notranslate"><span class="pre">'median'</span></code>, which is
+more robust to the asymmetric residual distributions typical of
+LSB-regime contamination. Third, the lock is one-way: once
+committed, the locked clone is used for the remainder of outward
+growth and the original config is never restored within the same
+<code class="docutils literal notranslate"><span class="pre">fit_image</span></code> call. The inward loop and the central pixel are
+unaffected because both have already completed before the outward
+loop begins.</p>
+<p>The locked isophotes carry two additional output fields. The boolean
+<code class="docutils literal notranslate"><span class="pre">lsb_locked</span></code> is set on every locked isophote so the caller can
+filter the output by lock state; it is also set on the committing
+trigger isophote described next, although that one was fit free. The
+boolean <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_anchor</span></code>
+is set on the <em>committing trigger</em> isophote — the last isophote of
+the debounce streak, which was itself still fit free — serving as a
+marker in QA overlays for the exact SMA at which the lock committed.
+(The geometry that is enforced from the next isophote onward is that
+of the clean anchor isophote just before the streak, not that of the
+marked trigger isophote.) The top-level results dict
+gains four companion fields: <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock</span></code> (echo that the
+feature was on), <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_sma</span></code> (the SMA at which the lock
+committed, or <code class="docutils literal notranslate"><span class="pre">None</span></code> if the detector never triggered),
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_anchor_sma</span></code> (the SMA of the true geometry anchor —
+the last clean isophote before the streak, whose geometry the lock
+enforces — or <code class="docutils literal notranslate"><span class="pre">None</span></code>), and
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_count</span></code> (the number of isophotes carrying
+<code class="docutils literal notranslate"><span class="pre">lsb_locked=True</span></code>: those fit under the locked clone plus the one
+committing trigger isophote).</p>
+</section>
+<section id="implementation-prerequisites-and-conflict-checks">
+<h3>Implementation prerequisites and conflict checks<a class="headerlink" href="#implementation-prerequisites-and-conflict-checks" title="Link to this heading">¶</a></h3>
+<p>The detector reads <code class="docutils literal notranslate"><span class="pre">grad</span></code>, <code class="docutils literal notranslate"><span class="pre">grad_error</span></code>, and the stop code from
+each outward isophote’s output dictionary. The gradient fields are only
+present when <code class="docutils literal notranslate"><span class="pre">debug=True</span></code> is set in the config. ISOSTER’s config
+validator does <em>not</em> require the caller to set <code class="docutils literal notranslate"><span class="pre">debug=True</span></code>
+explicitly; instead, when <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code> is set with
+<code class="docutils literal notranslate"><span class="pre">debug=False</span></code>, ISOSTER emits a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> and internally clones
+the config with <code class="docutils literal notranslate"><span class="pre">debug=True</span></code> for the duration of the fit. The
+caller’s original config remains unchanged. This trade is
+deliberate: forcing the caller to enable a debug flag for a
+production feature would be confusing, and the storage overhead of
+the eight extra fields per isophote (<code class="docutils literal notranslate"><span class="pre">grad</span></code>, <code class="docutils literal notranslate"><span class="pre">grad_error</span></code>,
+<code class="docutils literal notranslate"><span class="pre">grad_r_error</span></code>, <code class="docutils literal notranslate"><span class="pre">grad_harmonic</span></code>, the <code class="docutils literal notranslate"><span class="pre">ndata</span></code> / <code class="docutils literal notranslate"><span class="pre">nflag</span></code> sample
+counts, and since 1.6.0 <code class="docutils literal notranslate"><span class="pre">intens_fit_intercept</span></code> and
+<code class="docutils literal notranslate"><span class="pre">intens_err_fixed_geometry</span></code>) is negligible.</p>
+<p>The Pydantic validator enforces three hard rejection rules at
+config-construction time. <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code> cannot coexist with
+<code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_pa=True</span></code>, or <code class="docutils literal notranslate"><span class="pre">fix_eps=True</span></code>; the
+combination is rejected with <code class="docutils literal notranslate"><span class="pre">ValidationError</span></code> because the auto-lock
+is <em>itself</em> a mechanism for fixing the geometry, and pairing it
+with manual fixed-geometry flags would be either redundant or
+self-contradictory depending on which fix is meant to take
+precedence. The auto-lock is also silently inactive when combined
+with template-based forced photometry (<code class="docutils literal notranslate"><span class="pre">template=…</span></code>); a
+<code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> is emitted at the top of <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> and the feature
+is bypassed entirely. The reason is that template-based forced
+extraction already enforces fixed geometry per SMA from the
+template, leaving nothing for the lock to do.</p>
+</section>
+</section>
+<section id="composition-of-the-two-mechanisms">
+<span id="1433-composition-of-the-two-mechanisms"></span><h2>§1.4.3.3 Composition of the two mechanisms<a class="headerlink" href="#composition-of-the-two-mechanisms" title="Link to this heading">¶</a></h2>
+<p>Both features are <em>independent</em> in the sense that either can be
+enabled without the other. They are also <em>designed to compose</em>:
+when both are on, the soft regularization runs from <span class="math notranslate nohighlight">\(a_0\)</span> outward
+and gradually damps the geometry trajectory; if the LSB tail is
+deep enough that the gradient diagnostics begin to break down, the
+hard lock then commits and freezes the geometry for the remainder.</p>
+<p>The composition is mechanically clean. The locked-clone config that
+the auto-lock installs has <code class="docutils literal notranslate"><span class="pre">fix_center=True,</span> <span class="pre">fix_pa=True,</span> <span class="pre">fix_eps=True</span></code>, which zeroes the geometry-update directions before
+the soft regularization shrinkage would have a chance to multiply
+them. The shrinkage factor <span class="math notranslate nohighlight">\(\alpha\)</span> is multiplying a zero step, so
+the regularization is a silent no-op for the locked tail. There is
+no need to disable the regularization explicitly when the lock
+fires; the math takes care of it.</p>
+<section id="one-composition-that-does-not-work">
+<h3>One composition that does not work<a class="headerlink" href="#one-composition-that-does-not-work" title="Link to this heading">¶</a></h3>
+<p>The outer regularization and ISOFIT (§1.4.1) do not
+compose, and the limitation is worth stating rather than leaving to
+a runtime warning. The step damping is applied at the point where a
+five-parameter harmonic fit is converted into a geometry step; it
+was never connected to the wider ISOFIT joint fit. Setting
+<code class="docutils literal notranslate"><span class="pre">use_outer_center_regularization=True</span></code> together with
+<code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code> therefore skips the outer
+regularization for the whole fit. ISOSTER emits
+a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> naming exactly this at configuration time rather
+than proceeding quietly, but the combination is a genuine gap, not a
+design choice, and closing it is on the roadmap (§1.6).</p>
+<p>This is the one exception to the composability claim made elsewhere
+in §1.4: with that single pair, enabling both features does not give
+the union of their effects.</p>
+<p>The intended division of labor between the two mechanisms can be
+read off this composition. The soft regularization acts while the
+gradient diagnostics are still within tolerance: it slows the
+noise-driven wander of rings that are still technically valid but
+only weakly constrained. The hard lock is a <em>terminal measure</em> that
+activates when the gradient diagnostics indicate the fit can no
+longer be trusted to follow the galaxy. Neither is a cure for
+contamination as such. A drift toward a bright neighbour is a
+confident measurement, which the noise-scaled damping lets through;
+on nine HSC edge cases the median center drift was <span class="math notranslate nohighlight">\(19.18\)</span> px for
+the free fit and <span class="math notranslate nohighlight">\(18.78\)</span> px with the default regularization. The
+lock bounds such a drift only from the radius where it commits
+(<span class="math notranslate nohighlight">\(14.18\)</span> px on the same set). Masking, or <code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code> when the
+center is known, is the direct answer.</p>
+<p>A practical observation. The auto-lock’s debounce default of <span class="math notranslate nohighlight">\(2\)</span>
+and the trigger threshold of <span class="math notranslate nohighlight">\(0.30\)</span> are calibrated so that the
+lock typically commits a few isophotes before the unconstrained
+fit would have produced stop code <span class="math notranslate nohighlight">\(-1\)</span>. The soft regularization
+therefore operates over a non-zero range of SMAs before the lock
+fires, and that range can be substantial — tens of SMAs on a
+deeply-fit galaxy. The combined effect of the two on the geometry
+the lock commits to was not measured in the 1.3.0 study.</p>
+</section>
+</section>
+<section id="caveats">
+<span id="1434-caveats"></span><h2>§1.4.3.4 Caveats<a class="headerlink" href="#caveats" title="Link to this heading">¶</a></h2>
+<p>The two features carry a small number of caveats that bear on
+when to enable them.</p>
+<p><strong>Both features are disabled by default.</strong> The user has to opt in
+explicitly. ISOSTER’s default fit is the classical Jedrzejewski /
+photutils behaviour with no LSB-regime intervention. This is the
+right default for fits that do not push into LSB territory; the
+features should be enabled when the user is fitting deep imaging
+where they expect noise-driven wander (soft regularization, lock) or
+contamination-driven drift (masking first, then the lock).</p>
+<p><strong>The soft regularization no longer depends on the image’s flux
+units (fixed in 1.3.0).</strong> Up to 1.2.4 the shrinkage factor contained
+the squared inverse intensity gradient in image units, so the same
+<code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span></code> damped harder on an image expressed in small
+flux units, and the defaults did not transfer between surveys. The
+rule of §1.4.3.1 compares each parameter’s uncertainty with a
+tolerance in the same units and is invariant by construction. The
+defaults were chosen on mocks and on Legacy Survey images and
+checked on HSC images (<code class="docutils literal notranslate"><span class="pre">docs/08-outer-regularization.md</span></code>).</p>
+<p><strong>The soft regularization is for noise, not for contamination.</strong> It
+does not stop a center drift caused by bright neighbours (§1.4.3.3).</p>
+<p><strong>Without a variance map, the soft regularization’s noise estimate
+includes model misfit.</strong> Under OLS the amplitude noise comes from the
+scatter of the ring about its harmonic model, which also contains
+real structure the model does not describe, so the first steps of a
+badly started ring are damped. Very large strengths also overshoot
+at very low <span class="math notranslate nohighlight">\(S/N\)</span>: at 20 times the pixel noise of the mocks, strength
+<span class="math notranslate nohighlight">\(100\)</span> made the ellipticity errors <span class="math notranslate nohighlight">\(1.19\)</span> to <span class="math notranslate nohighlight">\(1.26\)</span> times the free
+fit’s, while strengths <span class="math notranslate nohighlight">\(3\)</span> to <span class="math notranslate nohighlight">\(30\)</span> did not.</p>
+<p><strong>The hard lock detector reads gradient diagnostics, not the image
+directly.</strong> It is therefore agnostic to the image content beyond
+what the per-isophote fit reports. A galaxy with structurally
+unusual outskirts (truncated disks, tidal streams) may produce
+gradient diagnostics that look like LSB-regime divergence even
+when the image data are still informative. The lock will commit
+in that case, and the user will need to inspect the locked tail
+to decide whether the freeze was appropriate. The output fields
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_sma</span></code> and <code class="docutils literal notranslate"><span class="pre">lsb_locked</span></code> make this inspection
+straightforward.</p>
+<p><strong>The lock is one-way per fit.</strong> There is no “unlock and re-fit
+free” mode. If the lock commits early on a galaxy where the user
+believed the inner region warranted a longer free fit, the
+recommended workflow is to raise the trigger threshold
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_maxgerr</span></code> (or the debounce count
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_debounce</span></code>) and re-run, rather than to post-process
+the locked isophotes back into free isophotes. The locked
+isophotes are <em>output</em> with their fixed-geometry origin clearly
+marked; they should be interpreted as forced photometry, not as
+free-fit results.</p>
+<p><strong>Forced photometry through <code class="docutils literal notranslate"><span class="pre">template=…</span></code> disables both features
+silently.</strong> This is a property of the template-based forced
+extraction path, which is structurally distinct from the regular
+iterative driver. A <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> is emitted at the top of
+<code class="docutils literal notranslate"><span class="pre">fit_image</span></code> to make the bypass visible. Users who need the LSB
+strategy on a multi-band workflow should prefer the joint
+multi-band free fit of §1.4.5, which does pass the LSB features
+through to each band’s converged geometry.</p>
+</section>
+<section id="proposed-demonstration-deep-mock-with-bright-contaminant">
+<span id="1435-proposed-demonstration-deep-mock-with-bright-contaminant"></span><h2>§1.4.3.5 Proposed demonstration: deep mock with bright contaminant<a class="headerlink" href="#proposed-demonstration-deep-mock-with-bright-contaminant" title="Link to this heading">¶</a></h2>
+<p>To make the composition of the two features visible in isolation
+we use a synthetic galaxy generated through the MockGal renderer.
+The recipe is a single-component Sersic profile with
+<span class="math notranslate nohighlight">\(n_\mathrm{Sersic} = 4.0\)</span> (de Vaucouleurs-like), effective
+semi-major axis <span class="math notranslate nohighlight">\(R_e = 50\,\mathrm{px}\)</span>, ellipticity <span class="math notranslate nohighlight">\(\varepsilon =
+0.30\)</span>, and total flux scaled to deliver a central surface
+brightness of <span class="math notranslate nohighlight">\(\mu_0 \approx 17.5\,\mathrm{mag\,arcsec^{-2}}\)</span> in a
+fiducial band. The image is <span class="math notranslate nohighlight">\(1024 \times 1024\,\mathrm{px}\)</span> with
+Gaussian sky noise corresponding to <span class="math notranslate nohighlight">\(\mu_\mathrm{sky} =
+27.5\,\mathrm{mag\,arcsec^{-2}}\)</span>, deep enough that the outward fit
+can be pushed to <span class="math notranslate nohighlight">\(a_\mathrm{max} = 400\,\mathrm{px}\)</span> before the
+gradient diagnostics start to fail. A <em>bright companion</em> — a
+point source at <span class="math notranslate nohighlight">\(r \approx 220\,\mathrm{px}\)</span> from the target’s
+center, with flux roughly <span class="math notranslate nohighlight">\(10\%\)</span> of the target’s central peak — is
+added to the rendered image after PSF convolution but before noise.
+The companion is masked out only in a small region around its
+nominal centroid; its PSF wings extend across a substantial range
+of outer SMAs and would, in an unconstrained fit, bias the centroid
+toward the companion’s direction.</p>
+<p>**[FIG X.4.3 — to be generated. Four-panel figure. Panel A: the mock
+image with three sets of fitted isophotes overlaid, colour-coded by
+mode: free fit (red), soft regularization only (orange), soft + hard
+lock combined (blue). Panel B: centroid drift
+<span class="math notranslate nohighlight">\(\sqrt{(x_0 - x_0^\mathrm{truth})^2 + (y_0 - y_0^\mathrm{truth})^2}\)</span>
+against SMA on a log vertical axis. Panel C: ellipticity
+<span class="math notranslate nohighlight">\(\varepsilon(a)\)</span> for the three modes. Panel D: surface-brightness
+profile <span class="math notranslate nohighlight">\(\mu(a)\)</span> for the soft+hard mode with the lock-commit SMA
+<span class="math notranslate nohighlight">\(a^\star\)</span> marked.</p>
+<p>The questions the panels are to answer: does the free fit’s centroid
+in fact drift toward the companion once its PSF wings dominate the
+outer rings, and from what radius; how much of that drift does the
+soft regularization remove, given that it is scaled by the noise and
+not by the contamination (§1.4.3.3); where does the hard lock
+commit, and does the locked tail recover the input Sérsic profile or
+inherit a bias frozen in at <span class="math notranslate nohighlight">\(a^\star\)</span>. Data source: to be generated;
+deep-Sérsic-with-companion mock, recipe above. <strong>None of these fits
+has been run</strong>, and the panel descriptions are a specification, not
+a report.]**</p>
+<p>The three fits would use the same starting geometry, the same
+<code class="docutils literal notranslate"><span class="pre">astep</span></code>, the same <code class="docutils literal notranslate"><span class="pre">maxsma</span></code>, and the same OLS setting, so that the
+only difference between the runs is the LSB-feature configuration
+and the drift comparison isolates each intervention. (We use OLS for
+clarity. Whether the picture is qualitatively the same under WLS is
+an open question rather than an assumption: the weights change the
+solve wherever the variance varies across a ring, and the LSB
+outskirts are where that is most likely.)</p>
+<p>Each run is there to answer a question rather than to illustrate a
+conclusion. The free fit establishes whether the contamination
+failure mode occurs at all on this mock, and how strongly. The
+soft-mode run measures how much of the drift the noise-scaled damping
+removes — the HSC edge cases of §1.4.3.3 suggest little, because a
+drift toward a companion is a confident measurement. The combined run tests whether the composition yields a
+single fit spanning the pre-lock and post-lock regimes without a
+hand-tuned transition SMA, and at what cost in the locked tail.</p>
+<p>The reproducibility recipe is:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="c1"># Free fit (baseline)</span>
+<span class="n">config_free</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">maxsma</span><span class="o">=</span><span class="mf">400.0</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># Soft regularization only</span>
+<span class="n">config_soft</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">maxsma</span><span class="o">=</span><span class="mf">400.0</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>   <span class="c1"># default strength 3, no onset</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>              <span class="c1"># switched on anyway; avoids a warning</span>
+<span class="p">)</span>
+
+<span class="c1"># Soft + hard, the recommended deep-LSB configuration</span>
+<span class="n">config_combined</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">maxsma</span><span class="o">=</span><span class="mf">400.0</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>   <span class="c1"># default strength 3, no onset</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>              <span class="c1"># switched on anyway; avoids a warning</span>
+    <span class="n">lsb_auto_lock</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">lsb_auto_lock_maxgerr</span><span class="o">=</span><span class="mf">0.30</span><span class="p">,</span>
+    <span class="n">lsb_auto_lock_debounce</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+    <span class="n">lsb_auto_lock_integrator</span><span class="o">=</span><span class="s2">&quot;median&quot;</span><span class="p">,</span>
+    <span class="n">debug</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">results_free</span>     <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config_free</span><span class="p">)</span>
+<span class="n">results_soft</span>     <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config_soft</span><span class="p">)</span>
+<span class="n">results_combined</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config_combined</span><span class="p">)</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">&quot;lock committed at sma =&quot;</span><span class="p">,</span> <span class="n">results_combined</span><span class="p">[</span><span class="s2">&quot;lsb_auto_lock_sma&quot;</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">&quot;locked isophote count =&quot;</span><span class="p">,</span> <span class="n">results_combined</span><span class="p">[</span><span class="s2">&quot;lsb_auto_lock_count&quot;</span><span class="p">])</span>
+</pre></div>
+</div>
+<p>The configuration above uses the defaults of the soft regularization:
+no onset radius is set, because the noise scaling decides where the
+damping engages. Where the auto-lock then commits is a measurement
+the run would supply — the two <code class="docutils literal notranslate"><span class="pre">print</span></code> statements exist to report
+it — and how much of the companion-driven drift is left before the
+lock is exactly what has not yet been checked on this mock.</p>
+<p>A closing observation. The LSB strategy is opt-in by design. On
+shallow surveys, on bright nearby galaxies fit only to a few
+effective radii, or on isolated targets with clean fields, the
+classical free fit is the right answer and the LSB features add
+nothing. The strategy is for the regime where the science case
+explicitly requires pushing into the LSB outskirts and where
+contamination or noise-driven divergence is anticipated: deep
+imaging surveys (HSC-SSP, the eventual LSST main survey), nearby
+galaxies in crowded fields, intracluster light measurements,
+truncation-radius studies. In those regimes the strategy
+measurably reduces the outer wander of the geometry; on bright rings
+it leaves the fit essentially unchanged, which is
+also the right behaviour.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.4.4-batch-robustness.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.4.4 Robustness primitives for batch and survey pipelines</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.4.2-variance-aware-fitting.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.4.2 Variance-aware fitting</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.4.3 Low-surface-brightness outskirt strategy</a><ul>
+<li><a class="reference internal" href="#soft-outer-regularization">§1.4.3.1 Soft outer regularization</a><ul>
+<li><a class="reference internal" href="#motivation-and-design">Motivation and design</a></li>
+<li><a class="reference internal" href="#the-rule">The rule</a></li>
+<li><a class="reference internal" href="#what-was-removed-in-1-3-0-and-why">What was removed in 1.3.0, and why</a></li>
+<li><a class="reference internal" href="#measured-effect">Measured effect</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#hard-automatic-lsb-geometry-lock">§1.4.3.2 Hard automatic LSB geometry lock</a><ul>
+<li><a class="reference internal" href="#trigger-detector-and-debouncing">Trigger detector and debouncing</a></li>
+<li><a class="reference internal" href="#anchor-selection-and-the-locked-clone">Anchor selection and the locked clone</a></li>
+<li><a class="reference internal" href="#implementation-prerequisites-and-conflict-checks">Implementation prerequisites and conflict checks</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#composition-of-the-two-mechanisms">§1.4.3.3 Composition of the two mechanisms</a><ul>
+<li><a class="reference internal" href="#one-composition-that-does-not-work">One composition that does not work</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#caveats">§1.4.3.4 Caveats</a></li>
+<li><a class="reference internal" href="#proposed-demonstration-deep-mock-with-bright-contaminant">§1.4.3.5 Proposed demonstration: deep mock with bright contaminant</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>
