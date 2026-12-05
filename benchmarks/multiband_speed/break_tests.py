@@ -170,18 +170,10 @@ BREAKS = [
         "                convergence_rms = float(kernel_weighted_rms)",
         "                pass",
     ),
-    (
-        "fit: variance-map fit treated as unweighted",
-        F,
-        "            wls_mode = var_stack is not None\n            actual_points",
-        "            wls_mode = False\n            actual_points",
-    ),
-    (
-        "fit: unweighted fit treated as variance-weighted",
-        F,
-        "            wls_mode = var_stack is not None\n            actual_points",
-        "            wls_mode = True\n            actual_points",
-    ),
+    # Dropped in 1.6.0: "variance-map fit treated as unweighted" and its reverse, which
+    # flipped the wls_mode the compiled call reports. Since the 1.6.0 error model every
+    # joint mode takes its errors from each band's own noise; wls_mode is read only in
+    # reference mode, which never runs the compiled call, so no test can see the flip.
     (
         "fit: a singular compiled fit is not handed to the separate functions",
         F,
@@ -255,11 +247,13 @@ BREAKS = [
         "float(scatters[b] ** 2 / n)",
         "float(scatters[b] / n)",
     ),
+    # 1.6.0 clips the pooled gradient's rings as the fitted ring is clipped, so the
+    # 1.5.2 entry "its rings are clipped" became its reverse.
     (
-        "pooled gradient: its rings are clipped",
+        "pooled gradient: its rings are not clipped",
         F,
-        "float(pa), use_eccentric_anomaly, 0.0, 0.0, 0\n",
-        "float(pa), use_eccentric_anomaly, 3.0, 3.0, 1\n",
+        "                clip=clip_compiled,",
+        "                clip=(0.0, 0.0, 0),",
     ),
     (
         "harmonic gradient: its rings are not clipped",

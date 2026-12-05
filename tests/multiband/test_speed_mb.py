@@ -527,8 +527,22 @@ def test_compiled_iteration_follows_the_separate_functions_on_a_failed_gradient(
     monkeypatch.setattr(fitting_mb, "compute_joint_gradient", failing)
     settings = dict(use_lazy_gradient=False, maxit=2, minit=1)
     calls = _count_compiled_iterations(monkeypatch)
+    counted = fitting_mb.joint_ring_iteration
+    raised = []
+
+    def recording(*args):
+        try:
+            return counted(*args)
+        except np.linalg.LinAlgError:
+            raised.append(1)
+            raise
+
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", recording)
     compiled = _fit(images, mask, variances, **settings)
-    assert calls
+    # A NaN gradient handed to the compiled call makes it singular, and the separate
+    # functions would then give the same rows: only the absence of a raise shows
+    # that the band got zero weight in the compiled solve.
+    assert calls and not raised
     calls_per_ring.clear()
     monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
     separate = _fit(images, mask, variances, **settings)
