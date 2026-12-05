@@ -125,6 +125,31 @@ def test_compiled_read_returns_the_arrays_of_the_separate_calls(
     assert 0 < compiled[2].valid_count < compiled[2].n_samples  # and this one leaves the image
 
 
+@pytest.mark.parametrize("loose_validity", [False, True])
+def test_a_direct_read_keeps_no_sample_whose_nearest_pixel_is_masked(loose_validity):
+    """``extract_isophote_data_multi`` does not blank masked pixels, as the fit does since 1.6.0.
+
+    On that path the read's own mask test is what drops a masked sample, so it must look
+    at the nearest pixel (not the truncated one) and at each band's own mask.
+    """
+    from isoster.multiband.sampling_mb import extract_isophote_data_multi
+    from isoster.numba_kernels import compute_ellipse_coords
+
+    yy, xx = np.mgrid[:80, :80]
+    mask = (xx + 2 * yy) % 5 == 0  # dense, so the nearest and the truncated pixel often differ
+    rng = np.random.default_rng(3)
+    images = [rng.normal(100.0, 1.0, mask.shape) for _ in range(2)]
+    for sma in (12.0, 21.0, 30.0):
+        data = extract_isophote_data_multi(
+            images, [mask, None], 40.0, 40.0, sma, 0.3, 0.5, loose_validity=loose_validity
+        )
+        x, y, _, phi = compute_ellipse_coords(data.n_samples, sma, 0.3, 0.5, 40.0, 40.0, False)
+        kept_phi = data.phi_per_band[0] if loose_validity else data.phi
+        kept = np.isin(phi, kept_phi)
+        assert 0 < kept.sum() < data.n_samples
+        assert not mask[(y[kept] + 0.5).astype(int), (x[kept] + 0.5).astype(int)].any()
+
+
 @needs_numba
 def test_compiled_read_takes_per_band_masks_and_not_loose_validity(bands, monkeypatch):
     """Per-band masks are read by the compiled call (a sample is dropped when any band's mask flags it); loose validity is not."""

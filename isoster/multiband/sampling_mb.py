@@ -415,7 +415,9 @@ def _sample_along_ellipse(
     :func:`prepare_sampling_stack`: order 3 reads the spline coefficients in
     ``sampling_stack`` with the cubic kernel, anything else reads
     ``image_stack`` bilinearly. Variance maps are always read bilinearly and
-    masks at the nearest pixel, as in single-band.
+    masks at the nearest pixel. The fit blanks masked pixels first (1.6.0,
+    :func:`prepare_inputs`), so there a sample whose 2 x 2 footprint touches
+    one is also dropped, as NaN: the single-band rule.
 
     Two modes coexist (decision D9 + D9 backport):
 
