@@ -45,6 +45,7 @@ for round in 1 2 3 4 5; do
   done
 done
 uv run --extra dev python benchmarks/mb_band_noise/summarise_timing.py $OUT/timing_*.log | tee $OUT/timing_summary.txt
+uv run --extra dev python benchmarks/mb_band_noise/overhead.py | tee $OUT/overhead.log   # the normalization alone
 ```
 
 | script | what it prints |
@@ -53,4 +54,5 @@ uv run --extra dev python benchmarks/mb_band_noise/summarise_timing.py $OUT/timi
 | `accuracy_mocks.py`, `summarise_accuracy.py` | eps, PA and centre error against the truth on eight two-band scenarios, 30 noise draws, switch off/on, maps off/on |
 | `noise_estimate.py` | the grid estimate against the whole-image value and the injected noise (mocks), against the map (SGA-2020), and its cost |
 | `mock_truth_1d.py` | 1-D geometry error against the truth for two harness runs on `mb_mock` and `mb_mock_loose` |
+| `overhead.py` | the cost of the normalization alone on the 2001 x 2001 px mock (switch on, raw input, against switch off, pre-divided input; same geometry) |
 | `timing.py`, `summarise_timing.py` | wall time of default two-band fits: the 57-ring mock, 40 SGA-2020 galaxies with and without maps, a 2001 x 2001 px mock |
