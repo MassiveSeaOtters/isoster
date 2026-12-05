@@ -265,7 +265,9 @@ nine-galaxy HSC table in 6.5 have no kept printout, and the HSC script
 (`hsc9.py`) uses switches that no longer exist, so neither can be
 reproduced; treat them as recorded, not reproducible. All of them are to
 be re-measured on 1.6.0 before the paper uses them.
-::: In the tables,
+:::
+
+In the tables,
 "noise sN" is the rule of this page at strength N with the default
 tolerances and no onset; "legacy default" is the 1.2.4 rule at its
 defaults.

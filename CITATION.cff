@@ -4,7 +4,8 @@ message: "If you use this software, please cite it using the metadata below."
 type: software
 license: BSD-3-Clause
 version: 1.6.0
-date-released: 2026-12-03
+# RELEASE TODO: add `date-released: YYYY-MM-DD` here when 1.6.0 is tagged.
+# The previous value, 2026-12-03, was the 1.5.3 release date, not this version's.
 repository-code: "https://github.com/MassiveSeaOtters/isoster"
 abstract: >-
   Accelerated Python library for elliptical isophote fitting in galaxy images.

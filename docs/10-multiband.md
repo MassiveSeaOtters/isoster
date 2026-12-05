@@ -489,6 +489,13 @@ rows:
 | g, r, z | 1.5.1 | 57.3 ms | 87.5 ms | 0.65 |
 | g, r, z | 1.5.2 | 42.2 ms | 89.2 ms | 0.49 |
 
+The 1.5.0 and 1.5.1 rows come from the first multi-band speed record
+(`docs/publication/reference/2026-12-03-multiband-speed.md`), timed before
+1.5.1's review-fix commits; the released 1.5.1, timed next to 1.5.2, gave
+46.8 / 61.2 ms (0.78) for g, r and 57.0 / 89.4 ms (0.64) for g, r, z (part 2
+record; pre-drafting review item N7). The 1.5.2 rows are from part 2. None is
+re-timed on 1.6.0.
+
 Since 1.5.1 a joint fit is faster than fitting its bands one after the
 other. It needs fewer iterations (17,422 for g + r against 47,232 for the
 two separate fits), and each one is one compiled call
@@ -641,9 +648,10 @@ anything else (astropy ``Table.write`` of the per-isophote table).
 - `x0`, `y0` (config): the starting centre. `None` means the middle of
   the pixel grid, `((W - 1) / 2, (H - 1) / 2)` (1.6.0; `(W / 2, H / 2)`
   before, half a pixel off), as in single-band. The `sma = 0` row reads
-  each band's pixel nearest the centre of the innermost fitted ring
-  (with `fix_center=True`, or without a usable ring, the starting
-  centre), as single-band does since 1.6.0.
+  each band's pixel nearest the centre of the innermost accepted ring
+  (stop code 0, 1 or 2; any ring under `permissive_geometry`; with
+  `fix_center=True`, or without a usable ring, the starting centre), as
+  single-band does since 1.6.0.
 - `band_weights`: dict (every band as key) or list (length B) of
   positive finite floats. Default uniform 1.0.
 
@@ -749,11 +757,14 @@ Each isophote row carries shared columns and per-band-suffixed columns:
   The harmonics are measured on the samples of the best iteration, the one
   whose geometry and intensities the ring reports. Up to 1.4.1 there was no
   such rule and the samples were those of the last iteration.
-- Debug-only per band: `grad_<b>, grad_error_<b>, grad_r_error_<b>`
+- Debug-only per band in a free fit: `grad_<b>, grad_error_<b>, grad_r_error_<b>`
   (the fit's one-sided gradient) and `grad_harmonic_<b>` (the centred
   gradient that normalizes the harmonics; NaN where they are not measured)
   when `debug=True`, plus the shared joint-gradient columns `grad` and
-  `grad_error`.
+  `grad_error`. Forced rows always carry `grad_<b>`, and there it is the
+  centred gradient that normalizes the harmonics, not a one-sided one (see
+  "Forced-photometry mode" below); with `debug=True` `grad_harmonic_<b>` repeats
+  it.
 
 The FITS writer (`isophote_results_mb_to_fits`) uses a 4-HDU layout
 (`PrimaryHDU`, `ISOPHOTES`, `CONFIG`, `META`). The primary header
@@ -832,8 +843,9 @@ Per-band weights `w_b` enter the joint normal equations as a diagonal
 weight matrix `W` (each band's row block contributes `Aᵀ W A` with
 `W = diag(w_b)` in OLS, or `W = diag(w_b / variance_<b>(pixel))` in
 WLS). With B=1 and `w_b = 1` the joint solver reduces to the existing
-single-band 5-parameter system bit-for-bit (verified by
-`test_joint_solver_b1_matches_single_band_solver`).
+single-band 5-parameter system: the coefficients agree to rounding
+(`test_joint_solver_b1_matches_single_band_solver` checks them to an absolute
+1e-12; bit-for-bit identity is not tested).
 
 ### Geometry-parameterised solve (default since 2026-08-15)
 
@@ -1628,8 +1640,9 @@ cumulative sum and turned every later ``cog_<b>`` NaN. Rows beyond the
 band's last measured ring stay NaN. A row with no area (``sma = 0``)
 adds no flux.
 
-The B=1 multi-band CoG is bit-identical to the single-band CoG when
-``intens_<b>`` matches the single-band ``intens`` (verified in
+The B=1 multi-band CoG equals the single-band CoG to rounding when
+``intens_<b>`` matches the single-band ``intens`` (checked to a relative
+1e-12 in
 ``tests/multiband/test_fitting_mb.py:test_compute_cog_mb_b1_matches_single_band_per_band_column``).
 
 Schema-1 stays additive: when ``compute_cog=False`` (the default)
@@ -1812,7 +1825,11 @@ This is the multi-band port of the single-band truncated-model fix in
 
 **4. One noise per band, one floor.** The `sigma_bg**2` floor is applied to
 each band's noise where it is measured (`_band_noise_variance`), so every error
-built from it shares the floor. A band whose own fit has no degree of freedom
+built from it shares the floor: the geometry and intensity errors, and the
+higher-harmonic errors of `shared` and `simultaneous_*`. The default
+`independent` higher-harmonic errors are not built from it (each band and order
+is fitted on its own after the ring converges, as in single-band) and are not
+floored. A band whose own fit has no degree of freedom
 left gets `0.0` rather than `None`: the model passes through every point, so it
 carries no information about the noise. `None` once made the harmonic
 attachers publish a raw `(AᵀA)⁻¹` diagonal, an arbitrary scale rather than an

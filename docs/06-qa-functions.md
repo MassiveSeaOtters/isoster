@@ -112,6 +112,15 @@ the asinh profile is an uncalibrated `asinh(I / b)` diagnostic. Use
 uncalibrated profiles only for relative QA, not for publication
 surface-brightness values.
 
+The error bars of the surface-brightness panels are drawn from
+`intens_err` (multi-band: `intens_err_<b>`), the photutils error, which
+ignores the pixels neighbouring samples share and the refit of the
+ellipse, and so is too small (0.36–0.57 of the actual scatter on complete
+rings of a Sersic mock, less on masked ones; see "Which intensity error
+to use" in `docs/01-user-guide.md`). They are a QA aid. For a
+publication profile, draw the error bars from `intens_err_with_geometry`
+(single-band only).
+
 ### Cross-arm and cross-tool comparisons
 
 For cross-arm comparison, keep tool-specific diagnostics visible:
@@ -192,7 +201,9 @@ time**. Note the one place the two conventions part company: the plot-time
 helper `_normalize_harmonic_for_plot`, used only by the multi-band raw paths,
 applies the signed Bender form $-A_n/(a\,dI/da)$, whereas single-band storage
 uses the absolute value. They agree except on positive-gradient rows, where
-they differ in sign. They are directly comparable across radius and across galaxies. They
+they differ in sign; since 1.4.0 no row with stored harmonics has a positive
+harmonic gradient (such a ring stores none), so the difference can only arise
+at plot time, from the finite-difference fallback of the helper. They are directly comparable across radius and across galaxies. They
 are comparable across *tools* only where the tools share the basis, the
 formula and the gradient. `photutils` shares the basis (polar angle) and the
 formula, $A_n/(a\,\lvert dI/da\rvert)$, but not the gradient: it divides by

@@ -78,7 +78,8 @@ outside the public docs tree.
   (`prepare_sampling_image`) and passes the spline coefficients plus
   `interpolation_order=3` through `fit_isophote` and `compute_gradient`, while variance
   maps are still read bilinearly and aperture photometry sums whole raw pixels. The prefilter is
-  a one-time cost proportional to the image area (about 20 ms per megapixel); a future
+  a one-time cost proportional to the image area (about 20 ms per megapixel, measured on
+  1.1.0: `docs/publication/reference/2026-10-11-round2-combined-summary.md`); a future
   optimisation is to prefilter only the region the rings can reach. The forced-photometry
   path (`_fit_image_template_forced`) uses the same kernel, fallbacks and the template's
   switch radius (read from a results dict or, since 1.2.4, from a saved FITS/ASDF file).
@@ -236,7 +237,7 @@ outside the public docs tree.
 `fit_image` selects exactly one mode in this priority order:
 
 1. `template` provided -> template-based forced photometry (`_fit_image_template_forced`).
-2. Otherwise -> regular iterative fitting (anchor isophote, optional inward growth, central pixel, outward growth; the central pixel is read after the inward growth at the innermost fitted ring's centre since 1.6.0).
+2. Otherwise -> regular iterative fitting (anchor isophote, optional inward growth, central pixel, outward growth; the central pixel is read after the inward growth at the centre of the innermost accepted ring, stop code 0, 1 or 2, since 1.6.0).
 
 (`template_isophotes` is supported as a deprecated alias for `template`).
 

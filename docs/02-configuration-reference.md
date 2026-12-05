@@ -118,11 +118,18 @@ Iteration limits and convergence criteria.
   below: the floor acted only on a few of the brightest rings (review C20). On the mocks below it now takes fewer
   iterations (mean 7.87 to 7.47 on rings with signal to noise above 3) with the same
   geometry there; on the faintest rings the ellipticity error went from 0.0125 to 0.0099.
-- Without a variance map, `sigma_bg` is also a floor on the noise behind every error:
-  `sigma_bg**2` on the residual variance that scales the geometry and harmonic error
-  bars, and `sigma_bg` on the scatter in `intens_err` (1.6.0; single-band and
-  multi-band alike). It also floors the per-pixel noise behind the single-band
-  `intens_err_with_geometry` (1.6.0). On Sersic mocks with pixel noise 1 and `sigma_bg = 1` (`outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py`), the spread of the reported intensity over 150 noise draws was 1.78 times the median reported `intens_err` without the floor and 1.39 times with it (cubic reads; bilinear 1.96 and 1.12). With a variance map the map is the noise and
+- Without a variance map, `sigma_bg` is also a floor on the noise behind these errors
+  (1.6.0): `sigma_bg` on the scatter in `intens_err` (single-band and multi-band alike);
+  `sigma_bg**2` on the per-pixel noise behind the single-band `intens_err_with_geometry`;
+  `sigma_bg**2` on the residual variance that scales the geometry errors (`x0_err`,
+  `y0_err`, `eps_err`, `pa_err`) and the higher-harmonic errors of in-loop ISOFIT
+  (`simultaneous_harmonics=True`, `isofit_mode='in_loop'`). It does **not** floor the
+  default higher-harmonic errors (`a3_err`, `b3_err`, `a4_err`, `b4_err`, ...), which come
+  from a separate fit of each order after the ring has converged, nor the errors of
+  post-hoc ISOFIT (`isofit_mode='original'`) or of the harmonics in forced photometry
+  (`fitting.compute_deviations` and `fit_higher_harmonics_simultaneous` take no floor). In
+  multi-band the same holds: the default `independent` harmonic errors are not floored, the
+  `shared` and `simultaneous_*` ones are. On Sersic mocks with pixel noise 1 and `sigma_bg = 1` (`outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py`), the spread of the reported intensity over 150 noise draws was 1.78 times the median reported `intens_err` without the floor and 1.39 times with it (cubic reads; bilinear 1.96 and 1.12). With a variance map the map is the noise and
   `sigma_bg` floors no error.
 - `use_corrected_errors=True` (default) includes the radial gradient uncertainty term
   in the geometric error formulas. This correctly inflates error bars in LSB regions
