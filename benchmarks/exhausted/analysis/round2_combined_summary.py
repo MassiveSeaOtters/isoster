@@ -8,6 +8,12 @@ zone, the data residual in noise units, paired win fractions, regression ratios,
 redshift dependence, renderer dependence, kernel-switch radii and the integrator check.
 This is the source of every number in the combined publication record.
 
+``ref_default`` is the library default: it read the image bilinearly in the 2026-10-10
+campaigns (isoster 1.0.0) and cubically since 1.1.0. ``--bilinear-arm`` names the arm that
+holds the bilinear read (``ref_default`` for the 2026-10-10 campaigns, ``samp_bilinear`` for a
+re-fit with isoster >= 1.1.0); win fractions against it and regression ratios to it are
+reported, next to regression ratios to plain cubic (``samp_cubic``).
+
 Run with ``uv run --with pandas==2.3.3 --with tabulate python -m
 benchmarks.exhausted.analysis.round2_combined_summary --help``.
 """
@@ -22,8 +28,12 @@ import pandas as pd
 
 from benchmarks.exhausted.analysis.round2_full_report import KEY_ARMS, RENDERERS, ZONES, paired_wins, pivot
 
+# The harmonics-on log-linear renderer (2026-10-22 onwards) where the metrics have it.
+ALL_RENDERERS = RENDERERS + ("log_on",)
+
 PRIMARY_ARMS = [
     ("isoster", "ref_default"),
+    ("isoster", "samp_bilinear"),
     ("isoster", "samp_cubic"),
     ("isoster", "samp_cubic_rms010"),
     ("isoster", "samp_cubic_snr200"),
@@ -32,6 +42,8 @@ PRIMARY_ARMS = [
     ("autoprof", "baseline"),
 ]
 REGRESSION_ARMS = [
+    ("isoster", "ref_default"),
+    ("isoster", "samp_bilinear"),
     ("isoster", "samp_cubic"),
     ("isoster", "samp_cubic_ea"),
     ("isoster", "samp_cubic_rms010"),
@@ -163,12 +175,13 @@ def data_residual(frame: pd.DataFrame, renderer: str) -> pd.DataFrame:
     return table
 
 
-def wins(frame: pd.DataFrame, renderer: str, zone: str) -> pd.DataFrame:
+def wins(frame: pd.DataFrame, renderer: str, zone: str, bilinear_arm: str) -> pd.DataFrame:
     rms = pivot(frame, renderer, zone)
     cols = [c for c in KEY_ARMS if c in rms]
     table = pd.DataFrame(
         {
             "beats_isoster_default": paired_wins(rms, ("isoster", "ref_default"))[cols],
+            "beats_bilinear_read": paired_wins(rms, ("isoster", bilinear_arm))[cols],
             "beats_samp_cubic": paired_wins(rms, ("isoster", "samp_cubic"))[cols],
             "beats_autoprof_baseline": paired_wins(rms, ("autoprof", "baseline"))[cols],
         }
@@ -177,17 +190,21 @@ def wins(frame: pd.DataFrame, renderer: str, zone: str) -> pd.DataFrame:
     return table
 
 
-def regressions(frame: pd.DataFrame, renderer: str, zone: str = "all") -> pd.DataFrame:
+def regressions(frame: pd.DataFrame, renderer: str, reference_arm: str, zone: str = "all") -> pd.DataFrame:
+    """Per-input RMS ratio of each arm to the reference arm: quantiles and the count worse by > 20 %."""
     rms = pivot(frame, renderer, zone)
+    reference = ("isoster", reference_arm)
     rows = {}
     for arm in REGRESSION_ARMS:
-        ratio = (rms[arm] / rms[("isoster", "ref_default")]).dropna()
+        if arm == reference or arm not in rms or reference not in rms:
+            continue
+        ratio = (rms[arm] / rms[reference]).dropna()
         rows[label(arm)] = dict(
             n=len(ratio),
             q10=ratio.quantile(0.1),
             q50=ratio.median(),
             q90=ratio.quantile(0.9),
-            worse_than_default_by_20pct=int((ratio > 1.2).sum()),
+            worse_than_reference_by_20pct=int((ratio > 1.2).sum()),
             worst=ratio.max(),
         )
     return pd.DataFrame(rows).T
@@ -206,7 +223,9 @@ def by_group(frame: pd.DataFrame, renderer: str, zone: str, group: str) -> pd.Da
 
 def renderer_table(frame: pd.DataFrame, zone: str) -> pd.DataFrame:
     rows = {}
-    for renderer in RENDERERS:
+    for renderer in ALL_RENDERERS:
+        if not frame.renderer.eq(renderer).any():
+            continue
         rms = pivot(frame, renderer, zone)
         arms = [c for c in PRIMARY_ARMS if c in rms]
         rows[renderer] = {label(c): rms[c].median() for c in arms}
@@ -285,7 +304,12 @@ def main() -> None:
         metavar="DATASET=DIR",
         help="round2_switch_radius.py output folder per dataset",
     )
-    parser.add_argument("--renderer", default="log_off", choices=RENDERERS, help="headline renderer")
+    parser.add_argument("--renderer", default="log_off", choices=ALL_RENDERERS, help="headline renderer")
+    parser.add_argument(
+        "--bilinear-arm",
+        default="ref_default",
+        help="Isoster arm holding the bilinear read: ref_default (2026-10-10 campaigns) or samp_bilinear",
+    )
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
 
@@ -342,16 +366,17 @@ def main() -> None:
     for zone in ("all", "inner", "mid", "outer"):
         sections.append(
             (
-                f"Paired win fractions, zone `{zone}`, renderer `{r}`",
-                side_by_side({d: wins(f, r, zone) for d, f in frames.items()}),
+                f"Paired win fractions, zone `{zone}`, renderer `{r}` (bilinear read: `{args.bilinear_arm}`)",
+                side_by_side({d: wins(f, r, zone, args.bilinear_arm) for d, f in frames.items()}),
             )
         )
-    sections.append(
-        (
-            f"Regression ratios to the Isoster default, zone `all`, renderer `{r}`",
-            side_by_side({d: regressions(f, r) for d, f in frames.items()}),
+    for reference_arm, what in ((args.bilinear_arm, "the bilinear read"), ("samp_cubic", "plain cubic")):
+        sections.append(
+            (
+                f"Regression ratios to {what} (`{reference_arm}`), zone `all`, renderer `{r}`",
+                side_by_side({d: regressions(f, r, reference_arm) for d, f in frames.items()}),
+            )
         )
-    )
     for zone in ("all", "outer"):
         for group in ("depth", "redshift"):
             sections.append(
@@ -384,7 +409,13 @@ def main() -> None:
         )
         sections.append((f"Median ring S/N at multiples of R_ref, {dataset}", ring_snr(switch)))
 
-    lines = [f"# Round-2 combined summary ({', '.join(frames)}), headline renderer `{r}`", ""]
+    lines = [
+        f"# Round-2 combined summary ({', '.join(frames)}), headline renderer `{r}`",
+        "",
+        f"Bilinear read: `isoster:{args.bilinear_arm}`. Inputs: "
+        + ", ".join(f"{d}={folder}" for d, folder in analysis.items()),
+        "",
+    ]
     for title, table in sections:
         lines += [f"## {title}", "", table.round(4).to_markdown(), ""]
     args.output.parent.mkdir(parents=True, exist_ok=True)
