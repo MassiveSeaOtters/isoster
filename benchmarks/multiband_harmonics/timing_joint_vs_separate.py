@@ -7,9 +7,15 @@ beforehand so that compilation is not timed.
 Run from the sga_isoster root; the isoster under test is chosen with ``--with-editable``::
 
     export SGA_ISOSTER_ROOT=/Volumes/galaxy/isophote/sga2020 PYTHONPATH=scripts
-    uv run --with-editable <isoster checkout> --with numba python <this file> 40 g,r
+    uv run --with-editable <isoster checkout> --with numba python <this file> 40 g,r [setting=value ...]
+
+Extra ``setting=value`` arguments go to the joint fit's ``IsosterConfigMB`` only; the
+separate single-band fits keep their defaults. Since 1.7.0 the joint fit divides each
+band by its own noise scale by default; ``band_noise_normalization=False`` times the
+joint fit in the units of the images, as before 1.7.0.
 """
 
+import ast
 import os
 import sys
 import time
@@ -41,11 +47,12 @@ def ring_and_iteration_counts(isophotes):
     return len(rings), sum(int(iso["niter"]) for iso in rings)
 
 
-def main(n_galaxies, bands):
+def main(n_galaxies, bands, joint_settings):
     warnings.filterwarnings("ignore")
     print(
         f"isoster {isoster.__version__} at {isoster.__file__}; numba available: {numba_kernels.NUMBA_AVAILABLE}; bands {bands}"
     )
+    print(f"joint-fit settings other than the defaults: {joint_settings or 'none'}")
     plan = load_campaign("config/campaign/campaign_demo_pilot.yaml")
     dataset = next(iter(plan.datasets.values()))
     folder = os.path.join(os.environ["SGA_ISOSTER_ROOT"], "data", "demo")
@@ -80,7 +87,7 @@ def main(n_galaxies, bands):
         )
 
         def joint():
-            config = IsosterConfigMB(bands=bands, reference_band=bands[-1], **geometry)
+            config = IsosterConfigMB(bands=bands, reference_band=bands[-1], **geometry, **joint_settings)
             return fit_image_multiband(images, masks=mask, variance_maps=variances, config=config)
 
         def separate():
@@ -139,4 +146,8 @@ def main(n_galaxies, bands):
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]), sys.argv[2].split(",") if len(sys.argv) > 2 else ["g", "r"])
+    settings = {}
+    for argument in sys.argv[3:]:
+        key, value = argument.split("=", 1)
+        settings[key] = ast.literal_eval(value)
+    main(int(sys.argv[1]), sys.argv[2].split(",") if len(sys.argv) > 2 else ["g", "r"], settings)
