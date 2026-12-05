@@ -143,7 +143,7 @@ Main ideas:
    B-spline by default (since 1.1.0): the image is turned into spline coefficients once
    per fit, after non-finite pixels are filled and flagged as bad; bilinear reads are an
    option. Since 1.6.0 masked pixels are `NaN` at entry and a sample is dropped when any
-   pixel of its 2 × 2 footprint is masked (pending user decision, S4; up to 1.5.x the
+   pixel of its 2 × 2 footprint is masked (S4, adopted 2026-12-05; up to 1.5.x the
    nearest pixel was tested). The variance map is always read bilinearly [S3-S5].
 2. On the default path, one compiled call per iteration (numba translates it to machine
    code at first use) reads the ring, drops bad samples, clips, solves the five-term normal

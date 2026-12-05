@@ -36,7 +36,7 @@ Sampling density:
 Interpolation and rejected samples:
 
 - The image is read with a cubic B-spline by default since 1.1.0 (`sampling_interpolation="cubic"`, prefiltered once per image); `sampling_interpolation="bilinear"` restores the earlier read. Details and the fallbacks to bilinear reads are in `docs/04-architecture.md`, "Core Modules".
-- Masked pixels are set to `NaN` before any read (1.6.0), so their values enter nothing: the cubic prefilter sees the nearest unmasked value in their place, and a sample is dropped when any pixel of its 2 x 2 bilinear footprint is masked, or when it falls outside the image. The compiled ring iteration tests the same four pixels. Up to 1.5.x the mask was looked up at the nearest pixel only, the bilinear read blended masked values into samples next to the mask, and the cubic spline was built over them.
+- Masked pixels are set to `NaN` before any read (1.6.0), so their values enter nothing: the cubic prefilter sees the nearest unmasked value (by city-block distance, `distance_transform_cdt`) in their place, and a sample is dropped when any pixel of its 2 x 2 bilinear footprint is masked, or when it falls outside the image. The compiled ring iteration tests the same four pixels. Up to 1.5.x the mask was looked up at the nearest pixel only, the bilinear read blended masked values into samples next to the mask, and the cubic spline was built over them.
 - A sample whose interpolated intensity is not finite (NaN or infinite) is dropped. For a cubic read the driver flags non-finite pixels in the mask first.
 - A variance map is always read bilinearly; a sample whose variance is not finite or not positive is dropped.
 

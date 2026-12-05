@@ -113,9 +113,11 @@ section that gives the details.
   masked (single-band tested the nearest pixel only). Before, a cubic read was built over the
   masked values, so a saturated star under the mask still pulled nearby rings. Every fit with
   a mask changes slightly near the mask edges; fits without a mask are unchanged. A fit with
-  a mask takes longer: 24–26 % on 12 masked SGA-2020 cutouts with the default cubic read and
-  5 % with bilinear reads, mostly the fill under the mask (median of five alternating runs,
-  `outputs/benchmark_prepaper_fixes/u7/timing_fix6c_fix7_summary.out`). See
+  a mask takes longer, mostly for the fill under the mask, which picks the nearest unmasked
+  pixel by city-block distance: 15 % on 12 masked SGA-2020 cutouts with the default cubic
+  read, 5 % with bilinear reads and 24 % for the two-band SGA fits (median of five
+  alternating runs against the code before this change,
+  `outputs/benchmark_prepaper_fixes/u7/timing_taxicab_summary.out`). See
   [Basic fit workflow](#basic-fit-workflow).
 - **Forced photometry.** A ring needs at least 6 usable samples (stop code 3 and
   `valid=False` otherwise), reports the same average as a free fit, clips with `sclip_low` and
