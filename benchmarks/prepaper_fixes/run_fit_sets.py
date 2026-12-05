@@ -504,13 +504,8 @@ def run_mb_sga(job):
         bands = {band: load_sga_band(galaxy_dir, galaxy, band) for band in MB_BANDS}
         shape = bands["r"][0].shape
         mask, start, r_ref = load_sga_geometry(galaxy_dir, galaxy, shape)
-        config = IsosterConfigMB(
-            bands=list(MB_BANDS),
-            reference_band="r",
-            debug=True,
-            loose_validity=set_name == "mb_sga_loose",
-            **start,
-        )
+        settings = dict(bands=list(MB_BANDS), reference_band="r", debug=True, loose_validity=set_name == "mb_sga_loose")
+        config = IsosterConfigMB(**{**settings, **start, **job.get("mb_config", {})})
         fit_masks = [mask.copy() for _ in MB_BANDS] if set_name == "mb_sga_perband" else mask
         images = [bands[band][0] for band in MB_BANDS]
         variances = [bands[band][1] for band in MB_BANDS]
@@ -619,7 +614,7 @@ def run_mb_mock(job):
             masks = mock_rings.loose_masks(seed)
             if seed % 2 == 0:
                 variances = [np.full(shape, (mock_rings.NOISE_SIGMA * mock_rings.FLUX_SCALES[b]) ** 2) for b in bands]
-        config = IsosterConfigMB(
+        settings = dict(
             **loose_settings,
             bands=list(bands),
             reference_band="g",
@@ -633,6 +628,7 @@ def run_mb_mock(job):
             use_eccentric_anomaly=False,
             debug=True,
         )
+        config = IsosterConfigMB(**{**settings, **job.get("mb_config", {})})
         started = time.perf_counter()
         result = fit_image_multiband(images, masks=masks, variance_maps=variances, config=config)
         fit_seconds = time.perf_counter() - started
@@ -712,7 +708,7 @@ def run_mb_mock_fixed(job):
                 scale * base + np.random.default_rng([7, band_index]).normal(0.0, mock_rings.NOISE_SIGMA * scale, shape)
             )
         centre = (shape[1] / 2.0, shape[0] / 2.0)
-        config = IsosterConfigMB(
+        settings = dict(
             bands=list(bands),
             reference_band="g",
             x0=centre[0],
@@ -729,6 +725,7 @@ def run_mb_mock_fixed(job):
             use_eccentric_anomaly=False,
             debug=True,
         )
+        config = IsosterConfigMB(**{**settings, **job.get("mb_config", {})})
         started = time.perf_counter()
         result = fit_image_multiband(images, config=config)
         fit_seconds = time.perf_counter() - started
@@ -832,6 +829,13 @@ def main(argv=None):
     parser.add_argument(
         "--mb-mock-seeds", type=int, default=None, help="noise seeds per multi-band mock (default: all 20)"
     )
+    parser.add_argument(
+        "--mb-config",
+        type=json.loads,
+        default={},
+        help="extra IsosterConfigMB settings (JSON) for every multi-band fit, for example "
+        "'{\"band_noise_normalization\": false}'; they override the set's own",
+    )
     args = parser.parse_args(argv)
 
     for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
@@ -849,6 +853,12 @@ def main(argv=None):
     run_meta = json.loads(run_meta_path.read_text()) if run_meta_path.exists() else {}
     if run_meta.get("isoster_file") not in (None, identity["isoster_file"]):
         raise SystemExit(f"{args.out} holds sets of another isoster ({run_meta['isoster_file']}); use another --out")
+    if run_meta.get("mb_config", {}) != args.mb_config and run_meta.get("sets"):
+        raise SystemExit(
+            f"{args.out} holds sets run with --mb-config {run_meta.get('mb_config', {})}; use another --out"
+        )
+    if args.mb_config:
+        print(f"multi-band settings added to every multi-band fit: {args.mb_config}")
     run_meta.update(
         identity,
         checkout=str(checkout),
@@ -857,6 +867,7 @@ def main(argv=None):
         platform=platform.platform(),
         harness=str(Path(__file__).resolve()),
         sga_isoster_root=os.environ.get("SGA_ISOSTER_ROOT", ""),
+        mb_config=args.mb_config,
     )
     run_meta.setdefault("sets", {})
 
@@ -868,6 +879,8 @@ def main(argv=None):
         if args.save_models:
             (set_dir / "models").mkdir(exist_ok=True)
         jobs = build_jobs(set_dir, args)[: args.limit]
+        for job in jobs:
+            job["mb_config"] = args.mb_config
         started = time.perf_counter()
         with ProcessPoolExecutor(max_workers=args.workers, initializer=worker_setup) as pool:
             outcomes = list(pool.map(run_job, jobs))
