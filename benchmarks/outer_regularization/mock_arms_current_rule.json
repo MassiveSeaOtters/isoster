@@ -1,0 +1,8 @@
+{
+  "noise_s1": {"use_outer_center_regularization": true, "outer_reg_strength": 1.0},
+  "noise_s3": {"use_outer_center_regularization": true, "outer_reg_strength": 3.0},
+  "noise_s10": {"use_outer_center_regularization": true, "outer_reg_strength": 10.0},
+  "noise_s30": {"use_outer_center_regularization": true, "outer_reg_strength": 30.0},
+  "noise_s100": {"use_outer_center_regularization": true, "outer_reg_strength": 100.0},
+  "lsb_autolock": {"lsb_auto_lock": true}
+}
