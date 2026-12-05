@@ -128,9 +128,9 @@ Why two: plotted against radius on linear axes a galaxy profile flattens outward
 
 Consequences:
 
-- isoster's `a_n`, `b_n` are smaller than those of photutils or IRAF `ellipse` on the same image, by the ratio `grad / grad_harmonic` of the ring: a median of 1.15 to 1.26 between 0.1 and 2 reference radii on 200 SGA-2020 galaxies. There is no fixed conversion factor. Signs and significances are the same.
+- isoster's `a_n`, `b_n` are smaller than those of photutils or IRAF `ellipse` on the same image, by the ratio `grad / grad_harmonic` of the ring: a median of 1.148 to 1.256 between 0.1 and 2 reference radii on 200 SGA-2020 galaxies (isoster 1.4.0, `docs/publication/reference/2026-12-02-harmonic-gradient.md`, "SGA-2020"; not re-measured on 1.6.0, which clips both rings of `grad`). There is no fixed conversion factor. Signs and significances are the same.
 - When the harmonic gradient cannot be measured (one of its rings is empty or outside the image, or the slope is not negative) the harmonics are not measured: 0.0 with zero errors in a free fit, `NaN` in forced photometry. There is no fallback to the fit's gradient. On the same SGA-2020 sample this removes the harmonics of 4 rings in 10,805.
-- The cost is two extra ring reads per ring: 8 % of the bare fit at the median (9 % with a variance map).
+- The cost is two extra ring reads per ring: +7.9 % of the bare fit at the median (+9.1 % with a variance map), measured on 40 SGA-2020 cutouts with isoster 1.4.0 (same record, "Run time"); not re-measured on 1.6.0.
 - Multi-band fits use the same centred gradient per band since 1.5.0 (`compute_harmonic_gradient_mb`; `docs/10-multiband.md`, "Gradient of the harmonic normalization"). Up to 1.4.1 they divided by a one-sided gradient.
 - Where the profile is steep the harmonics are now slightly too small instead of much too large: 2.4 % at most up to a logarithmic slope of 5 and about 5 % at a slope of 6 for `astep = 0.1`. Forced photometry tests only that the harmonic gradient is negative, not that it is significant, so on a ring of pure noise it returns either `NaN` or a large, meaningless value; a free fit withholds such rings through `maxgerr`.
 - The error of `a_n`, `b_n` does not include the uncertainty of the gradient they are divided by.

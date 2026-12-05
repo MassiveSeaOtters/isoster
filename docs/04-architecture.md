@@ -546,7 +546,8 @@ functions — which are public through `isoster/optimize.py` — remain correct 
 passes a raw, unvalidated variance map straight to them. Setting it to `True` is a promise
 that unusable entries are already non-finite; it is an optimisation, not a behaviour switch.
 On a direct call the check costs at most about 0.11 ms per ring (3141 samples on a 1133×1133
-image).
+image; measured on the 1.0.0 development code when the check was added, 2026-08-12, commit
+`5c36bfa`; no archived printout).
 
 **Entries under the mask (1.6.0).** No read uses a masked pixel (masked image pixels are
 `NaN` and every sample whose footprint touches one is dropped), so the variance entries

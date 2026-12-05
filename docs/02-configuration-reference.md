@@ -332,7 +332,11 @@ Controls for simultaneous harmonic fitting following Ciambur (2015).
 - ISOFIT coefficients are stored as `[I_0, A_1, B_1, A_2, B_2, A_n1, B_n1, ...]` where
   the k-th higher order occupies indices `5+2k` and `5+2k+1`.
 - Validated: all entries in `harmonic_orders` must be >= 3.
-- ISOFIT overhead is approximately 25-35% compared to the default path.
+- ISOFIT overhead: in-loop ISOFIT took 1.31 times the default fit's time on isoster 1.1.0
+  (`benchmarks/draft_timings/reference_timings.json`) and 2.06 times on 1.5.3, where the
+  default fit is compiled and ISOFIT is not (`docs/technical/1.4.1-eccentric-anomaly-isofit.md`,
+  "Compute overhead"). Not re-measured on 1.6.0. The earlier "25-35 %" had no recorded
+  source.
 
 ---
 
