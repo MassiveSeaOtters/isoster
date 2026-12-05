@@ -383,7 +383,7 @@ Notes.
   (`docs/10-multiband.md`, "Error model (1.6.0)"; U2 record; isoster 1.6.0; current).
   Like single-band `intens_err`, `intens_err_<b>` ignores shared pixels and the geometry
   refit: 0.52-0.88 of the actual scatter in the reviewer's fits with correct variance
-  maps (`docs/10-multiband.md`, limitation 15). The missing geometry term is worst for a
+  maps, as the reviewer reported it (no archived log; `docs/10-multiband.md`, limitation 15). The missing geometry term is worst for a
   quiet band fitted without variance maps next to a noisy one: the shared geometry follows
   the noisy band, and in the U7 test band g scattered 17 times more than when fitted alone
   while its reported error was 32 times too small (same limitation, table; isoster 1.6.0).

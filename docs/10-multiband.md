@@ -269,8 +269,9 @@ pre-merge review pass.
     samples' shared pixels and the response of the average to the refitted
     geometry (`docs/03-algorithm.md`, "Intensity error with the geometry
     refit"). `intens_err_<b>` keeps the photutils meaning and is too small in
-    the same way as single-band `intens_err`. The reviewer's multi-band fits with
-    correct variance maps read 0.52–0.88 of the actual scatter: the joint
+    the same way as single-band `intens_err`. The reviewer reported that multi-band fits
+    with correct variance maps read 0.52–0.88 of the actual scatter (no log of
+    that run is archived): the joint
     geometry is better constrained than a single band's, so the missing geometry
     term is smaller, but it is still missing. The multi-band form is derived in
     the research note (`outputs/research_intens_err/note-intensity-error.md`,
@@ -1679,7 +1680,8 @@ single-band counts it: divided by `N − p` for the geometry and harmonic errors
 by `N` for the intensity errors (single-band's `rms/√N`). Neither the joint
 residual nor a pooled variance will do: the joint residual of a quiet band holds
 the misfit of shared terms that a noisy band set, which made the quiet band's
-error 3.7 times its actual scatter in the review's test.
+error about 3.7 times its actual scatter in the review's fixed-geometry test (a first
+version of this change; its log was not kept).
 
 **How the errors follow from it.** The covariance of the coefficients of the
 solve is the sandwich
@@ -1746,7 +1748,7 @@ three places:
 - The outer and central regularizations measure steps against `sigma_amp`, the
   noise of a geometry-harmonic amplitude, now taken from `C`. With both on, a
   two-band mock moved by at most 7e-4 px in the centre and 5e-4 rad in PA under
-  OLS, not at all with variance maps and equal weights, and by about 5e-10 with
+  OLS, not at all with variance maps and equal weights, and by at most 5.81e-10 with
   weights 1 : 5 (`outputs/benchmark_prepaper_fixes/u2/regularization_feedback.log`).
 - The renderer's harmonic signal-to-noise cut reads the harmonic errors, which
   change only in `shared` and `simultaneous_*` mode.

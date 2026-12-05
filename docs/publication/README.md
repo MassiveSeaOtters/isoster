@@ -127,6 +127,12 @@ Supporting documents, in order of events:
   adopted (two-ring clipping, the moment rescue, the thin-ring flag; the noise-based
   gradient error declined) and the numbers measured again on 1.6.0.
 
+- [Evidence for the numbers new in 1.6.0](reference/2026-12-04-prepaper-fixes-evidence.md):
+  for each number the 1.6.0 work (units U2 to U7 and the intensity-error research note)
+  measured and a public document quotes, the script, command, log under `outputs/` and code
+  commit that printed it; the scripts are copied to `benchmarks/prepaper_fixes/evidence/`.
+  Also lists the few quoted numbers that no archived log prints.
+
 Round-1 reports are kept in [`reference/round1-no-psf/`](reference/round1-no-psf/README.md)
 with a note on what carries over (the timing benchmark, the AutoProf setup corrections,
 the evaluation definitions). The round-1 campaign data stay on the external disk; whether

@@ -9,7 +9,9 @@ is named in brackets, for example [exp02]. Line numbers refer to the unmodified 
 files `isoster/fitting.py` and `isoster/driver.py`. The frozen copy lived in a session
 scratch folder; it is 1.5.3 plus `outputs/research_edge_on/prototype_changes.diff`.
 
-Sections 1–10 are the study on 1.5.3, unchanged except for file paths. The section
+Sections 1–10 are the study on 1.5.3, unchanged except for file paths and four values in
+sections 3.5 and 6 corrected to what the logs print (2026-12-04; listed in
+`2026-12-04-prepaper-fixes-evidence.md`, "The edge-on study"). The section
 "On 1.6.0 (branch prepaper-fixes)" after the terms records what 1.6.0 adopted and the
 numbers measured again on the branch.
 
@@ -332,7 +334,9 @@ the samples a 3σ clip removes [exp04]:
   - In φ the first-order step is attenuated by k(q): 0.889 at q 0.5, 0.331 at q 0.1
     and 0.181 at q 0.05 [exp06]. Convergence is therefore slower, but the fixed point
     is the same.
-  - E sampling alone (B5) fixes no failure: 217 of 217 still fail [exp08]. It does
+  - E sampling alone (B5) fixes no failure overall: 217 of 288 fail, the default's
+    total, though per ellipticity it fails 7 and 39 of 48 at ε 0.6 and 0.7 against the
+    default's 9 and 37 [exp08]. It does
     change accuracy (section 7).
 - **(e) PSF.**
   - The PSF rounds the inner isophotes. This *helps* the default start: default good
@@ -477,7 +481,7 @@ first.
   - ε_ref is a noise-free fit started from the truth. Where that fails (20 bulge+disk
     cases, whose sma 10 isophote is much rounder than the disk), the reference is the
     noise-free moment-started fit.
-- A fit takes 0.027–0.085 s on average, depending on the variant.
+- A fit takes 0.027–0.058 s on average, depending on the variant.
 - Variant definitions are in `suite_variants.py`. The first-ring fix used in A3–A5
   and B7 is: defer the gradient test for 10 iterations, nclip 0 on the first ring, and
   a ln q step.
@@ -530,7 +534,7 @@ Figure 4: `outputs/research_edge_on/fig4_suite_variants.png` (not tracked).
 
 ### 6.3 Normal galaxies (240 cases): what each option changes
 
-- Every variant has 0 failures and 240 of 240 good fits.
+- Every variant has 0 failures and 240 of 240 good fits, except B4 (239 of 240 good).
 - **Additive variants.** A1–A5 and A4a–c are identical to the default on all 240
   cases, and on the 71 flat cases where the default works.
 - **Altering variants.** The table gives the largest |Δε| over a galaxy's rings,
@@ -543,7 +547,7 @@ Figure 4: `outputs/research_edge_on/fig4_suite_variants.png` (not tracked).
 |---|---|---|---|
 | B1 moment start | 0.00039 / 0.0016 / 0.094 | same | 0.0024 |
 | B7 | 0.00045 / 0.0021 / 0.16 | same | 0.0024 |
-| B2 ln q | 0.025 / 0.23 / 0.33 | — | 0.0024 |
+| B2 ln q | 0.025 / 0.23 / 0.33 | 0.00045 / 0.23 / 0.33 | 0.0024 |
 | B5 eccentric anomaly | 0.037 / 0.14 / 0.65 | 0.0071 / 0.11 / 0.65 | 0.0044 |
 | B6 nclip 0 | 0.021 / 0.19 / 0.25 | 0.00087 / 0.19 / 0.25 | 0.0023 |
 | B8 symmetric clipping | 0.011 / 0.11 / 0.22 | 1.4e-05 / 0.043 / 0.22 | 0.0025 |

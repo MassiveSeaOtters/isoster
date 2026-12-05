@@ -68,6 +68,10 @@ filterwarnings = [
 [tool.ruff]
 target-version = "py39"
 line-length = 120
+# Archived copies of the scripts that printed the 1.6.0 evidence, kept as they ran
+# (path edits only); see benchmarks/prepaper_fixes/evidence/README.md.
+extend-exclude = ["benchmarks/prepaper_fixes/evidence"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
