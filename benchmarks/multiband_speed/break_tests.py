@@ -532,6 +532,12 @@ BREAKS = [
         "SECOND_DIFFERENCE_SCALE = math.sqrt(2.0)",
     ),
     (
+        "band noise: second differences of neighbouring pixels (spacing 1)",
+        N,
+        "SECOND_DIFFERENCE_SPACING = 2",
+        "SECOND_DIFFERENCE_SPACING = 1",
+    ),
+    (
         "band noise: intens_err_<b> left in noise units",
         N,
         '    "intens_err_{b}",\n',

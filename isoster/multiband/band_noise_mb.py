@@ -44,9 +44,15 @@ NOISE_SAMPLE_SITES = 10_000
 # replaced by the whole image.
 NOISE_MIN_SAMPLES = 1_000
 # 1.4826 * MAD is the standard deviation of Gaussian noise; a second difference
-# x[i-1] - 2 x[i] + x[i+1] of independent noise has variance 6 sigma**2.
+# x[i-d] - 2 x[i] + x[i+d] of independent noise has variance 6 sigma**2 at any spacing d.
 MAD_TO_SIGMA = 1.4826
 SECOND_DIFFERENCE_SCALE = math.sqrt(6.0)
+# Pixels two apart (user decision 2026-12-05): resampled coadds correlate the noise of
+# neighbouring pixels, which spacing 1 reads as lower noise. On five southern SGA-2020
+# galaxies the image estimate went from 0.74-0.85 of the variance map's value at
+# spacing 1 to 0.87-0.99 at spacing 2. The price: the curvature of a steep profile
+# leaks in four times as much (benchmarks/mb_band_noise/noise_estimate.py).
+SECOND_DIFFERENCE_SPACING = 2
 
 # How each band's scale was obtained (``result['band_noise_sources']``).
 SOURCE_GIVEN = "given"
@@ -95,32 +101,36 @@ def _sample_step(shape: Tuple[int, int], sites: int) -> int:
 def _second_differences(values: NDArray[np.float64], step: int) -> NDArray[np.float64]:
     """Finite horizontal and vertical second differences on a grid of stride ``step``.
 
-    Each difference ``x[i-1] - 2 x[i] + x[i+1]`` uses three neighbouring pixels along
-    a row (or a column); a difference touching a NaN pixel (masked, blank or off the
+    Each difference ``x[i-2] - 2 x[i] + x[i+2]`` uses three pixels two apart along a
+    row (or a column); a difference touching a NaN pixel (masked, blank or off the
     data) is NaN and dropped, so only fully usable stencils count.
     """
     height, width = values.shape
+    d = SECOND_DIFFERENCE_SPACING
     rows = values[::step]
-    horizontal = rows[:, 0 : width - 2 : step] - 2.0 * rows[:, 1 : width - 1 : step] + rows[:, 2:width:step]
+    horizontal = rows[:, 0 : width - 2 * d : step] - 2.0 * rows[:, d : width - d : step] + rows[:, 2 * d : width : step]
     columns = values[:, ::step]
-    vertical = columns[0 : height - 2 : step] - 2.0 * columns[1 : height - 1 : step] + columns[2:height:step]
+    vertical = (
+        columns[0 : height - 2 * d : step] - 2.0 * columns[d : height - d : step] + columns[2 * d : height : step]
+    )
     differences = np.concatenate([horizontal.ravel(), vertical.ravel()])
     return differences[np.isfinite(differences)]
 
 
 def second_difference_noise(image: NDArray[np.float64], sites: Optional[int] = NOISE_SAMPLE_SITES) -> float:
-    """Per-pixel noise of an image from second differences of neighbouring pixels.
+    """Per-pixel noise of an image from second differences of pixels two apart.
 
     ``1.4826 * MAD / sqrt(6)`` of the horizontal and vertical second differences
-    (MAD about their median). A second difference cancels a locally linear galaxy
-    profile, so the estimate follows the noise rather than the light, and it scales
-    exactly with the image. NaN pixels (the driver's stacks hold masked pixels as NaN)
+    ``x[i-2] - 2 x[i] + x[i+2]`` (MAD about their median). A second difference cancels
+    a locally linear galaxy profile, so the estimate follows the noise rather than the
+    light, and it scales exactly with the image. The spacing of 2 reads noise that
+    resampling has correlated between neighbouring pixels better than spacing 1 does. NaN pixels (the driver's stacks hold masked pixels as NaN)
     are skipped. ``sites`` sets the subsample (``None``: the whole image); a subsample
     with fewer than ``NOISE_MIN_SAMPLES`` usable differences is replaced by the whole
     image. Returns NaN when no difference is usable.
     """
     values = np.asarray(image, dtype=np.float64)
-    if values.ndim != 2 or min(values.shape) < 3:
+    if values.ndim != 2 or min(values.shape) < 2 * SECOND_DIFFERENCE_SPACING + 1:
         return float("nan")
     step = 1 if sites is None else _sample_step(values.shape, sites)
     differences = _second_differences(values, step)

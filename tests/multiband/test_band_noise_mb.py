@@ -206,8 +206,10 @@ def test_normalization_off_keeps_the_raw_fit_and_records_nothing():
 
 
 def test_second_differences_follow_the_noise_not_the_galaxy():
+    # Pixels two apart pick up four times the curvature of the steep, bright profile
+    # that fills this small image: 2.17 for a true noise of 2.
     noise = second_difference_noise(IMAGES[1])
-    assert noise == pytest.approx(2.0, rel=0.03)
+    assert noise == pytest.approx(2.0, rel=0.10)
     # Whole image and subsample agree within the subsample's precision.
     assert second_difference_noise(IMAGES[1], sites=None) == pytest.approx(noise, rel=0.03)
 
@@ -219,8 +221,18 @@ def test_second_differences_scale_exactly_and_skip_nan_pixels():
     blanked = image.copy()
     blanked[:, :50] = np.nan
     assert math.isfinite(second_difference_noise(blanked))
-    assert second_difference_noise(blanked) == pytest.approx(1.0, rel=0.05)
+    assert second_difference_noise(blanked) == pytest.approx(1.0, rel=0.10)
     assert math.isnan(second_difference_noise(np.full(SHAPE, np.nan)))
+
+
+def test_second_differences_read_noise_correlated_by_resampling():
+    """A half-pixel bilinear shift in both axes correlates neighbouring pixels (correlation
+    0.5, none at two pixels): differences of pixels two apart still read the per-pixel
+    noise, where neighbouring pixels would read about 0.58 of it."""
+    white = np.random.default_rng(3).normal(0.0, 1.0, (401, 401))
+    shifted = 0.5 * (white[:, :-1] + white[:, 1:])
+    resampled = 0.5 * (shifted[:-1] + shifted[1:])
+    assert second_difference_noise(resampled) == pytest.approx(float(np.std(resampled)), rel=0.03)
 
 
 def test_variance_map_noise_is_the_root_median_of_the_usable_entries():
