@@ -18,6 +18,8 @@ import warnings
 
 import numpy as np
 import pytest
+from fixtures.multiband_results_1_6_0 import FILES as LEGACY_FILES
+from fixtures.multiband_results_1_6_0 import images as legacy_images
 from pydantic import ValidationError
 
 from isoster.config import revalidate_config
@@ -243,17 +245,106 @@ def test_variance_map_noise_is_the_root_median_of_the_usable_entries():
     assert variance_map_noise(variance, sites=None) == 2.0
 
 
-def test_noise_free_band_falls_back_to_a_scale_that_still_follows_its_units():
-    """A noise-free image has no measurable noise; the fallback keeps the fit unit-independent."""
-    clean = np.zeros(SHAPE)
-    clean[40:70, 40:70] = 5.0  # second differences mostly exactly zero
-    assert second_difference_noise(clean) == 0.0
-    assert pixel_spread(clean * 3.0) == pytest.approx(3.0 * pixel_spread(clean), rel=1e-12)
+def _plain_second_difference_noise(image):
+    """The estimate over every finite stencil of the whole image, without the blank-run rule."""
+    horizontal = image[:, :-4] - 2.0 * image[:, 2:-2] + image[:, 4:]
+    vertical = image[:-4] - 2.0 * image[2:-2] + image[4:]
+    values = np.concatenate([horizontal.ravel(), vertical.ravel()])
+    values = values[np.isfinite(values)]
+    return 1.4826 * np.median(np.abs(values - np.median(values))) / np.sqrt(6.0)
+
+
+def _blank_run_warnings(caught):
+    return [str(w.message) for w in caught if "runs of five identical pixel values" in str(w.message)]
+
+
+@pytest.mark.parametrize("fill", [0.0, 7.5], ids=["zeros", "constant"])
+def test_a_blank_area_filled_with_a_constant_does_not_bias_the_image_estimate(fill):
+    """Off-footprint pixels filled with zeros (or any constant) give exactly zero second
+    differences; left in, 40 % of them pulled the estimate of a noise-2 band to 0.39 of it."""
+    filled, blank = IMAGES[1].copy(), IMAGES[1].copy()
+    filled[:, :44] = fill  # 40 % of the columns
+    blank[:, :44] = np.nan
+    assert second_difference_noise(filled) == pytest.approx(second_difference_noise(blank), rel=0.03)
+    assert second_difference_noise(filled) == pytest.approx(2.0, rel=0.15)
     config = IsosterConfigMB(bands=["g", "r"], reference_band="g")
-    with pytest.warns(UserWarning, match="could not be measured"):
-        noise = estimate_band_noise(np.stack([IMAGES[0], clean]), None, config)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        noise = estimate_band_noise(np.stack([IMAGES[0], filled]), None, config)
+    messages = _blank_run_warnings(caught)
+    assert len(messages) == 1 and "band 'r'" in messages[0]
+    assert noise.sources == (SOURCE_IMAGE, SOURCE_IMAGE)
+
+
+def test_a_small_blank_area_is_left_out_without_a_warning():
+    filled = IMAGES[1].copy()
+    filled[:, :5] = 0.0  # about 1 % of the stencils
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        estimate_band_noise(np.stack([IMAGES[0], filled]), None, IsosterConfigMB(bands=["g", "r"], reference_band="g"))
+    assert not _blank_run_warnings(caught)
+
+
+@pytest.mark.parametrize("sigma", [1.0, 2.0, 5.0])
+def test_integer_noise_is_not_changed_by_the_blank_run_rule(sigma):
+    """Integer images repeat values by chance (three pixels two apart agree in about 10 %
+    of the stencils at 1 count); five equal pixels in a row are rare enough that the
+    estimate is the plain one."""
+    rng = np.random.default_rng(int(sigma * 10))
+    sky = rng.poisson(sigma**2, (301, 301)).astype(np.float64)
+    galaxy = rng.poisson(sigma**2 + _sersic(20 * sigma**2, 25.0, 0.0, seed=0)).astype(np.float64)
+    for image in (sky, galaxy):
+        assert second_difference_noise(image, sites=None) == _plain_second_difference_noise(image)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        estimate_band_noise(np.stack([sky, sky]), None, IsosterConfigMB(bands=["g", "r"], reference_band="g"))
+    assert not _blank_run_warnings(caught)
+
+
+def test_a_noise_free_galaxy_reads_its_curvature_as_noise_without_a_warning():
+    """No fallback for a noise-free mock: the profile's curvature gives a small scale."""
+    clean = _sersic(300.0, 11.0, 0.0, seed=0)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        noise = estimate_band_noise(
+            np.stack([IMAGES[0], clean]), None, IsosterConfigMB(bands=["g", "r"], reference_band="g")
+        )
+    assert not [w for w in caught if "band_noise" in str(w.message)]
+    assert noise.sources[1] == SOURCE_IMAGE and 0.0 < noise.scales[1] < 0.1
+
+
+def test_a_band_without_measurable_noise_falls_back_to_a_scale_that_still_follows_its_units():
+    """A noise-free plane has exactly zero second differences: the pixel spread is used."""
+    y, x = np.mgrid[0 : SHAPE[0], 0 : SHAPE[1]].astype(np.float64)
+    plane = 3.0 + 0.25 * x + 0.5 * y
+    assert second_difference_noise(plane) == 0.0
+    assert pixel_spread(plane * 3.0) == pytest.approx(3.0 * pixel_spread(plane), rel=1e-12)
+    config = IsosterConfigMB(bands=["g", "r"], reference_band="g")
+    with pytest.warns(UserWarning, match="taken from the spread of its pixel values. This scale follows"):
+        noise = estimate_band_noise(np.stack([IMAGES[0], plane]), None, config)
     assert noise.sources == (SOURCE_IMAGE, SOURCE_FALLBACK)
-    assert noise.scales[1] == pixel_spread(clean) > 0.0
+    assert noise.scales[1] == pixel_spread(plane) > 0.0
+    # A constant band: every stencil is a blank run, so no second difference is usable.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        noise = estimate_band_noise(np.stack([IMAGES[0], np.full(SHAPE, 5.0)]), None, config)
+    assert noise.scales[1] == 1.0
+    assert "100.0% of the usable" in _blank_run_warnings(caught)[0]
+    assert any("taken from nothing (1.0). This scale does not follow" in str(w.message) for w in caught)
+
+
+def test_the_fallback_warning_names_the_source_it_used():
+    """A map without a usable entry falls back to the image's second differences, and says so."""
+    variances = np.stack([VARIANCES[0], np.full(SHAPE, np.nan)])
+    config = IsosterConfigMB(bands=["g", "r"], reference_band="g")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        noise = estimate_band_noise(np.stack(IMAGES), variances, config)
+    (message,) = [str(w.message) for w in caught if "could not be measured" in str(w.message)]
+    assert "band 'r'" in message and "its variance map has no usable" in message
+    assert "taken from the second differences of its image" in message
+    assert noise.sources == (SOURCE_VARIANCE_MAP, SOURCE_FALLBACK)
+    assert noise.scales[1] == second_difference_noise(IMAGES[1])
 
 
 def test_sources_record_how_each_scale_was_obtained():
@@ -352,3 +443,44 @@ def test_noise_scales_and_settings_survive_a_round_trip(tmp_path, writer):
     assert loaded["config"].resolved_sigma_bg() == {"g": 0.06, "r": 2.5}
     # The result keeps the user's sigma_bg, not the noise-unit values the fitter read.
     assert result["config"].sigma_bg == [0.06, 2.5]
+
+
+@pytest.mark.parametrize("name", ["multiband_1_6_0.fits", "multiband_1_6_0.asdf"])
+def test_a_result_saved_by_1_6_0_loads_as_the_fit_that_ran(name):
+    """A 1.6.0 config has no band_noise_normalization key; its fit ran without it.
+
+    Read as the new default, the loaded config would describe a fit that never ran: the
+    refit from it moves the geometry. Read as False, it reproduces the saved isophotes.
+    The files were written by 1.6.0 (``tests/fixtures/multiband_results_1_6_0.py``).
+    """
+    if name.endswith(".asdf"):
+        pytest.importorskip("asdf")
+        loaded = isophote_results_mb_from_asdf(LEGACY_FILES / name)
+    else:
+        loaded = isophote_results_mb_from_fits(LEGACY_FILES / name)
+    config = loaded["config"]
+    assert config.band_noise_normalization is False
+    assert "band_noise_scales" not in loaded
+    assert config.sigma_bg == 0.3
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        refit = fit_image_multiband(legacy_images(), None, config)
+        normalized = fit_image_multiband(
+            legacy_images(), None, config.model_copy(update=dict(band_noise_normalization=True))
+        )
+    saved = loaded["isophotes"]
+    assert len(refit["isophotes"]) == len(saved)
+    for before, after in zip(saved, refit["isophotes"]):
+        for key in ("x0", "y0", "eps", "pa", "intens_g", "intens_r"):
+            assert after[key] == pytest.approx(before[key], rel=1e-9, abs=1e-12), (key, before["sma"])
+    moved = max(abs(a["eps"] - b["eps"]) for a, b in zip(saved, normalized["isophotes"]))
+    assert moved > 1e-3  # the default would not have reproduced the 1.6.0 fit
+
+
+def test_a_users_config_without_the_switch_takes_the_new_default(tmp_path):
+    """Only saved results read a missing band_noise_normalization as False; a user's YAML does not."""
+    from isoster.multiband.cli_mb import _load_yaml_config
+
+    path = tmp_path / "config.yaml"
+    path.write_text("bands: [g, r]\nreference_band: g\nsma0: 8.0\n")
+    assert IsosterConfigMB(**_load_yaml_config(str(path))).band_noise_normalization is True

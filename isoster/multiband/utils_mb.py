@@ -68,6 +68,22 @@ def _stored_harmonics_shared(stored, higher_mode: str, forced_photometry_mode: b
     return higher_mode != "independent" and not forced_photometry_mode
 
 
+def _stored_config_fields(stored: dict) -> dict:
+    """The fields of a saved result's config that this version knows, read as the fit that ran.
+
+    A result saved before 1.7.0 has no ``band_noise_normalization`` key: its fit ran
+    without the normalization, so the key is read as False, not as the new default
+    (True), which would describe a fit that never ran (and refit with a different
+    geometry). Every 1.7.0 result stores the key. Only saved results are read this way:
+    a user's own config (a YAML file for the CLI, or keyword arguments) without the key
+    takes the default, True.
+    """
+    known = set(IsosterConfigMB.model_fields)
+    fields = {key: value for key, value in stored.items() if key in known}
+    fields.setdefault("band_noise_normalization", False)
+    return fields
+
+
 def _build_meta_hdu_mb(results: dict) -> fits.BinTableHDU:
     """Build a META BinTableHDU for non-structural top-level result keys.
 
@@ -109,10 +125,8 @@ def _parse_config_hdu_mb(hdu: fits.BinTableHDU) -> Optional[IsosterConfigMB]:
         except (json.JSONDecodeError, TypeError):
             logger.warning("Skipping unparseable multi-band config key '%s'", key)
             continue
-    known = set(IsosterConfigMB.model_fields.keys())
-    filtered = {k: v for k, v in parsed.items() if k in known}
     try:
-        return IsosterConfigMB(**filtered)
+        return IsosterConfigMB(**_stored_config_fields(parsed))
     except Exception as e:  # noqa: BLE001 — defensive
         warnings.warn(
             f"The configuration saved in this FITS file does not validate with this version "
@@ -199,6 +213,8 @@ def isophote_results_mb_from_fits(filename: Union[str, Path]) -> dict:
     has the same shape as the in-memory result dict (`'isophotes'`
     list of dicts plus the multi-band top-level keys), suitable for
     feeding back into plotting routines or other downstream tools.
+    A file saved before 1.7.0 loads with ``band_noise_normalization=False``,
+    the setting its fit ran with.
     """
     with fits.open(filename) as hdulist:
         try:
@@ -466,7 +482,8 @@ def isophote_results_mb_from_asdf(filename: Union[str, Path]) -> dict:
     :func:`fit_image_multiband`, including per-band suffixed columns,
     optional lock-state metadata, and a reconstructed
     :class:`IsosterConfigMB` (or ``None`` if reconstruction fails for
-    forward-compatibility).
+    forward-compatibility). A file saved before 1.7.0 loads with
+    ``band_noise_normalization=False``, the setting its fit ran with.
 
     Parameters
     ----------
@@ -547,10 +564,8 @@ def isophote_results_mb_from_asdf(filename: Union[str, Path]) -> dict:
 
     config: Optional[IsosterConfigMB] = None
     if config_dict:
-        known_fields = set(IsosterConfigMB.model_fields.keys())
-        filtered = {k: v for k, v in config_dict.items() if k in known_fields}
         try:
-            config = IsosterConfigMB(**filtered)
+            config = IsosterConfigMB(**_stored_config_fields(config_dict))
         except Exception as e:  # noqa: BLE001 — defensive
             warnings.warn(
                 f"The configuration saved in this ASDF file does not validate with this version "

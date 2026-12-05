@@ -22,6 +22,10 @@ uv run --extra dev python benchmarks/mb_band_noise/summarise_accuracy.py $OUT/ac
 # 3. Accuracy and cost of the noise estimate (mocks, 8 SGA-2020 galaxies, 256^2 to 4000^2 px)
 uv run --extra dev python benchmarks/mb_band_noise/noise_estimate.py 8 | tee $OUT/noise_estimate.log
 
+# 3b. Blank areas filled with zeros or a constant (review fix): the estimate with every stencil kept,
+#     live (blank runs left out) and with the area masked; integer images; SGA cutouts with zero pixels
+uv run --extra dev python benchmarks/mb_band_noise/blank_runs.py | tee $OUT/blank_runs.log
+
 # 4. Harness (benchmarks/prepaper_fixes): switch off against a frozen copy of 1.6.0, then the default
 H=benchmarks/prepaper_fixes
 MB_SETS="mb_sga_default mb_sga_loose mb_sga_perband mb_mock mb_mock_loose mb_mock_fixed"
@@ -55,6 +59,7 @@ uv run --extra dev python benchmarks/mb_band_noise/overhead.py | tee $OUT/overhe
 | `rescale_mocks.py` | worst change of eps and centre, and rings whose iteration count or stop code changed, when band r is multiplied by 0.5, 2 or 10 (five mocks; maps on/off; `nclip` 0/1); `EXTRA_CONFIG` adds settings |
 | `accuracy_mocks.py`, `summarise_accuracy.py` | eps, PA and centre error against the truth on eight two-band scenarios, 30 noise draws, switch off/on, maps off/on |
 | `noise_estimate.py` | the grid estimate against the whole-image value and the injected noise (mocks), against the map on 8 SGA-2020 galaxies plus three northern ones (with each galaxy's declination), the image-to-map ratio at second-difference spacings 1, 2, 3, 4 and 6, and the cost |
+| `blank_runs.py` | a noise-2 band with 0-54.5 % of its columns zero-filled (estimate with every stencil kept, live, and with the strip masked); how often dropping identical triplets or runs of five changes the estimate of integer images (noise 0.5-6 counts); SGA-2020 cutouts with at least 1 % exactly-zero pixels. The re-run of `noise_estimate.py` after this fix is `noise_estimate_blank_runs.log`: only PGC3080469 changed (0.6 % zero pixels in r) |
 | `mock_truth_1d.py` | 1-D geometry error against the truth for two harness runs on `mb_mock` and `mb_mock_loose` |
 | `overhead.py` | the cost of the normalization alone on the 2001 x 2001 px mock (switch on, raw input, against switch off, pre-divided input; same geometry) |
 | `timing.py`, `summarise_timing.py` | wall time of default two-band fits: the 57-ring mock, 40 SGA-2020 galaxies with and without maps, a 2001 x 2001 px mock |

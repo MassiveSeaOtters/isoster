@@ -7,7 +7,8 @@ damping add up numbers from different bands in their own raw units. With
 ``IsosterConfigMB.band_noise_normalization=True`` (the default) :func:`fit_image_multiband`
 instead:
 
-1. measures each band's noise scale ``s_b`` (:func:`estimate_band_noise`);
+1. measures each band's noise scale ``s_b`` (:func:`estimate_band_noise`; an image
+   estimate leaves out blank runs, areas without data filled with zeros or a constant);
 2. divides the band's image by ``s_b`` and its variance map by ``s_b**2``
    (:func:`normalize_band_stacks`), and a per-band ``sigma_bg`` by ``s_b``
    (:func:`noise_unit_sigma_bg`);
@@ -53,6 +54,16 @@ SECOND_DIFFERENCE_SCALE = math.sqrt(6.0)
 # spacing 1 to 0.87-0.99 at spacing 2. The price: the curvature of a steep profile
 # leaks in four times as much (benchmarks/mb_band_noise/noise_estimate.py).
 SECOND_DIFFERENCE_SPACING = 2
+# A stencil whose five pixels x[i-2] .. x[i+2] are all equal is a blank run: an area
+# without data filled with zeros or a constant (off a survey footprint). Its second
+# difference is exactly zero and would drag the MAD down (s/sigma 0.390 with 39.7 % of
+# an image zero-filled), so it is left out. Five pixels rather than the stencil's three,
+# because integer images repeat values by chance: on Poisson and rounded-Gaussian mocks
+# with noise 0.5-6 counts, dropping identical triplets moved the estimate in 94 of 1,120
+# draws (up to a factor 2), dropping runs of five in none. A contiguous blank area loses
+# the same stencils either way (benchmarks/mb_band_noise/blank_runs.py).
+# Above this fraction of the usable stencils, the estimate warns naming the band.
+BLANK_RUN_WARN_FRACTION = 0.10
 
 # How each band's scale was obtained (``result['band_noise_sources']``).
 SOURCE_GIVEN = "given"
@@ -98,23 +109,56 @@ def _sample_step(shape: Tuple[int, int], sites: int) -> int:
     return max(1, math.ceil(math.sqrt(height * width / sites)))
 
 
-def _second_differences(values: NDArray[np.float64], step: int) -> NDArray[np.float64]:
-    """Finite horizontal and vertical second differences on a grid of stride ``step``.
+def _stencil_differences(pixels: Sequence[NDArray[np.float64]]) -> Tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    """Second differences of stencils given as their pixels ``x[i-2] .. x[i+2]``, and which are blank runs."""
+    centre = pixels[SECOND_DIFFERENCE_SPACING]
+    differences = pixels[0] - 2.0 * centre + pixels[-1]
+    # A blank run has a zero difference; continuous noise has none, which skips the test.
+    blank = differences == 0.0
+    if blank.any():
+        for pixel in pixels:
+            blank &= pixel == centre  # False wherever a pixel is NaN
+    return differences.ravel(), blank.ravel()
+
+
+def _second_differences(values: NDArray[np.float64], step: int) -> Tuple[NDArray[np.float64], int]:
+    """Usable horizontal and vertical second differences on a grid of stride ``step``.
 
     Each difference ``x[i-2] - 2 x[i] + x[i+2]`` uses three pixels two apart along a
-    row (or a column); a difference touching a NaN pixel (masked, blank or off the
-    data) is NaN and dropped, so only fully usable stencils count.
+    row (or a column). A difference touching a NaN pixel (masked, blank or off the
+    data) is NaN and dropped, so only fully usable stencils count. So is a blank run,
+    a stencil whose five pixels ``x[i-2] .. x[i+2]`` are equal (see
+    ``BLANK_RUN_WARN_FRACTION``); their number is returned with the differences.
     """
     height, width = values.shape
-    d = SECOND_DIFFERENCE_SPACING
+    span = 2 * SECOND_DIFFERENCE_SPACING
     rows = values[::step]
-    horizontal = rows[:, 0 : width - 2 * d : step] - 2.0 * rows[:, d : width - d : step] + rows[:, 2 * d : width : step]
     columns = values[:, ::step]
-    vertical = (
-        columns[0 : height - 2 * d : step] - 2.0 * columns[d : height - d : step] + columns[2 * d : height : step]
-    )
-    differences = np.concatenate([horizontal.ravel(), vertical.ravel()])
-    return differences[np.isfinite(differences)]
+    horizontal = _stencil_differences([rows[:, k : width - span + k : step] for k in range(span + 1)])
+    vertical = _stencil_differences([columns[k : height - span + k : step] for k in range(span + 1)])
+    differences = np.concatenate([horizontal[0], vertical[0]])
+    usable = np.isfinite(differences)
+    blank = usable & np.concatenate([horizontal[1], vertical[1]])
+    return differences[usable & ~blank], int(np.count_nonzero(blank))
+
+
+def _second_difference_estimate(
+    image: NDArray[np.float64], sites: Optional[int] = NOISE_SAMPLE_SITES
+) -> Tuple[float, float]:
+    """:func:`second_difference_noise`, and the fraction of usable stencils left out as blank runs."""
+    values = np.asarray(image, dtype=np.float64)
+    if values.ndim != 2 or min(values.shape) < 2 * SECOND_DIFFERENCE_SPACING + 1:
+        return float("nan"), 0.0
+    step = 1 if sites is None else _sample_step(values.shape, sites)
+    differences, blank = _second_differences(values, step)
+    if differences.size < NOISE_MIN_SAMPLES and step > 1:
+        differences, blank = _second_differences(values, 1)
+    blank_fraction = blank / (differences.size + blank) if blank else 0.0
+    if differences.size == 0:
+        return float("nan"), blank_fraction
+    centre = np.median(differences)
+    scale = float(MAD_TO_SIGMA * np.median(np.abs(differences - centre)) / SECOND_DIFFERENCE_SCALE)
+    return scale, blank_fraction
 
 
 def second_difference_noise(image: NDArray[np.float64], sites: Optional[int] = NOISE_SAMPLE_SITES) -> float:
@@ -124,22 +168,19 @@ def second_difference_noise(image: NDArray[np.float64], sites: Optional[int] = N
     ``x[i-2] - 2 x[i] + x[i+2]`` (MAD about their median). A second difference cancels
     a locally linear galaxy profile, so the estimate follows the noise rather than the
     light, and it scales exactly with the image. The spacing of 2 reads noise that
-    resampling has correlated between neighbouring pixels better than spacing 1 does. NaN pixels (the driver's stacks hold masked pixels as NaN)
-    are skipped. ``sites`` sets the subsample (``None``: the whole image); a subsample
-    with fewer than ``NOISE_MIN_SAMPLES`` usable differences is replaced by the whole
-    image. Returns NaN when no difference is usable.
+    resampling has correlated between neighbouring pixels better than spacing 1 does.
+    NaN pixels (the driver's stacks hold masked pixels as NaN) are skipped, and so are
+    blank runs, stencils whose five pixels ``x[i-2] .. x[i+2]`` are equal (an area
+    without data filled with zeros or a constant). ``sites`` sets the subsample
+    (``None``: the whole image); a subsample with fewer than ``NOISE_MIN_SAMPLES``
+    usable differences is replaced by the whole image. Returns NaN when no difference
+    is usable.
+
+    The curvature of the profile leaks in, so a noise-free image does not give zero: a
+    noise-free n = 1.5 Sersic with intensity 300 at r_e = 11 px reads 0.014037, with no
+    fallback and no warning. A noise-free mock needs ``band_noise`` or variance maps.
     """
-    values = np.asarray(image, dtype=np.float64)
-    if values.ndim != 2 or min(values.shape) < 2 * SECOND_DIFFERENCE_SPACING + 1:
-        return float("nan")
-    step = 1 if sites is None else _sample_step(values.shape, sites)
-    differences = _second_differences(values, step)
-    if differences.size < NOISE_MIN_SAMPLES and step > 1:
-        differences = _second_differences(values, 1)
-    if differences.size == 0:
-        return float("nan")
-    centre = np.median(differences)
-    return float(MAD_TO_SIGMA * np.median(np.abs(differences - centre)) / SECOND_DIFFERENCE_SCALE)
+    return _second_difference_estimate(image, sites)[0]
 
 
 def variance_map_noise(variance: NDArray[np.float64], sites: Optional[int] = NOISE_SAMPLE_SITES) -> float:
@@ -169,10 +210,11 @@ def pixel_spread(image: NDArray[np.float64]) -> float:
     """Fallback scale of a band whose noise cannot be measured: the spread of its pixel values.
 
     ``1.4826 * MAD`` of the finite pixels about their median; when more than half of
-    them are equal (a noise-free image on a constant background) the root-mean-square
-    deviation from the median instead. Both scale exactly with the image, so the fit
-    stays independent of the band's flux units. Zero for a constant image, NaN when no
-    pixel is finite.
+    them are equal (an image without noise on a constant background) the
+    root-mean-square deviation from the median instead. Both scale exactly with the
+    image, so the fit stays independent of the band's flux units (but not of the
+    galaxy's brightness against the noise: the scale is the spread of the light, not of
+    the noise). Zero for a constant image, NaN when no pixel is finite.
     """
     values = np.asarray(image, dtype=np.float64)
     values = values[np.isfinite(values)]
@@ -190,6 +232,25 @@ def _usable_scale(value: float) -> bool:
     return bool(np.isfinite(value) and value > 0.0)
 
 
+def _image_noise(image: NDArray[np.float64], band: str) -> float:
+    """:func:`second_difference_noise` of a band's image, warning when many stencils were blank runs.
+
+    Called from :func:`estimate_band_noise` only (``stacklevel`` points at the caller of
+    ``fit_image_multiband``).
+    """
+    scale, blank_fraction = _second_difference_estimate(image)
+    if blank_fraction > BLANK_RUN_WARN_FRACTION:
+        warnings.warn(
+            f"band_noise_normalization: {blank_fraction:.1%} of the usable second-difference stencils of "
+            f"band {band!r} lie in runs of five identical pixel values (an area without data filled with "
+            "zeros or a constant, or noise finer than the rounding of the pixel values) and were left out "
+            "of its noise estimate. Mask such areas, or pass variance maps or band_noise.",
+            UserWarning,
+            stacklevel=4,
+        )
+    return scale
+
+
 def estimate_band_noise(
     image_stack: NDArray[np.float64],
     var_stack: Optional[NDArray[np.float64]],
@@ -198,11 +259,14 @@ def estimate_band_noise(
     """Noise scale ``s_b`` of every band, in the band's own flux units.
 
     ``config.band_noise`` when given; otherwise :func:`variance_map_noise` of the band's
-    map with variance maps, :func:`second_difference_noise` of its image without them.
-    When that is zero or not finite (a noise-free image, or no usable map entry) the
-    scale falls back to the second differences (with maps), then to
-    :func:`pixel_spread`, then to 1.0 (a constant or empty band), with a warning. Every
-    step but the last scales exactly with the band's flux.
+    map with variance maps, :func:`second_difference_noise` of its image without them
+    (with a warning when more than ``BLANK_RUN_WARN_FRACTION`` of its stencils were
+    blank runs). When that is zero or not finite (a map without a usable entry; an
+    image every stencil of which is masked or blank, or one without noise whose light
+    is flat or planar) the scale falls back, with a warning naming the source used, to
+    the second differences of the image (with maps), then to :func:`pixel_spread`, then
+    to 1.0 (a constant or empty band). Every step but the last scales exactly with the
+    band's flux, so only the last makes the fit depend on the band's units.
 
     ``image_stack`` and ``var_stack`` are the driver's prepared ``(B, H, W)`` stacks, in
     which masked and unusable pixels are NaN.
@@ -215,22 +279,31 @@ def estimate_band_noise(
             scales.append(given[band])
             sources.append(SOURCE_GIVEN)
             continue
+        image = image_stack[index]
         if var_stack is not None:
             scale, source = variance_map_noise(var_stack[index]), SOURCE_VARIANCE_MAP
         else:
-            scale, source = second_difference_noise(image_stack[index]), SOURCE_IMAGE
+            scale, source = _image_noise(image, band), SOURCE_IMAGE
         if not _usable_scale(scale):
-            primary = "variance map" if var_stack is not None else "second differences of the image"
-            candidates = [second_difference_noise(image_stack[index])] if var_stack is not None else []
-            candidates.append(pixel_spread(image_stack[index]))
-            scale = next((value for value in candidates if _usable_scale(value)), 1.0)
+            if var_stack is not None:
+                failure = "its variance map has no usable (finite, positive) entry"
+                scale, origin = _image_noise(image, band), "the second differences of its image"
+            else:
+                failure = (
+                    "the second differences of its image are not usable (every stencil masked or blank) "
+                    "or mostly exactly zero (an image without noise whose light is flat or planar)"
+                )
+            if not _usable_scale(scale):
+                scale, origin = pixel_spread(image), "the spread of its pixel values"
+            if _usable_scale(scale):
+                consequence = "This scale follows the band's flux units, so the fit stays independent of them."
+            else:
+                scale, origin = 1.0, "nothing (1.0)"
+                consequence = "This scale does not follow the band's flux units, so the fit depends on them."
             source = SOURCE_FALLBACK
             warnings.warn(
-                f"band_noise_normalization: the noise of band {band!r} could not be measured from its "
-                f"{primary} (zero or not finite, as on a noise-free image); its noise scale is "
-                f"{scale:.6g}, taken from "
-                + ("the band's pixel values, which still follow its flux units" if scale != 1.0 else "nothing (1.0)")
-                + ". Pass band_noise to set it.",
+                f"band_noise_normalization: the noise of band {band!r} could not be measured: {failure}. "
+                f"Its noise scale is {scale:.6g}, taken from {origin}. {consequence} Pass band_noise to set it.",
                 UserWarning,
                 stacklevel=3,
             )
