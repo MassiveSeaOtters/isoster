@@ -52,7 +52,8 @@ Documentation numbers quoted in the technical chapter are guarded by
 `benchmarks/draft_timings/check_draft_numbers.py`, which runs in the docs CI
 job. It is not part of the pytest suite. The second gate in that job,
 `benchmarks/performance/check_speedup_claims.py`, checks the quoted photutils
-speedups against the archived sweep.
+speedups, and the isoster version and date each one is labelled with, against the
+archived sweep (`benchmarks/performance/reference_speedup.json`).
 
 The cross-tool harmonic-scale calibration is guarded the same way, by
 `benchmarks/harmonic_scale/check_harmonic_scale.py`, the third gate in that

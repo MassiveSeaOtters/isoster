@@ -1,11 +1,20 @@
 """Check the speedup figures quoted in the repo against the archived sweep.
 
-The README, ``CLAUDE.md``, ``CITATION.cff`` and the documentation home page
-(``docs/index.md``) all quote a photutils speedup.
-Those numbers are transcribed by hand from
+The README, ``CLAUDE.md``, ``CITATION.cff``, the documentation home page
+(``docs/index.md``), the publication status table
+(``docs/publication/README.md``) and the consistency audit all quote a
+photutils speedup. Those numbers are transcribed by hand from
 ``benchmarks/performance/reference_speedup.json``, and a transcription that
 drifts is worse than no number at all -- it still looks measured. This rebuilds
 each quoted clause from the archive and asserts the file contains it verbatim.
+
+Each clause carries the label of the run it comes from, "measured with isoster
+<version> on <date>" (the audit and the status table also name the package
+commit), built from the archive's ``provenance`` block. A number that is right
+but labelled with an older run fails, and so does any other "measured with
+isoster X on DATE" (or "measured with version X") on a guarded page that names
+a different version or date. An archive without the block cannot be checked
+this way and is refused.
 
 It is the same contract ``benchmarks/draft_timings/check_draft_numbers.py``
 enforces for the technical chapter, applied to the one headline number that
@@ -25,9 +34,30 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Callable, Union
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ARCHIVE = Path(__file__).resolve().parent / "reference_speedup.json"
+
+# How a guarded page labels the run behind its number. Every such label on a
+# guarded page must name the archive's version and date; a label without a
+# date, or in the older "measured with version X" wording, matches with the
+# date missing and so fails too.
+SPEED_STAMP = re.compile(r"measured with (?:isoster|version) (\d+(?:\.\d+)*)(?: on (\d{4}-\d{2}-\d{2}))?")
+
+
+class PageRule:
+    """A named predicate on a page's whitespace-squashed text, for checks that are not one quotation."""
+
+    def __init__(self, description: str, predicate: Callable[[str], bool]):
+        self.description = description
+        self.predicate = predicate
+
+    def __call__(self, squashed_page: str) -> bool:
+        return self.predicate(squashed_page)
+
+    def __repr__(self) -> str:
+        return self.description
 
 
 def _squash(text: str) -> str:
@@ -35,31 +65,43 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def build_checks(archive: dict) -> list[tuple[str, str, str]]:
-    """(name, relative path, expected verbatim text) for each quoted claim.
+def build_checks(archive: dict) -> list[tuple[str, str, Union[str, PageRule]]]:
+    """(name, relative path, expected verbatim text or rule) for each quoted claim.
 
     Whole clauses, never fragments. An earlier version of this checker matched
     "median 46x over the 237", which left the grid size unguarded: changing 243
     to 999 in CITATION.cff passed every check. Anything short of a complete
     claim can pass by accident, so each expected string here carries every
-    number the sentence asserts.
+    number the sentence asserts, and the label of the run it comes from.
     """
     speed = archive["speedup"]
     median = round(speed["median"])
+    q1, q3, slowest = round(speed["q1"]), round(speed["q3"]), round(speed["min"])
     attempted = archive["attempted_cases"]
     completed = archive["completed_cases"]
     failed = archive["photutils_failures"]
-    return [
+    isoster_failed = archive.get("isoster_failures")
+    excluded = archive.get("excluded_cases", failed)
+    provenance = archive["provenance"]
+    version, date = provenance["isoster_version"], provenance["date"]
+    commit, repeats = provenance["package_commit"], provenance["repeats"]
+    stamp = f"measured with isoster {version} on {date}"
+
+    # Coverage wording follows the archive: a page that says only photutils
+    # failed must fail if isoster failed too.
+    if isoster_failed == 0:
+        isoster_coverage = f"`isoster` fitted all {attempted}"
+        excluded_clause = f"the {failed} that photutils could not fit are excluded"
+    else:
+        isoster_coverage = f"`isoster` could not fit {isoster_failed}"
+        excluded_clause = f"the {excluded} that either tool could not fit are excluded"
+
+    claims = [
         (
-            "README headline median",
+            "README headline: median, IQR, slowest and label",
             "README.md",
-            f"a median of ${median}\\times$ on a synthetic Sérsic sweep",
-        ),
-        (
-            "README IQR and slowest case",
-            "README.md",
-            f"(interquartile range ${round(speed['q1'])}$–${round(speed['q3'])}\\times$; "
-            f"slowest case ${round(speed['min'])}\\times$)",
+            f"a median of ${median}\\times$ on a synthetic Sérsic sweep (interquartile range "
+            f"${q1}$–${q3}\\times$; slowest case ${slowest}\\times$; {stamp})",
         ),
         (
             "README coverage clause",
@@ -67,56 +109,102 @@ def build_checks(archive: dict) -> list[tuple[str, str, str]]:
             f"Of {attempted} attempted configurations, `photutils` could not fit {failed}",
         ),
         (
-            "README completed-case count",
+            "README isoster coverage and completed-case count",
             "README.md",
-            f"the remaining {completed} all passed",
+            f"and {isoster_coverage}; the {excluded} are excluded from the statistics, "
+            f"and the remaining {completed} all passed",
         ),
         (
-            "README feature bullet median",
+            "README repeat count",
             "README.md",
-            f"(median ${median}\\times$ on the synthetic Sérsic sweep; see above)",
+            f"Each configuration is fitted {repeats} times by each tool",
         ),
         (
-            "CLAUDE.md median and full coverage",
+            "README feature bullet median and label",
+            "README.md",
+            f"(median ${median}\\times$ on the synthetic Sérsic sweep, {stamp}; see above)",
+        ),
+        (
+            "CLAUDE.md median, coverage and repeat count",
             "CLAUDE.md",
-            f"median {median}x over the {completed} of {attempted} synthetic Sersic configurations photutils could fit",
+            f"median {median}x over the {completed} of {attempted} synthetic Sersic configurations "
+            f"photutils could fit; median of {repeats} timings per case",
         ),
+        ("CLAUDE.md label", "CLAUDE.md", stamp),
         (
-            "CITATION.cff median and full coverage",
+            "CITATION.cff median, coverage and label",
             "CITATION.cff",
-            f"median {median}x over the {completed}\n  of {attempted} synthetic Sersic "
-            "configurations photutils could fit",
+            f"median {median}x over the {completed} of {attempted} synthetic Sersic "
+            f"configurations photutils could fit; {stamp}",
         ),
         (
-            "docs home page: median, IQR, slowest and coverage",
+            "docs home page: median, IQR, slowest, coverage and label",
             "docs/index.md",
             f"it runs a median of {median} times faster than `photutils.isophote` "
-            f"(interquartile range {round(speed['q1'])} to {round(speed['q3'])} times, "
-            f"slowest case {round(speed['min'])} times; {completed} of {attempted} configurations, "
-            f"the {failed} that photutils could not fit are excluded",
+            f"(interquartile range {q1} to {q3} times, slowest case {slowest} times; "
+            f"{completed} of {attempted} configurations, {excluded_clause}; {stamp})",
+        ),
+        (
+            "publication status table: median, coverage and label",
+            "docs/publication/README.md",
+            f"| Median {median}x over `photutils.isophote` ({completed} of {attempted} configurations) "
+            f"| `benchmarks/performance/reference_speedup.json` | {stamp} (package code at git `{commit}`) |",
+        ),
+        (
+            "consistency audit: label",
+            "docs/publication/method-code-consistency-audit.md",
+            f"({stamp}, package code at git `{commit}`",
         ),
         (
             "consistency audit: median, IQR and slowest",
             "docs/publication/method-code-consistency-audit.md",
-            f"**median {median}x**\n  (IQR {round(speed['q1'])}--{round(speed['q3'])}x, "
-            f"slowest {round(speed['min'])}x)",
+            f"**median {median}x** (IQR {q1}--{q3}x, slowest {slowest}x)",
         ),
         (
             "consistency audit: coverage",
             "docs/publication/method-code-consistency-audit.md",
-            f"over the **{completed} of {attempted}** configurations photutils\n  could fit",
+            f"over the **{completed} of {attempted}** configurations photutils could fit",
+        ),
+        (
+            "consistency audit: repeat count",
+            "docs/publication/method-code-consistency-audit.md",
+            f"Each configuration is fitted {repeats} times by each tool",
         ),
         (
             "consistency audit: excluded-case count",
             "docs/publication/method-code-consistency-audit.md",
-            f"The {failed} excluded configurations are systematic, not random",
+            f"The {failed} excluded configurations are systematic, not random"
+            if isoster_failed == 0
+            else f"The {excluded} excluded configurations",
         ),
         (
             "consistency audit: coverage figures restated in prose",
             "docs/publication/method-code-consistency-audit.md",
             f"including the {attempted}/{completed}/{failed} coverage figures",
         ),
+        (
+            "consistency audit: evidence-status row",
+            "docs/publication/method-code-consistency-audit.md",
+            "| Speed vs photutils | `benchmarks/performance/reference_speedup.json` (guarded by "
+            f"`check_speedup_claims.py`) | {version} (`{commit}`), {date} |",
+        ),
     ]
+
+    # Every guarded page: no label names another run.
+    for relative in sorted({relative for _, relative, _ in claims}):
+        claims.append(
+            (
+                f"no other speed label on {relative}",
+                relative,
+                PageRule(
+                    f"every 'measured with isoster X on DATE' names {version} and {date}",
+                    lambda squashed, v=version, d=date: all(
+                        match.groups() == (v, d) for match in SPEED_STAMP.finditer(squashed)
+                    ),
+                ),
+            )
+        )
+    return claims
 
 
 def self_test(archive: dict) -> int:
@@ -160,18 +248,22 @@ def self_test(archive: dict) -> int:
     return 0
 
 
-def _run(checks: list[tuple[str, str, str]], overrides: dict[str, str], verbose: bool = True) -> list[str]:
+def _run(
+    checks: list[tuple[str, str, Union[str, PageRule]]], overrides: dict[str, str], verbose: bool = True
+) -> list[str]:
     """Run every check, reading overridden files from memory rather than disk."""
     failures: list[str] = []
     for name, relative, expected in checks:
         text = overrides.get(relative)
         if text is None:
             text = (REPO_ROOT / relative).read_text()
-        ok = _squash(expected) in _squash(text)
+        squashed = _squash(text)
+        ok = expected(squashed) if isinstance(expected, PageRule) else _squash(expected) in squashed
         if verbose:
             print(f"{'OK  ' if ok else 'FAIL'} {name}  [{relative}]")
             if not ok:
-                print(f"       expected verbatim: {expected!r}")
+                label = "expected" if isinstance(expected, PageRule) else "expected verbatim"
+                print(f"       {label}: {expected!r}")
         if not ok:
             failures.append(name)
     return failures
@@ -192,10 +284,17 @@ def main() -> None:
     # are part of the claim, not decoration.
     completed = archive["completed_cases"]
     attempted = archive["attempted_cases"]
-    failures = archive["photutils_failures"]
-    if completed + failures != attempted:
+    excluded = archive.get("excluded_cases", archive["photutils_failures"])
+    if completed + excluded != attempted:
         raise SystemExit(
-            f"archive is internally inconsistent: {completed} completed + {failures} failed != {attempted} attempted"
+            f"archive is internally inconsistent: {completed} completed + {excluded} excluded != {attempted} attempted"
+        )
+    provenance = archive.get("provenance") or {}
+    missing = [key for key in ("isoster_version", "date", "package_commit", "repeats") if not provenance.get(key)]
+    if missing:
+        raise SystemExit(
+            f"archive provenance lacks {missing}: the version and date labels cannot be checked. "
+            "Re-archive a run made by the current bench_vs_photutils.py."
         )
     if not archive["all_completed_cases_passed"]:
         raise SystemExit("archive records a completed case that failed its accuracy criteria")
