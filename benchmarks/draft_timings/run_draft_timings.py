@@ -27,23 +27,29 @@ range.
 Blocks
 ------
 ``lazy_gradient``
-    Section 1.3.2: gradient-evaluation count, wall time and the geometry
-    difference between the cached and uncached paths, in units of each
+    Section 1.3.2: gradient-evaluation and iteration counts, wall time and the
+    geometry difference between the cached and uncached paths, in units of each
     isophote's own reported uncertainty.
 ``snr_sweep``
     Section 1.3.2: the same cached-versus-uncached geometry difference at three
     noise levels, which is what the accuracy table in that section quotes. The
     quantity is a difference between two converged fits rather than a time, so
     each session draws its own noise realisation --- see ``bench_snr_sweep``.
+``interpolation``
+    Sections 1.3.2, 1.3.3 and 1.6.5: the whole-fit cost of the default cubic
+    read against the bilinear one, with and without harmonics, and the one-time
+    spline prefilter on both fixtures (per image and per megapixel).
 ``ea_isofit``
     Section 1.4.1.4: the 2x2 of eccentric-anomaly sampling and ISOFIT.
-``joint_solve_bands``
-    Section 1.6.5: one joint multi-band solve against band count, for **both**
-    parameterisations (the supported geometry-parameterised default and the
-    legacy shared-amplitude form) and in both OLS and WLS.
+``multiband_bands``
+    Section 1.6.5: the whole default multi-band fit (``fit_image_multiband``)
+    against the number of bands, in OLS and WLS, beside the single-band fit of
+    one band's image. Replaces ``joint_solve_bands`` (isoster 1.1.0 archive),
+    which timed the separate joint-solve function that the default multi-band
+    fit has not called since 1.5.1.
 ``maxsma``
     Section 1.6.5: whole-fit cost against ``maxsma``, with the ring count, the
-    *instrumented* sampling-call and sampled-point totals, and a stop-code and
+    *instrumented* ring-read and sampled-point totals, and a stop-code and
     iteration summary. The last is essential: a fit whose outer rings fail after
     two iterations is cheap for the wrong reason, and reading its wall time as
     evidence about sampling cost would be an error.
@@ -57,13 +63,25 @@ Blocks
     gives the fit count at which compiling starts to pay, which is what the
     draft's advice about the fallback turns on.
 
+Provenance
+----------
+Every results file carries the isoster version and the path it was imported
+from, the git commit of the scripts (``git_head``) and the last commit that
+changed the package (``package_commit``, first-parent history of ``isoster/``),
+whether either tree had uncommitted changes, the date, the machine model and
+CPU count, and the load average with the busiest processes at the start and
+at the end of the run. ``--archive`` refuses to run with uncommitted changes
+under ``isoster/`` or ``benchmarks/draft_timings/``, so the commits it records
+are the code that ran.
+
 Usage::
 
     uv run python benchmarks/draft_timings/run_draft_timings.py
     uv run python benchmarks/draft_timings/run_draft_timings.py --only maxsma
+    uv run python benchmarks/draft_timings/run_draft_timings.py --sessions 18 --archive
 
-Results go to ``outputs/benchmark_draft_timings/timings.json`` together with the
-environment needed to interpret them.
+Results go to ``outputs/benchmark_draft_timings/timings.json`` (or
+``--output-dir``) together with the environment needed to interpret them.
 """
 
 from __future__ import annotations
@@ -78,6 +96,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Sequence
 
@@ -111,6 +130,10 @@ SNR_SWEEP_LEVELS = (200.0, 50.0, 10.0)
 # ``lazy_gradient`` and ``snr_sweep`` blocks so their S/N = 50 numbers refer to
 # the same fit rather than to two fits that merely resemble each other.
 LAZY_PAIR_MAXSMA = 120.0
+
+# Band counts for the multi-band block. Each band is the compact fixture with its
+# own noise realisation, so B = 24 holds 24 images of 900 x 900 pixels.
+MULTIBAND_BAND_COUNTS = (3, 6, 12, 24)
 
 REPEATS = 9
 MIN_BATCH_SECONDS = 0.02
@@ -338,7 +361,14 @@ def bench_lazy_gradient() -> Dict[str, object]:
         profiles[label] = fit_image(image, config=cfg)["isophotes"]
         gradient_calls = counter["n"]
         fitting_module.compute_gradient = original
-        out[label] = {"gradient_evaluations": gradient_calls}
+        rings = [iso for iso in profiles[label] if iso.get("sma")]
+        out[label] = {
+            "gradient_evaluations": gradient_calls,
+            # Summed over the rings: the saving is in sampling passes per
+            # iteration, and this is what shows the iteration count unchanged.
+            "total_iterations": sum(int(iso.get("niter") or 0) for iso in rings),
+            "n_isophotes": len(rings),
+        }
 
     timings = _time_interleaved({label: (lambda c=cfg: fit_image(image, config=c)) for label, cfg in configs.items()})
     for label in configs:
@@ -377,6 +407,48 @@ def bench_snr_sweep() -> Dict[str, object]:
     return out
 
 
+def bench_interpolation() -> Dict[str, object]:
+    """Sections 1.3.2, 1.3.3 and 1.6.5: what the default cubic read costs.
+
+    A cubic read costs more than a bilinear one in two places: once per image,
+    the spline prefilter that turns the pixels into B-spline coefficients
+    (``sampling.prepare_sampling_image``, the step the driver runs, proportional
+    to the image area), and on every ring, a 4 x 4 instead of a 2 x 2 pixel
+    footprint per sample. The whole-fit ratio carries both, so the prefilter is
+    timed on its own as well, on the compact fixture the fits use and on the
+    wide fixture of the ``maxsma`` block, whose 5.76 megapixels give the cleaner
+    per-area figure. "Bare" fits skip the higher harmonics
+    (``compute_deviations=False``), which is where the reads weigh most.
+    """
+    from isoster.sampling import prepare_sampling_image
+
+    image, centre = _build_fixture(FIXTURE_COMPACT)
+    wide_image, _ = _build_fixture(FIXTURE_WIDE)
+    configs = {
+        "cubic_harmonics": _config(centre, maxsma=120.0),
+        "bilinear_harmonics": _config(centre, maxsma=120.0, sampling_interpolation="bilinear"),
+        "cubic_bare": _config(centre, maxsma=120.0, compute_deviations=False),
+        "bilinear_bare": _config(centre, maxsma=120.0, compute_deviations=False, sampling_interpolation="bilinear"),
+    }
+    calls: Dict[str, Callable[[], object]] = {
+        label: (lambda c=cfg: fit_image(image, config=c)) for label, cfg in configs.items()
+    }
+    calls["prefilter_compact"] = lambda: prepare_sampling_image(image, "cubic")
+    calls["prefilter_wide"] = lambda: prepare_sampling_image(wide_image, "cubic")
+    timings = _time_interleaved(calls)
+
+    out: Dict[str, object] = dict(timings)
+    out["cubic_over_bilinear_harmonics"] = _ratio(timings["cubic_harmonics"], timings["bilinear_harmonics"])
+    out["cubic_over_bilinear_bare"] = _ratio(timings["cubic_bare"], timings["bilinear_bare"])
+    for label, array in (("compact", image), ("wide", wide_image)):
+        megapixels = array.size / 1e6
+        out[f"prefilter_{label}_image_px"] = list(array.shape)
+        out[f"prefilter_{label}_ms_per_megapixel"] = round(
+            float(timings[f"prefilter_{label}"]["median_ms"]) / megapixels, 3
+        )
+    return out
+
+
 def bench_ea_isofit() -> Dict[str, object]:
     """Section 1.4.1.4: eccentric anomaly and ISOFIT are separable costs."""
     image, centre = _build_fixture(FIXTURE_COMPACT)
@@ -398,51 +470,102 @@ def bench_ea_isofit() -> Dict[str, object]:
     return out
 
 
-def bench_joint_solve_bands() -> Dict[str, object]:
-    """Section 1.6.5: one joint solve against band count.
+def bench_multiband_bands() -> Dict[str, object]:
+    """Section 1.6.5: the default multi-band fit against the number of bands.
 
-    Both parameterisations are timed. The geometry-parameterised form is the
-    supported default (``geometry_parameterized_solve=True``); the shared-
-    amplitude form is what the default falls back to on an isophote's first
-    iteration, and what ``False`` restores. Benchmarking only the latter --- as
-    the first version of this script did --- would describe a path most users
-    never take after iteration zero.
+    Times the whole fit a user runs, ``fit_image_multiband`` with the default
+    ``IsosterConfigMB`` (and the same ellipse, SMA range and harmonic orders as
+    the single-band ``_config``), on ``B`` copies of the compact fixture that
+    differ only in their noise realisation. OLS fits pass no variance maps; WLS
+    fits pass each band the fixture's own noise variance. The single-band
+    ``fit_image`` of the first band's image is timed in the same interleaved set,
+    as the reference a joint fit is compared with.
+
+    What runs: since 1.5.1 every iteration of the default fit (joint intercepts,
+    shared validity) is one compiled call, ``numba_kernels_mb.joint_ring_iteration``,
+    which reads the ring in all bands, clips, and accumulates the ``(B + 4)``
+    normal equations sample by sample, so its cost per iteration is linear in
+    ``B`` plus one small ``(B + 4) x (B + 4)`` solve. Since 1.6.0 (``c2c8856``)
+    every iteration, the first included, solves in geometry steps with per-band
+    gradients measured on the ring's starting ellipse; no iteration uses the
+    shared-amplitude form. The separate solver
+    ``fit_first_and_second_harmonics_joint``, which the first version of this
+    block (``joint_solve_bands``) timed on its own, now runs only where the
+    compiled call does not: decoupled intercepts
+    (``fit_per_band_intens_jointly=False``, which the median integrator
+    requires), no Numba, and an iteration the compiled call hands back. It is not timed here.
+
+    Every band is prefiltered for the cubic read, so the fit carries ``B``
+    prefilters of the 900 x 900 image (see ``bench_interpolation``).
     """
-    from isoster.multiband.fitting_mb import fit_first_and_second_harmonics_joint
+    import warnings
 
-    n_samples = 700
-    angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
-    rng = np.random.default_rng(0)
+    from isoster.multiband import IsosterConfigMB, fit_image_multiband
 
-    out: Dict[str, object] = {"n_samples_per_band": n_samples}
+    images = []
+    centre = 0.0
+    for band_index in range(max(MULTIBAND_BAND_COUNTS)):
+        band_image, centre = _build_fixture(dict(FIXTURE_COMPACT, seed=int(FIXTURE_COMPACT["seed"]) + band_index))
+        images.append(band_image)
+    noise_sigma = float(FIXTURE_COMPACT["I_e"]) / float(FIXTURE_COMPACT["noise_snr"])
+    variance = np.full_like(images[0], noise_sigma**2)
+    single_config = _config(centre, maxsma=120.0)
+
+    def multiband_config(n_bands: int) -> IsosterConfigMB:
+        bands = [f"b{index}" for index in range(n_bands)]
+        return IsosterConfigMB(
+            bands=bands,
+            reference_band=bands[0],
+            sma0=10.0,
+            maxsma=120.0,
+            x0=centre,
+            y0=centre,
+            eps=0.3,
+            pa=0.5,
+            compute_deviations=True,
+            harmonic_orders=[3, 4],
+        )
+
+    calls: Dict[str, Callable[[], object]] = {
+        "single_band_ols": lambda: fit_image(images[0], config=single_config),
+        "single_band_wls": lambda: fit_image(images[0], config=single_config, variance_map=variance),
+    }
+    for n_bands in MULTIBAND_BAND_COUNTS:
+        cfg = multiband_config(n_bands)
+        calls[f"ols_B={n_bands}"] = lambda c=cfg, n=n_bands: fit_image_multiband(images[:n], config=c)
+        calls[f"wls_B={n_bands}"] = lambda c=cfg, n=n_bands: fit_image_multiband(
+            images[:n], config=c, variance_maps=[variance] * n
+        )
+
+    # The default configuration is supported and does not warn; a UserWarning
+    # (an experimental mode, a delegation to the single-band fit) would mean the
+    # block times something other than the default fit. Checked once per arm
+    # before timing, so a warning cannot end a long run part-way through.
+    for label, call in calls.items():
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            call()
+        user_warnings = [str(item.message) for item in caught if issubclass(item.category, UserWarning)]
+        if user_warnings:
+            raise RuntimeError(f"{label} warned, so it is not the default fit: {user_warnings[0][:200]}")
+    timings = _time_interleaved(calls, repeats=7)
+
+    out: Dict[str, object] = {"band_counts": list(MULTIBAND_BAND_COUNTS), "image_px": list(images[0].shape)}
     for mode in ("ols", "wls"):
-        calls: Dict[str, Callable[[], object]] = {}
-        for n_bands in (3, 6, 12, 24):
-            intens = rng.normal(size=(n_bands, n_samples))
-            weights = np.ones(n_bands)
-            gradients = np.full(n_bands, -1.5)
-            variances = np.full((n_bands, n_samples), 0.25) if mode == "wls" else None
-            calls[f"amplitude_B={n_bands}"] = lambda a=angles, i=intens, w=weights, v=variances: (
-                fit_first_and_second_harmonics_joint(a, i, w, v)
+        single = timings[f"single_band_{mode}"]
+        block: Dict[str, object] = {"single_band": dict(single)}
+        previous = None
+        for n_bands in MULTIBAND_BAND_COUNTS:
+            entry = dict(timings[f"{mode}_B={n_bands}"])
+            if previous is not None:
+                entry["ratio_to_previous"] = _ratio(timings[f"{mode}_B={n_bands}"], previous)
+            # Cost per band against one single-band fit: below 1 means a joint
+            # fit of B bands is cheaper than B separate single-band fits.
+            entry["per_band_over_single_band"] = round(
+                float(entry["median_ms"]) / n_bands / float(single["median_ms"]), 4
             )
-            # The production entry point with per-band gradients supplied --
-            # the call the fitting loop makes from an isophote's second
-            # iteration onward. Timing the ``_geometry`` helper directly would
-            # measure a function only the tests reach.
-            calls[f"geometry_B={n_bands}"] = lambda a=angles, i=intens, w=weights, g=gradients, v=variances: (
-                fit_first_and_second_harmonics_joint(a, i, w, v, per_band_gradients=g)
-            )
-        timings = _time_interleaved(calls, repeats=7)
-
-        block: Dict[str, object] = {}
-        for form in ("amplitude", "geometry"):
-            previous = None
-            for n_bands in (3, 6, 12, 24):
-                entry = dict(timings[f"{form}_B={n_bands}"])
-                if previous is not None:
-                    entry["ratio_to_previous"] = _ratio(timings[f"{form}_B={n_bands}"], previous)
-                block[f"{form}_B={n_bands}"] = entry
-                previous = timings[f"{form}_B={n_bands}"]
+            block[f"B={n_bands}"] = entry
+            previous = timings[f"{mode}_B={n_bands}"]
         out[mode] = block
     return out
 
@@ -454,31 +577,61 @@ def bench_maxsma() -> Dict[str, object]:
     stop-code and iteration summary is reported alongside, because a block of
     outer rings failing early would make the fit cheap for a reason unrelated to
     the scaling question. The sampling totals are *instrumented* --- counted from
-    the actual calls, which include the extra passes for gradient evaluation and
-    every iteration --- rather than inferred from one nominal pass per output
-    ring, which undercounts by a large factor.
+    the actual reads, which include every iteration and the extra rings read for
+    gradients --- rather than inferred from one nominal pass per output ring,
+    which undercounts by a large factor.
+
+    Two kinds of read are counted, because since 1.4.1 the default fit reads
+    most of its rings where a wrapper around the reference read cannot see them:
+
+    - ``compiled_reads``: calls of ``numba_kernels.ring_iteration``, the compiled
+      iteration that reads, clips and fits a ring in one call. Its points are
+      taken from its own return value (element 3, the usable samples read before
+      clipping), so no read is inferred.
+    - ``reference_reads``: calls of ``sampling.extract_isophote_data``, which the
+      fit still uses for the gradient rings, the centred harmonic gradient, and
+      any iteration the compiled call hands back. Its points are the usable
+      samples it returns, the same quantity.
+
+    ``sampling_calls`` and ``sampled_points`` are the sums. The first version of
+    this block wrapped only ``extract_isophote_data``; on 1.4.1 and later it
+    therefore missed every compiled read (169 reads instead of 579 at 100 px on
+    isoster 1.7.0). An iteration whose compiled call raises is counted as a
+    compiled read without points, and its redo as a reference read.
     """
     import isoster.fitting as fitting_module
 
     image, centre = _build_fixture(FIXTURE_WIDE)
     configs = {f"maxsma={value:g}": _config(centre, maxsma=value) for value in (100.0, 200.0, 400.0)}
 
-    original = fitting_module.extract_isophote_data
-    tally = {"calls": 0, "points": 0}
+    original_read = fitting_module.extract_isophote_data
+    original_kernel = fitting_module.ring_iteration
+    tally: Counter = Counter()
 
-    def counted(*args, **kwargs):
-        data = original(*args, **kwargs)
-        tally["calls"] += 1
-        tally["points"] += int(np.size(data.intens))
+    def counted_read(*args, **kwargs):
+        data = original_read(*args, **kwargs)
+        tally["reference_reads"] += 1
+        tally["reference_points"] += int(np.size(data.intens))
         return data
 
-    out: Dict[str, object] = {"fixture": "wide"}
+    def counted_kernel(*args, **kwargs):
+        tally["compiled_reads"] += 1
+        kernel_result = original_kernel(*args, **kwargs)
+        tally["compiled_points"] += int(kernel_result[3])
+        return kernel_result
+
+    out: Dict[str, object] = {"fixture": "wide", "compiled_iteration_available": original_kernel is not None}
     for label, cfg in configs.items():
-        fitting_module.extract_isophote_data = counted
-        tally["calls"] = tally["points"] = 0
-        result = fit_image(image, config=cfg)
+        fitting_module.extract_isophote_data = counted_read
+        if original_kernel is not None:
+            fitting_module.ring_iteration = counted_kernel
+        tally.clear()
+        try:
+            result = fit_image(image, config=cfg)
+        finally:
+            fitting_module.extract_isophote_data = original_read
+            fitting_module.ring_iteration = original_kernel
         sampling = dict(tally)
-        fitting_module.extract_isophote_data = original
 
         isophotes = [iso for iso in result["isophotes"] if iso.get("sma")]
         iterations = [int(iso.get("niter") or 0) for iso in isophotes]
@@ -486,8 +639,13 @@ def bench_maxsma() -> Dict[str, object]:
             "n_isophotes": len(isophotes),
             "stop_codes": dict(Counter(int(iso["stop_code"]) for iso in isophotes)),
             "median_iterations": statistics.median(iterations) if iterations else None,
-            "sampling_calls": sampling["calls"],
-            "sampled_points": sampling["points"],
+            "total_iterations": sum(iterations),
+            "sampling_calls": sampling.get("compiled_reads", 0) + sampling.get("reference_reads", 0),
+            "sampled_points": sampling.get("compiled_points", 0) + sampling.get("reference_points", 0),
+            "compiled_reads": sampling.get("compiled_reads", 0),
+            "compiled_points": sampling.get("compiled_points", 0),
+            "reference_reads": sampling.get("reference_reads", 0),
+            "reference_points": sampling.get("reference_points", 0),
         }
 
     timings = _time_interleaved({label: (lambda c=cfg: fit_image(image, config=c)) for label, cfg in configs.items()})
@@ -717,8 +875,9 @@ def bench_numba_fallback() -> Dict[str, object]:
 BLOCKS: Dict[str, Callable[[], Dict[str, object]]] = {
     "lazy_gradient": bench_lazy_gradient,
     "snr_sweep": bench_snr_sweep,
+    "interpolation": bench_interpolation,
     "ea_isofit": bench_ea_isofit,
-    "joint_solve_bands": bench_joint_solve_bands,
+    "multiband_bands": bench_multiband_bands,
     "maxsma": bench_maxsma,
     "cold_start": bench_cold_start,
     "numba_fallback": bench_numba_fallback,
@@ -750,6 +909,86 @@ def _environment() -> Dict[str, object]:
         "min_batch_seconds": MIN_BATCH_SECONDS,
         "fixture_compact": FIXTURE_COMPACT,
         "fixture_wide": FIXTURE_WIDE,
+    }
+
+
+def _git(*args: str) -> str | None:
+    """Output of one git command in the repository, or None if git cannot answer."""
+    try:
+        proc = subprocess.run(["git", *args], capture_output=True, text=True, cwd=str(REPO_ROOT), check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return proc.stdout.strip()
+
+
+def _isoster_identity() -> Dict[str, str]:
+    """The version and the import path of the isoster this process runs."""
+    import isoster
+
+    return {"isoster_version": isoster.__version__, "isoster_file": str(Path(isoster.__file__).resolve())}
+
+
+def _machine_model() -> str:
+    """The hardware model (``hw.model`` on macOS), else the processor type."""
+    if sys.platform == "darwin":
+        try:
+            return subprocess.run(
+                ["sysctl", "-n", "hw.model"], capture_output=True, text=True, check=True
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return platform.machine()
+
+
+def _load_snapshot() -> Dict[str, object]:
+    """Load average and the busiest processes, for judging whether a run was disturbed.
+
+    Only the command's base name is kept for each process, which names a job
+    without recording where it lives.
+    """
+    snapshot: Dict[str, object] = {
+        "time": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "load_average_1_5_15_min": [round(value, 2) for value in os.getloadavg()],
+    }
+    try:
+        listing = subprocess.run(
+            ["ps", "-Ao", "pcpu=,etime=,comm=", "-r"], capture_output=True, text=True, check=True
+        ).stdout.splitlines()
+        busiest = []
+        for line in listing[:8]:
+            parts = line.split(None, 2)
+            if len(parts) == 3:
+                busiest.append({"pcpu": float(parts[0]), "elapsed": parts[1], "command": Path(parts[2]).name})
+        snapshot["busiest_processes"] = busiest
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        snapshot["busiest_processes"] = None
+    return snapshot
+
+
+def _provenance() -> Dict[str, object]:
+    """What ran, where and when: the version stamp every results file carries.
+
+    ``package_commit`` is the last commit on the first-parent history of HEAD
+    that changed ``isoster/``, so on a branch whose package is frozen at a
+    merge it names that merge. ``package_dirty`` and ``scripts_dirty`` say
+    whether either tree differed from HEAD when the run started.
+    """
+    identity = _isoster_identity()
+    isoster_file = Path(identity["isoster_file"])
+    try:
+        identity["isoster_file"] = str(isoster_file.relative_to(REPO_ROOT))
+    except ValueError:
+        pass
+    return {
+        **identity,
+        "git_head": _git("rev-parse", "--short", "HEAD"),
+        "package_commit": _git("log", "-1", "--first-parent", "--format=%h", "HEAD", "--", "isoster/"),
+        "package_dirty": bool(_git("status", "--porcelain", "--", "isoster/")),
+        "scripts_dirty": bool(_git("status", "--porcelain", "--", "benchmarks/draft_timings/")),
+        "date": datetime.now().astimezone().date().isoformat(),
+        "machine_model": _machine_model(),
+        "cpu_count": os.cpu_count(),
+        "load_start": _load_snapshot(),
     }
 
 
@@ -847,6 +1086,12 @@ def main() -> None:
             "without re-timing anything."
         ),
     )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Folder for timings.json (default: outputs/benchmark_draft_timings).",
+    )
     args = parser.parse_args()
 
     if args.reaggregate is not None:
@@ -860,6 +1105,27 @@ def main() -> None:
     ACTIVE_SEED = args.seed
     selected = [args.only] if args.only else list(BLOCKS)
 
+    # Child session: its own blocks and the identity of the isoster it imported,
+    # which the parent compares across sessions.
+    if args.json_only:
+        session: Dict[str, object] = {"seed": args.seed, **_isoster_identity()}
+        started = time.perf_counter()
+        for name in selected:
+            session[name] = BLOCKS[name]()
+        session["elapsed_s"] = round(time.perf_counter() - started, 1)
+        print(json.dumps(session))
+        return
+
+    provenance = _provenance()
+    identity = _isoster_identity()
+    print(f"[draft-timings] isoster {identity['isoster_version']} from {identity['isoster_file']}", flush=True)
+    print(
+        f"[draft-timings] git HEAD {provenance['git_head']}, package commit {provenance['package_commit']} "
+        f"(package dirty: {provenance['package_dirty']}, scripts dirty: {provenance['scripts_dirty']})",
+        flush=True,
+    )
+    print(f"[draft-timings] load average at start {provenance['load_start']['load_average_1_5_15_min']}", flush=True)
+
     if args.archive:
         problems = []
         if args.only:
@@ -869,41 +1135,56 @@ def main() -> None:
                 f"--sessions {args.sessions} is below the {ARCHIVE_MIN_SESSIONS} the archive requires; "
                 "fewer sessions do not pin the medians and quartiles the draft quotes"
             )
+        if provenance["package_dirty"] or provenance["scripts_dirty"]:
+            problems.append(
+                "isoster/ or benchmarks/draft_timings/ has uncommitted changes; commit them so that the "
+                "recorded commits are the code that ran"
+            )
         if problems:
             raise SystemExit(
                 "refusing to overwrite the committed archive:\n  - "
                 + "\n  - ".join(problems)
-                + f"\n\nRun without --archive to write only {resolve_output_directory('benchmark_draft_timings')}."
+                + "\n\nRun without --archive to write only the scratch results."
             )
 
-    # Child session, or a plain single-session run.
-    if args.sessions <= 1:
-        session: Dict[str, object] = {"seed": args.seed}
-        for name in selected:
-            if not args.json_only:
-                print(f"[draft-timings] {name} ...", flush=True)
-            session[name] = BLOCKS[name]()
-        if args.json_only:
-            print(json.dumps(session))
-            return
-        results: Dict[str, object] = {"environment": _environment(), "sessions": [session]}
-        results.update(session)
-        _write(results, archive=args.archive)
-        return
-
-    # Parent: fan out one interpreter per session, each with a distinct seed.
+    # Every session runs in its own interpreter, a single one included, so a
+    # one-session run measures exactly what one session of an archive run does.
+    started = time.perf_counter()
     sessions: List[Dict[str, object]] = []
-    for index in range(args.sessions):
+    for index in range(max(1, args.sessions)):
         seed = args.seed + index
         print(f"[draft-timings] session {index + 1}/{args.sessions} (seed={seed}) ...", flush=True)
-        sessions.append(_run_session_subprocess(seed, selected))
+        session = _run_session_subprocess(seed, selected)
+        if session.get("isoster_file") != identity["isoster_file"] or (
+            session.get("isoster_version") != identity["isoster_version"]
+        ):
+            raise RuntimeError(
+                f"session {index + 1} imported isoster {session.get('isoster_version')} from "
+                f"{session.get('isoster_file')}, not the parent's {identity['isoster_version']} from "
+                f"{identity['isoster_file']}"
+            )
+        # Checked against the absolute path above; stored as the provenance
+        # block stores it (relative to the repository when inside it).
+        session["isoster_file"] = provenance["isoster_file"]
+        print(f"[draft-timings]   took {session.get('elapsed_s')} s", flush=True)
+        sessions.append(session)
 
-    results = {"environment": _environment(), "sessions": sessions}
+    provenance["load_end"] = _load_snapshot()
+    provenance["elapsed_s"] = round(time.perf_counter() - started, 1)
+    provenance["n_sessions"] = len(sessions)
+    print(
+        f"[draft-timings] {len(sessions)} session(s) in {provenance['elapsed_s']} s; load average at end "
+        f"{provenance['load_end']['load_average_1_5_15_min']}",
+        flush=True,
+    )
+
+    results: Dict[str, object] = {"provenance": provenance, "environment": _environment(), "sessions": sessions}
     results.update(sessions[0])
-    across = _aggregate(sessions)
-    results["across_sessions"] = across
-    print(json.dumps(across, indent=2))
-    _write(results, archive=args.archive)
+    if len(sessions) > 1:
+        across = _aggregate(sessions)
+        results["across_sessions"] = across
+        print(json.dumps(across, indent=2))
+    _write(results, archive=args.archive, output_dir=args.output_dir)
 
 
 def _maxsma_step_ratios(sessions: Sequence[Dict[str, object]], lo: str, hi: str) -> List[float]:
@@ -955,8 +1236,38 @@ def _aggregate(sessions: Sequence[Dict[str, object]]) -> Dict[str, object]:
         "ea_isofit_ratio": _collect_ratio(
             sessions, ("ea_isofit", "eccentric_anomaly_plus_isofit", "ratio_to_default", "median")
         ),
-        "joint_geometry_B24_over_B12": _collect_ratio(
-            sessions, ("joint_solve_bands", "ols", "geometry_B=24", "ratio_to_previous", "median")
+        "ea_only_ratio": _collect_ratio(
+            sessions, ("ea_isofit", "eccentric_anomaly_only", "ratio_to_default", "median")
+        ),
+        "isofit_only_ratio": _collect_ratio(
+            sessions, ("ea_isofit", "isofit_in_loop_only", "ratio_to_default", "median")
+        ),
+        # What the default cubic read costs against the bilinear one, and its
+        # one-time prefilter.
+        "interpolation_cubic_over_bilinear_harmonics": _collect_ratio(
+            sessions, ("interpolation", "cubic_over_bilinear_harmonics", "median")
+        ),
+        "interpolation_cubic_over_bilinear_bare": _collect_ratio(
+            sessions, ("interpolation", "cubic_over_bilinear_bare", "median")
+        ),
+        "prefilter_compact_ms": _collect_ratio(sessions, ("interpolation", "prefilter_compact", "median_ms")),
+        "prefilter_wide_ms": _collect_ratio(sessions, ("interpolation", "prefilter_wide", "median_ms")),
+        "prefilter_wide_ms_per_megapixel": _collect_ratio(
+            sessions, ("interpolation", "prefilter_wide_ms_per_megapixel")
+        ),
+        # The default multi-band fit against the number of bands: the last
+        # doubling, and the cost per band against one single-band fit.
+        "multiband_ols_B24_over_B12": _collect_ratio(
+            sessions, ("multiband_bands", "ols", "B=24", "ratio_to_previous", "median")
+        ),
+        "multiband_wls_B24_over_B12": _collect_ratio(
+            sessions, ("multiband_bands", "wls", "B=24", "ratio_to_previous", "median")
+        ),
+        "multiband_ols_per_band_over_single_B3": _collect_ratio(
+            sessions, ("multiband_bands", "ols", "B=3", "per_band_over_single_band")
+        ),
+        "multiband_ols_per_band_over_single_B24": _collect_ratio(
+            sessions, ("multiband_bands", "ols", "B=24", "per_band_over_single_band")
         ),
         # Wall-time growth per maxsma doubling. Quoting per-session extremes of
         # these was how a stale three-session range survived into the draft;
@@ -1076,9 +1387,10 @@ def _cold_start_across(sessions: Sequence[Dict[str, object]], component: str) ->
 ARCHIVE_PATH = Path(__file__).resolve().parent / "reference_timings.json"
 
 
-def _write(results: Dict[str, object], archive: bool = False) -> None:
+def _write(results: Dict[str, object], archive: bool = False, output_dir: Path | None = None) -> None:
     payload = json.dumps(results, indent=2)
-    out_path = Path(resolve_output_directory("benchmark_draft_timings")) / "timings.json"
+    out_path = Path(resolve_output_directory("benchmark_draft_timings", explicit_output_directory=output_dir))
+    out_path = out_path / "timings.json"
     out_path.write_text(payload)
     print(f"\n[draft-timings] wrote {out_path}")
     if archive:

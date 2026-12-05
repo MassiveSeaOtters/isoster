@@ -12,6 +12,12 @@ digits occur throughout the prose, so the check passed against a draft whose
 numbers had been deliberately corrupted. Anything short of a complete row or a
 complete clause can pass by accident, so nothing here matches less than one.
 
+One check is a rule rather than a quotation: when the archive carries a
+provenance block, each page that quotes it must state "archived with isoster
+<version> on <date> (package code at git `<commit>`)" with the archive's own
+values, and no "archived with isoster ... on ..." on those pages may name
+another version or date.
+
 Run ``--self-test`` to confirm the checks actually fail on mutated text; a
 checker nobody has tried to fool is not evidence.
 
@@ -32,7 +38,7 @@ import math
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Callable, Dict, List, Tuple, Union
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The published technical chapter, which is the tracked home of this text. It
@@ -45,7 +51,30 @@ SPEED = "1.3-why-fast.md"
 EA = "1.4.1-eccentric-anomaly-isofit.md"
 ROADMAP = "1.6-limitations-roadmap.md"
 
-Check = Tuple[str, str, str]  # (name, filename, expected verbatim text)
+# (name, filename, expected). ``expected`` is the verbatim text the page must
+# contain, or, for the one check that is a rule rather than a quotation (the
+# version stamp), a predicate on the page's whitespace-squashed text.
+Check = Tuple[str, str, Union[str, "PageRule"]]
+
+
+class PageRule:
+    """A named predicate on a page's text, for checks that are not one quotation."""
+
+    def __init__(self, description: str, predicate: Callable[[str], bool]):
+        self.description = description
+        self.predicate = predicate
+
+    def __call__(self, squashed_page: str) -> bool:
+        return self.predicate(squashed_page)
+
+    def __repr__(self) -> str:
+        return self.description
+
+
+# How a page states which archive its numbers come from. Every such statement on
+# a guarded page must name the archive's version; any other wording of the stamp
+# is not recognised, so the pages use this one.
+ARCHIVE_STAMP = re.compile(r"archived with isoster (\S+?) on (\d{4}-\d{2}-\d{2})")
 
 
 def _squash(text: str) -> str:
@@ -102,6 +131,28 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
     checks: List[Check] = []
     across = results.get("across_sessions", {})
 
+    # --- Every page: which archive the numbers come from ------------------
+    # An archive written before the provenance block existed cannot be checked
+    # this way; every archive since carries it.
+    provenance = results.get("provenance")
+    if isinstance(provenance, dict) and provenance.get("isoster_version"):
+        version, date = provenance["isoster_version"], provenance["date"]
+        stamp = f"archived with isoster {version} on {date} (package code at git `{provenance['package_commit']}`)"
+        for page in (SPEED, EA, ROADMAP):
+            checks.append((f"archive stamp on {page}", page, stamp))
+            checks.append(
+                (
+                    f"no other archive version stated on {page}",
+                    page,
+                    PageRule(
+                        f"every 'archived with isoster X on DATE' names {version} and {date}",
+                        lambda squashed, v=version, d=date: all(
+                            match.groups() == (v, d) for match in ARCHIVE_STAMP.finditer(squashed)
+                        ),
+                    ),
+                )
+            )
+
     # --- Section 1.4.1: the eccentric-anomaly / ISOFIT table ----------------
     ea = results.get("ea_isofit")
     if ea:
@@ -116,6 +167,17 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
             row = f"| {label} | {entry['median_ms']:.1f} ms | {entry['ratio_to_default']['median']:.2f} |"
             checks.append((f"EA table row: {label}", EA, row))
 
+        for label, key in (("eccentric anomaly only", "ea_only_ratio"), ("in-loop ISOFIT only", "isofit_only_ratio")):
+            summary = across.get(key)
+            if summary:
+                checks.append(
+                    (
+                        f"EA {label} ratio, median and IQR",
+                        EA,
+                        f"{label} ${summary['median']:.2f}$ (IQR ${summary['q1']:.2f}$–${summary['q3']:.2f}$)",
+                    )
+                )
+
         combined = across.get("ea_isofit_ratio")
         if combined:
             checks.append(
@@ -128,34 +190,62 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
             )
             checks.append(("EA session count", EA, f"Across {_words(combined['n_sessions'])} sessions"))
 
-    # --- Section 1.6.5: the joint-solve band table --------------------------
-    bands = results.get("joint_solve_bands")
+    # --- Section 1.6.5: the default multi-band fit against band count -----
+    # Replaced the 1.1.0 joint-solve table, which timed a function the default
+    # multi-band fit has not called since 1.5.1. Whole fits now, so one decimal.
+    bands = results.get("multiband_bands")
     if isinstance(bands, dict) and "ols" in bands and "wls" in bands:
         ols, wls = bands["ols"], bands["wls"]
-        for n_bands in (3, 6, 12, 24):
-            ols_entry, wls_entry = ols[f"geometry_B={n_bands}"], wls[f"geometry_B={n_bands}"]
-            ols_ms = _ms(ols_entry["median_ms"])
-            wls_ms = _ms(wls_entry["median_ms"])
-            if n_bands == 3:
-                row = f"| 3 | {ols_ms} | — | {wls_ms} | — |"
+        checks.append(
+            (
+                "multi-band table row: single-band reference",
+                ROADMAP,
+                f"| 1 (single-band `fit_image`) | {ols['single_band']['median_ms']:.1f} ms | — | "
+                f"{wls['single_band']['median_ms']:.1f} ms | — |",
+            )
+        )
+        for position, n_bands in enumerate(bands["band_counts"]):
+            ols_entry, wls_entry = ols[f"B={n_bands}"], wls[f"B={n_bands}"]
+            if position == 0:
+                row = f"| {n_bands} | {ols_entry['median_ms']:.1f} ms | — | {wls_entry['median_ms']:.1f} ms | — |"
             else:
-                ols_ratio = ols_entry["ratio_to_previous"]["median"]
-                wls_ratio = wls_entry["ratio_to_previous"]["median"]
-                row = f"| {n_bands} | {ols_ms} | {ols_ratio:.1f}× | {wls_ms} | {wls_ratio:.1f}× |"
-            checks.append((f"band table row: B={n_bands}", ROADMAP, row))
+                row = (
+                    f"| {n_bands} | {ols_entry['median_ms']:.1f} ms | "
+                    f"{ols_entry['ratio_to_previous']['median']:.2f}× | "
+                    f"{wls_entry['median_ms']:.1f} ms | {wls_entry['ratio_to_previous']['median']:.2f}× |"
+                )
+            checks.append((f"multi-band table row: B={n_bands}", ROADMAP, row))
 
-        amplitude = ols["amplitude_B=24"]["ratio_to_previous"]["median"]
-        checks.append(("legacy amplitude-form ratio", ROADMAP, f"about ${amplitude:.1f}\\times$ from"))
-
-        b_ratio = across.get("joint_geometry_B24_over_B12")
-        if b_ratio:
-            checks.append(("band ratio session count", ROADMAP, f"over {_words(b_ratio['n_sessions'])} sessions its"))
+        last = across.get("multiband_ols_B24_over_B12")
+        if last:
             checks.append(
                 (
-                    "band ratio, median and IQR",
+                    "multi-band last doubling, median and IQR",
                     ROADMAP,
-                    f"median is ${b_ratio['median']:.1f}$ with an interquartile range of "
-                    f"${b_ratio['q1']:.1f}$–${b_ratio['q3']:.1f}$",
+                    f"over {_words(last['n_sessions'])} sessions the OLS step from $B = 12$ to $24$ has a "
+                    f"median ratio of ${last['median']:.2f}$ (IQR ${last['q1']:.2f}$–${last['q3']:.2f}$)",
+                )
+            )
+        last_wls = across.get("multiband_wls_B24_over_B12")
+        if last_wls:
+            checks.append(
+                (
+                    "multi-band last doubling, WLS median",
+                    ROADMAP,
+                    f"the WLS step a median of ${last_wls['median']:.2f}$",
+                )
+            )
+        per_band = (
+            across.get("multiband_ols_per_band_over_single_B3"),
+            across.get("multiband_ols_per_band_over_single_B24"),
+        )
+        if all(per_band):
+            checks.append(
+                (
+                    "multi-band cost per band against a single-band fit",
+                    ROADMAP,
+                    f"${per_band[0]['median']:.2f}$ of a single-band fit per band at $B = 3$ and "
+                    f"${per_band[1]['median']:.2f}$ at $B = 24$",
                 )
             )
 
@@ -169,6 +259,51 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
                 f"{_thousands(entry['sampled_points'])} | {entry['median_ms']:.1f} ms |"
             )
             checks.append((f"maxsma table row: {limit} px", ROADMAP, row))
+
+        limits = [maxsma[key] for key in ("maxsma=100", "maxsma=200", "maxsma=400")]
+        # The prose reads trends off the table; derived here so that a
+        # re-archive cannot leave a stale ring count or growth factor behind.
+        checks.append(
+            (
+                "maxsma ring counts in the prose",
+                ROADMAP,
+                f"({limits[0]['n_isophotes']} → {limits[1]['n_isophotes']} → {limits[2]['n_isophotes']})",
+            )
+        )
+        checks.append(
+            (
+                "maxsma points-sampled growth per doubling",
+                ROADMAP,
+                f"factors of {limits[1]['sampled_points'] / limits[0]['sampled_points']:.2f} then "
+                f"{limits[2]['sampled_points'] / limits[1]['sampled_points']:.2f} per doubling",
+            )
+        )
+        # "All rings converge" is the premise of the whole comparison, so it is
+        # checked rather than asserted; with a failure anywhere the sentence
+        # cannot be generated and the check fails.
+        all_converged = all(set(entry["stop_codes"]) == {"0"} or set(entry["stop_codes"]) == {0} for entry in limits)
+        medians = {entry["median_iterations"] for entry in limits}
+        if all_converged and len(medians) == 1:
+            median_iterations = medians.pop()
+            if float(median_iterations).is_integer():
+                checks.append(
+                    (
+                        "maxsma convergence premise",
+                        ROADMAP,
+                        "All rings return stop code 0 at all three limits, with a median of "
+                        f"{_words(int(median_iterations))} iterations",
+                    )
+                )
+        compiled = limits[0].get("compiled_reads")
+        if compiled is not None:
+            checks.append(
+                (
+                    "maxsma read split at 100 px",
+                    ROADMAP,
+                    f"at 100 px, {compiled} of the {limits[0]['sampling_calls']} reads are made inside the "
+                    "compiled iteration",
+                )
+            )
 
         combined = across.get("maxsma_ratio_100_to_200"), across.get("maxsma_ratio_200_to_400")
         if all(combined):
@@ -207,12 +342,21 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
         if r1 and r2:
             # The retracted arithmetic is quoted in the draft as a correction and
             # must stay correct, so it is derived here rather than transcribed.
+            # The verb is derived too: "exceeds both" was true of one archive
+            # and need not be of the next.
+            difference = r2["median"] - r1["median"]
+            widths = (r1["q3"] - r1["q1"], r2["q3"] - r2["q1"])
+            exceeded = sum(1 for width in widths if difference > width)
+            verb = {
+                2: "exceeds both IQR widths",
+                1: "exceeds one of the two IQR widths",
+                0: "exceeds neither IQR width",
+            }
             checks.append(
                 (
                     "retracted median-difference arithmetic",
                     ROADMAP,
-                    f"${r2['median'] - r1['median']:.3f}$, exceeds both IQR widths, "
-                    f"${r1['q3'] - r1['q1']:.3f}$ and ${r2['q3'] - r2['q1']:.3f}$",
+                    f"${difference:.3f}$, {verb[exceeded]}, ${widths[0]:.3f}$ and ${widths[1]:.3f}$",
                 )
             )
 
@@ -238,6 +382,20 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
                 f"{lazy['classical']['gradient_evaluations']}**",
             )
         )
+        if "total_iterations" in lazy["lazy"]:
+            checks.append(
+                (
+                    "lazy-gradient iteration counts",
+                    SPEED,
+                    f"({lazy['lazy']['total_iterations']} lazy against "
+                    f"{lazy['classical']['total_iterations']} classical, summed over the rings",
+                )
+            )
+            # The fixture description on two pages: the ring count is an output
+            # of the fit, not a setting, so it is checked like one.
+            rings = f"{lazy['lazy']['n_isophotes']} isophotes plus the central pixel"
+            checks.append(("compact-fixture ring count (speed section)", SPEED, rings))
+            checks.append(("compact-fixture ring count (EA section)", EA, rings))
         ratio = across.get("lazy_gradient_runtime_ratio")
         if ratio:
             checks.append(
@@ -392,6 +550,42 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
             )
         )
 
+    # --- Sections 1.3.2, 1.3.3, 1.6.5: the cubic read and its prefilter ----
+    harmonics = across.get("interpolation_cubic_over_bilinear_harmonics")
+    bare = across.get("interpolation_cubic_over_bilinear_bare")
+    prefilter_compact = across.get("prefilter_compact_ms")
+    if harmonics and bare and prefilter_compact:
+        checks.append(
+            (
+                "cubic against bilinear, whole fit",
+                SPEED,
+                f"${harmonics['median']:.2f}\\times$ (IQR ${harmonics['q1']:.2f}$–${harmonics['q3']:.2f}$) as long "
+                f"as the bilinear one with harmonics fitted and ${bare['median']:.2f}\\times$ on a bare fit",
+            )
+        )
+        checks.append(
+            (
+                "prefilter on the compact fixture",
+                SPEED,
+                f"the prefilter alone takes ${prefilter_compact['median']:.1f}\\,\\mathrm{{ms}}$",
+            )
+        )
+    per_megapixel = across.get("prefilter_wide_ms_per_megapixel")
+    prefilter_wide = across.get("prefilter_wide_ms")
+    interpolation = results.get("interpolation")
+    if per_megapixel and prefilter_wide and isinstance(interpolation, dict):
+        rate = f"${per_megapixel['median']:.1f}\\,\\mathrm{{ms}}$ per megapixel"
+        checks.append(("prefilter per megapixel (speed section)", SPEED, rate))
+        side = interpolation["prefilter_wide_image_px"][0]
+        checks.append(
+            (
+                "prefilter on the wide fixture",
+                ROADMAP,
+                f"{rate} and ${prefilter_wide['median']:.0f}\\,\\mathrm{{ms}}$ on this "
+                f"${side}\\,\\mathrm{{px}}$ fixture",
+            )
+        )
+
     # --- Sections 1.3.2 / 1.6.5: cold start ---------------------------------
     # Quoted as an across-session median with an IQR, each to the precision its
     # own spread supports, and every figure taken from the archive. An earlier
@@ -412,6 +606,19 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
         )
         checks.append((f"cold start, {label} (roadmap)", ROADMAP, clause))
         checks.append((f"cold start, {label} (speed section)", SPEED, clause))
+
+    # The everyday penalty is the sum of two medians above; derived so that the
+    # sentence cannot keep "under a second" when the sum is over one.
+    imports, cache_load = across.get("cold_start_import_s"), across.get("cold_start_cache_load_s")
+    if imports and cache_load:
+        everyday = imports["median"] + cache_load["median"]
+        checks.append(
+            (
+                "cold start, everyday penalty",
+                ROADMAP,
+                f"the import plus the cache load, about ${everyday:.1f}\\,\\mathrm{{s}}$ in total",
+            )
+        )
 
     return checks
 
@@ -446,7 +653,21 @@ def _sig2(value: float) -> str:
     return f"{value:.{places}f}"
 
 
-_NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 9: "nine", 18: "eighteen"}
+_NUMBER_WORDS = {
+    1: "one",
+    2: "two",
+    3: "three",
+    4: "four",
+    5: "five",
+    6: "six",
+    7: "seven",
+    8: "eight",
+    9: "nine",
+    10: "ten",
+    11: "eleven",
+    12: "twelve",
+    18: "eighteen",
+}
 
 
 def _words(count: int) -> str:
@@ -455,12 +676,17 @@ def _words(count: int) -> str:
 
 def _run(checks: List[Check], draft: Dict[str, str], verbose: bool = True) -> List[str]:
     failures: List[str] = []
+    squashed = {filename: _squash(draft.get(filename, "")) for filename in {check[1] for check in checks}}
     for name, filename, expected in checks:
-        ok = _squash(expected) in _squash(draft.get(filename, ""))
+        if isinstance(expected, PageRule):
+            ok = expected(squashed[filename])
+        else:
+            ok = _squash(expected) in squashed[filename]
         if verbose:
             print(f"{'OK  ' if ok else 'FAIL'} {name}  [{filename}]")
             if not ok:
-                print(f"       expected verbatim: {expected!r}")
+                label = "expected rule" if isinstance(expected, PageRule) else "expected verbatim"
+                print(f"       {label}: {expected!r}")
         if not ok:
             failures.append(name)
     return failures
