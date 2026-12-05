@@ -74,13 +74,11 @@ The returned structure is `IsophoteData(angles, phi, intens, radii, variances)` 
    - **Lazy Evaluation**: If `use_lazy_gradient=True`, the gradient is evaluated only
      on iteration 0 and reused for subsequent iterations. It is re-evaluated if
      convergence stalls (3 iterations without amplitude improvement), when the cached
-     gradient has no error estimate, and after a first failed gradient check (step 6). Measured on the
-     reference fit: **61 gradient evaluations against 423** for the classical path, a
-     median wall-clock saving of 21% (IQR 20.0-21.6%) over eighteen sessions (archived
-     with isoster 1.1.0 on 2026-10-11; the counts reproduce on 1.5.3, the times are to be
-     re-measured on 1.6.0). The iteration count is essentially unchanged (424 against 423);
-     the saving is in sampling passes per iteration.
-     See `docs/technical/1.3-why-fast.md`, whose numbers are produced and checked by
+     gradient has no error estimate, and after a first failed gradient check (step 6). On the
+     reference fit the lazy path makes about a seventh of the classical path's gradient
+     evaluations at essentially the same iteration count, so the saving is in sampling
+     passes per iteration. The counts and the wall-clock saving on isoster 1.7.0 are in
+     `docs/technical/1.3-why-fast.md` ("What it saves"), produced and checked by
      `benchmarks/draft_timings/`.
 6. Apply gradient quality checks (outward mode only):
    - uses `maxgerr`, sign checks, and a two-strike `lexceed` rule before stop code `-1`.

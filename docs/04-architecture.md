@@ -108,9 +108,9 @@ outside the public docs tree.
   (`prepare_sampling_image`) and passes the spline coefficients plus
   `interpolation_order=3` through `fit_isophote` and `compute_gradient`, while variance
   maps are still read bilinearly and aperture photometry sums whole raw pixels. The prefilter is
-  a one-time cost proportional to the image area (about 20 ms per megapixel, measured on
-  1.1.0: `docs/publication/reference/2026-10-11-round2-combined-summary.md`); a future
-  optimisation is to prefilter only the region the rings can reach. The forced-photometry
+  a one-time cost proportional to the image area (measured per megapixel on 1.7.0 in the
+  technical chapter, §1.3.3 and §1.6.5, from `benchmarks/draft_timings/reference_timings.json`);
+  a future optimisation is to prefilter only the region the rings can reach. The forced-photometry
   path (`_fit_image_template_forced`) uses the same kernel, fallbacks and the template's
   switch radius (read from a results dict or, since 1.2.4, from a saved FITS/ASDF file).
   A sample whose interpolated intensity is not finite (NaN or, since 1.2.4, infinite) is dropped. Non-finite pixels are flagged in the mask (`mask_non_finite_pixels`)
@@ -577,9 +577,9 @@ pipeline carries no extra cost at all. The flag defaults to `False`, so the lowe
 functions — which are public through `isoster/optimize.py` — remain correct when a caller
 passes a raw, unvalidated variance map straight to them. Setting it to `True` is a promise
 that unusable entries are already non-finite; it is an optimisation, not a behaviour switch.
-On a direct call the check costs at most about 0.11 ms per ring (3141 samples on a 1133×1133
-image; measured on the 1.0.0 development code when the check was added, 2026-08-12, commit
-`5c36bfa`; no archived printout).
+On a direct call the check is one extra pass over the ring's variance samples. (A figure of
+0.11 ms per ring once quoted here was measured on the 1.0.0 development code without an
+archived printout and has been dropped.)
 
 **Entries under the mask (1.6.0).** No read uses a masked pixel (masked image pixels are
 `NaN` and every sample whose footprint touches one is dropped), so the variance entries

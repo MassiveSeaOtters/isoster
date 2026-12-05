@@ -386,10 +386,10 @@ timings are not archived, so they have no source to check against):
 
 These overheads predate the compiled ring iteration of 1.4.1, which
 speeds up the default polar-angle fit but not eccentric-anomaly sampling
-or in-loop ISOFIT. On a bare fit the archived ratios to the default are
-1.02 (eccentric anomaly) and 1.31 (in-loop ISOFIT) on isoster 1.1.0, and
-1.60 and 2.06 re-timed on 1.5.3 (`docs/technical/1.4.1-eccentric-anomaly-isofit.md`,
-"Compute overhead"). None is measured on 1.6.0.
+or in-loop ISOFIT. The ratios to the default on isoster 1.7.0 are in
+`docs/technical/1.4.1-eccentric-anomaly-isofit.md` ("Compute overhead"), checked against
+`benchmarks/draft_timings/reference_timings.json`; on isoster 1.1.0 they were 1.02
+(eccentric anomaly) and 1.31 (in-loop ISOFIT), archive at git `a8063d7`.
 
 ## 6. Implementation, file by file
 
