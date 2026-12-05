@@ -2463,11 +2463,14 @@ def _best_iteration_row(
     best_geometry["ndata"] = actual_points
     best_geometry["nflag"] = total_points - actual_points
     if debug:
-        # Stage-3 Stage-C: top-level joint gradient scalars mirror
-        # the single-band ``grad`` / ``grad_error`` API. The
-        # multi-band lsb_auto_lock trigger reads these (per S3:
-        # joint combined gradient). Single-band downstream tooling
-        # that consumes ``iso['grad']`` works on multi-band too.
+        # Stage-3 Stage-C: top-level joint gradient scalars, named like the
+        # single-band ``grad`` / ``grad_error``. The multi-band lsb_auto_lock
+        # trigger reads these (per S3: joint combined gradient). They pool the
+        # bands, so with band_noise_normalization (1.7.0, the default) they are
+        # in units of each band's noise (dimensionless), not in a flux unit:
+        # tooling that reads ``iso['grad']`` as an intensity gradient (for
+        # example to turn a normalized harmonic back into a raw amplitude) must
+        # use the per-band ``grad_<b>`` or ``grad_harmonic_<b>`` instead.
         best_geometry["grad"] = float(grad_joint) if grad_joint is not None else float("nan")
         best_geometry["grad_error"] = float(grad_err_joint) if grad_err_joint is not None else float("nan")
     return best_geometry, covariance

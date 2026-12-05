@@ -73,6 +73,16 @@ Release 1.7.0 changes multi-band fits only; single-band fits are unchanged.
 - **`simultaneous_*` harmonics.** The one amplitude these experimental modes share is fitted in
   noise units, so its raw columns now differ between bands (each band's noise scale times the
   amplitude) instead of being identical. See [Output schema](10-multiband.md#output-schema-schema-1).
+- **Zero-filled areas no longer bias the noise estimate.** Without variance maps, an unmasked
+  area filled with zeros (off a survey footprint) or any constant used to pull a band's
+  noise estimate down (to 0.390 of the true noise with 39.7 % of a band zero-filled). Such
+  blank runs are now left out, with a warning naming the band when they exceed 10 % of the
+  image; masking them, or passing variance maps, is still better. A noise-free mock is
+  read through its profile's curvature, not as noise-free: pass `band_noise` for it. See
+  [Blank areas](10-multiband.md#fits-independent-of-each-bands-flux-units-170).
+- **Results saved by 1.6.0 load as the fit that ran.** A multi-band FITS or ASDF result
+  written before 1.7.0 loads with `band_noise_normalization=False`, so refitting from its
+  config reproduces it. Your own YAML config without the key gets the new default, `True`.
 
 ## What changes in 1.6.0
 

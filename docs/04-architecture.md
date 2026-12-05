@@ -41,7 +41,9 @@ Flux-unit independence (1.7.0, `isoster/multiband/band_noise_mb.py`): with
 `IsosterConfigMB.band_noise_normalization=True` (default) the driver resolves the
 stacks once (`prepare_inputs`), measures each band's noise scale `s_b`
 (`estimate_band_noise`: the user's `band_noise`, the root median of the variance map,
-or `second_difference_noise`, second differences of pixels two apart on a strided grid; `fallback` with a warning), divides the
+or `second_difference_noise`, second differences of pixels two apart on a strided grid, blank
+runs of five equal pixels left out with a warning above `BLANK_RUN_WARN_FRACTION`; `fallback` with a warning
+naming the source used), divides the
 image and variance stacks in place (`normalize_band_stacks`, on the driver's own copies)
 and `sigma_bg` (`noise_unit_sigma_bg`), and passes the per-band views as the images and
 maps of every read path. The fitter is unchanged and sees noise-unit data. After the fit
@@ -49,6 +51,9 @@ maps of every read path. The fitter is unchanged and sees noise-unit data. After
 harmonic columns when `harmonics_shared`) back by `s_b`; the pooled `rms`, `grad`,
 `grad_error` stay in noise units. The result carries `band_noise_scales` and
 `band_noise_sources` (written to the FITS META HDU and ASDF like any non-row key).
+The loaders (`utils_mb._stored_config_fields`) read a saved config without the
+`band_noise_normalization` key (written before 1.7.0) as `False`, the fit that ran; a
+user's own config without it (CLI YAML, keyword arguments) takes the default `True`.
 `fit_image_multiband` prepares the stacks for both modes and hands them, with the
 sampling stack, to `_fit_image_free_mb` or `_fit_image_template_forced_mb` in a
 `prepared` dict. `fitting_mb.fit_isophote_mb` called directly is not normalized.

@@ -583,9 +583,20 @@ the driver retry with perturbed starting conditions before declaring failure.
 - Without `band_noise` the scale comes from the variance map (square root of the median of
   its finite positive entries), else from the image: `1.4826 · MAD / √6` of the second
   differences `I(x-2) - 2 I(x) + I(x+2)` of pixels two apart, on a regular grid of about 10,000 positions per
-  direction, skipping masked and non-finite pixels. If that is zero or not finite the
-  spread of the pixel values is used, else 1.0, with a `UserWarning`; such a band is not
-  independent of its units. The result records `band_noise_scales` and `band_noise_sources`.
+  direction, skipping masked and non-finite pixels and blank runs (five equal pixels in a
+  row, as in an area without data filled with zeros or a constant; a `UserWarning` names the
+  band when they are more than 10 % of its differences). If the scale is zero or not finite,
+  a `UserWarning` names the band and the source used instead: the image's second
+  differences (when the map has no usable entry), else the robust spread of the pixel
+  values, else 1.0. The first two scale with the band's flux, so the fit stays independent
+  of its units; only 1.0 (a constant or empty band) does not. A noise-free galaxy is not a
+  fallback case: its profile's curvature is read as noise (a noise-free Sérsic band gives a
+  small scale, 0.014037 in the 1.7.0 review, with no warning), so pass `band_noise` or
+  variance maps for noise-free mocks. The result records `band_noise_scales` and
+  `band_noise_sources`.
+- A result saved before 1.7.0 (FITS or ASDF) has no `band_noise_normalization` key and
+  loads with `False`, the setting its fit ran with; a config you write yourself (YAML or
+  keyword arguments) without the key takes the default, `True`.
 - The pooled columns `rms`, `grad` and `grad_error` are in units of each band's noise
   (see Units and Conventions above).
 - `sigma_bg` values, scalar or per band, are given in raw units and divided by each band's

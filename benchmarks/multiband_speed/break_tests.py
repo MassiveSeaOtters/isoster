@@ -12,12 +12,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-K, F, SM, N, D = (
+K, F, SM, N, D, U = (
     "isoster/multiband/numba_kernels_mb.py",
     "isoster/multiband/fitting_mb.py",
     "isoster/multiband/sampling_mb.py",
     "isoster/multiband/band_noise_mb.py",
     "isoster/multiband/driver_mb.py",
+    "isoster/multiband/utils_mb.py",
 )
 BREAKS = [
     (
@@ -536,6 +537,30 @@ BREAKS = [
         N,
         "SECOND_DIFFERENCE_SPACING = 2",
         "SECOND_DIFFERENCE_SPACING = 1",
+    ),
+    (
+        "band noise: blank runs kept in the image estimate",
+        N,
+        "    blank = differences == 0.0\n",
+        "    blank = np.zeros(differences.shape, dtype=bool)\n",
+    ),
+    (
+        "band noise: identical triplets dropped as blank runs, not runs of five",
+        N,
+        "        for pixel in pixels:\n",
+        "        for pixel in pixels[::SECOND_DIFFERENCE_SPACING]:\n",
+    ),
+    (
+        "band noise: the fallback warning names the pixel spread when it used the second differences",
+        N,
+        '"the second differences of its image"\n',
+        '"the spread of its pixel values"\n',
+    ),
+    (
+        "band noise: a result saved before 1.7.0 loads with the new default",
+        U,
+        '    fields.setdefault("band_noise_normalization", False)\n',
+        "",
     ),
     (
         "band noise: intens_err_<b> left in noise units",

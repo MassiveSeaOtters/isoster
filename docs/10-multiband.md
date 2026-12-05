@@ -112,11 +112,26 @@ fit (`band_noise_normalization=True`, the default):
      pixel is dropped. The spacing of 2 (user decision, 2026-12-05) reads noise that
      resampling has correlated between neighbouring pixels, which spacing 1 reads
      as lower noise; the price is four times the leak of a steep profile's curvature
-     (numbers below);
-   - `fallback`: when that gives zero or a non-finite number (a constant or nearly
-     empty image), the spread of the pixel values, else 1.0, with a `UserWarning`.
-     A fallback scale grows with the band's flux, so that band's fit is not
-     independent of its units.
+     (numbers below). Blank runs are dropped too: a difference whose five pixels
+     `x[i-2] … x[i+2]` are all equal, as in an area without data filled with zeros
+     or a constant (off a survey footprint), which would otherwise pull the estimate
+     down (see "Blank areas" below);
+   - `fallback`: when that gives zero or a non-finite number, with a `UserWarning`
+     that names the band and the source it used. With maps, a map without a usable
+     (finite, positive) entry falls back to the second differences of the image.
+     Then, or without maps when the second differences are unusable (every one
+     masked or blank) or mostly exactly zero (an image without noise whose light is
+     flat or planar), the robust spread of the band's pixel values. Both of these
+     scale with the band's flux, so the fit stays independent of its units: with a
+     band that is a noise-free plane, multiplying it by 1000 moved the geometry by
+     7.11e-15. Only the last resort, 1.0 for a constant or empty band, does not
+     follow the units (the same test moved the geometry by 1.05e-05).
+
+   A noise-free image is not a fallback case. The curvature of the galaxy profile
+   is read as noise: a noise-free Sérsic band (n = 1.5, intensity 300 at
+   r_e = 11 px) gives `s_r = 0.014037` from the image, with no warning, and the fit
+   then weights it as if it were almost noiseless. Pass `band_noise`, or variance
+   maps, for noise-free mocks.
 
    The estimates read a regular grid of about 10,000 positions per direction
    (about 20,000 differences), or the whole image when fewer than 1,000 differences
@@ -198,6 +213,15 @@ depended on the flux unit), and the per-ring function
 bit on every multi-band harness set and on 64 fits covering every option); it records no
 noise scales. It is a temporary switch, to be removed after a release or two.
 
+**Results saved before 1.7.0.** A FITS or ASDF result written by 1.6.0 or earlier has no
+`band_noise_normalization` in its config, and its fit ran without the normalization.
+`isophote_results_mb_from_fits` and `isophote_results_mb_from_asdf` read the missing key
+as `False`, so the loaded config describes the fit that ran: refitting the 1.6.0 files in
+`tests/fixtures/files_1_6_0` from their loaded config reproduces them exactly, whereas
+the new default would have moved eps by up to 3.29e-03. A config you write yourself is
+different: a YAML file for `isoster-mb`, or keyword arguments, without the key takes the
+new default, `True`.
+
 **On the comparison harness** (`benchmarks/prepaper_fixes`, 1.7.0 against 1.6.0,
 `outputs/benchmark_mb_band_noise/compare_after_band_noise.log` and `mock_truth_1d.log`):
 single-band sets are identical. On the 96 SGA-2020 galaxies (g, r, z with variance maps)
@@ -263,6 +287,36 @@ ratios that can be off by a factor of 2 on such data. Cost per band, median of 1
 calls: 0.56 to 1.35 ms for the image estimate from 256² to 4000² px (the whole image
 would take 3.1 to 894.7 ms), 0.06 to 0.10 ms for the map estimate, against 0.01 to 3.19
 ms to divide the image by the scale.
+
+**Blank areas.** Survey cutouts often fill the area outside the footprint with zeros: on
+the SGA-2020 cutout of PGC1141731, 7.4 % of the g pixels and 12.8 % of the r pixels are
+exactly zero, where the inverse variance is 0. Left unmasked, such an area (or one filled
+with any constant) gives second differences that are exactly zero, and these pulled the
+image estimate down with no warning: a band with noise 2.0 read 0.829, 0.390 and 0.069
+times its noise with 19.8, 39.7 and 49.6 % of its columns zero-filled, and at 54.5 % the
+estimate was zero and the band fell back to the spread of its pixel values, 17.498 times
+its noise. The image estimate now leaves out blank runs, differences whose five pixels
+`x[i-2] … x[i+2]` are all equal, and warns, naming the band, when they are more than 10 %
+of its usable differences. The same band then reads 1.091, 1.124 and 1.110 times its
+noise (1.095, 1.112 and 1.097 with the strip masked instead), and 1.095 at 54.5 %; on
+PGC1141731 the image estimate over the map's went from 0.877 to 0.959 in g and from
+0.897 to 1.071 in r (0.963 and 1.072 with the zero pixels masked)
+(`benchmarks/mb_band_noise/blank_runs.py`, `outputs/benchmark_mb_band_noise/blank_runs.log`).
+
+The rule asks for five equal pixels, not the difference's three, because integer images
+repeat values by chance. On Poisson and rounded-Gaussian integer images with noise 0.5
+to 6 counts (560 draws each), dropping differences whose three pixels are equal changed
+the estimate in 52 and 42 draws, by up to a factor of 2; dropping runs of five changed it
+in none. Continuous noise has no blank runs: on the eight mock scenarios above (seeds 0
+to 4, grid and whole image) the estimate is bit-identical, and among the SGA cutouts of
+the previous paragraph only PGC3080469 moved (0.6 % zero pixels in r; image over map
+0.948 to 0.953, `noise_estimate_blank_runs.log`). Masking such areas, or passing
+variance maps, is still the better choice.
+
+On integer images the estimate is coarse for another reason, unchanged by the rule: the
+second differences are integers, so their median absolute deviation is too. On Poisson
+sky with noise 1, 2 and 5 counts (sky levels 1, 4 and 25) it reads 1.2105, 0.9079 and
+0.9684 times the noise (median of 20 draws).
 
 ## Backport status: shipped vs not-shipped vs experimental
 

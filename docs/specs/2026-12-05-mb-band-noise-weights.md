@@ -1,6 +1,12 @@
 # Multi-band fits independent of each band's flux units (branch `mb-band-noise-weights`, 1.7.0)
 
-Status: agreed with the user on 2026-12-05; not implemented. Research on a frozen copy of main
+Status: agreed with the user on 2026-12-05; implemented on this branch (1.7.0, not merged):
+code and tests `3141084`; the image estimate changed to pixels two apart (spacing 2, user
+decision 2026-12-05) in `38a3c4e`; review fixes (blank runs left out of the image estimate,
+results saved before 1.7.0 loaded with the switch off, the fallback warning) in `93e3462`. The
+implemented design and its evidence are in `docs/10-multiband.md` ("Fits independent of each
+band's flux units") and `benchmarks/mb_band_noise/README.md`; this file keeps the design as
+agreed. Research on a frozen copy of main
 `1ccde25` (1.6.0): scripts, logs and patches in the session scratchpad `res_mb_units/review_scratch/`
 (summary below; the numbers are quoted from `rescale_final_summary.txt`, `rescale_prenorm.log`,
 `accuracy_summary.txt`, `timing_variants.log`).
@@ -26,9 +32,15 @@ Not causes: sigma clipping, the loose-validity drop rule, fflag, `per_band_count
 
 1. **Normalize every band by its own noise at entry**, run the fitter unchanged, and scale the
    flux-unit output columns back. Applies with and without variance maps.
-   - Without maps: a robust estimate from second differences of neighbouring unmasked pixels
-     (1.4826 * MAD / sqrt(6)); within 0.5 % of the true noise on smooth mocks, 18-24 % high in
-     both bands of a crowded field (only the ratio between bands matters).
+   - Without maps: a robust estimate from second differences of unmasked pixels
+     (1.4826 * MAD / sqrt(6)). Agreed with neighbouring pixels, `I(x-1) - 2I(x) + I(x+1)`
+     (prototype: within 0.5 % of the true noise on smooth mocks, 18-24 % high in both bands of
+     a crowded field; only the ratio between bands matters). Implemented with pixels two
+     apart, `I(x-2) - 2I(x) + I(x+2)` (user decision 2026-12-05): resampled coadds correlate
+     the noise of neighbouring pixels, which spacing 1 reads as lower noise; spacing 2 picks
+     up four times the curvature of a steep profile. Since the review, stencils whose five
+     pixels `x[i-2] .. x[i+2]` are equal (blank runs: an area without data filled with zeros
+     or a constant) are left out, with a warning naming the band above 10 %.
    - With maps: sqrt(median variance) over usable pixels; the map is divided by its square.
    - Users may pass each band's noise to skip the estimate.
 2. **Switch** `band_noise_normalization` (default True); False reproduces 1.6.0 exactly. To be
@@ -63,7 +75,8 @@ user who already set weights to 1/sigma^2 by hand would count the noise twice, w
 2. `band_noise_normalization=False` is bit-identical to 1.6.0 (`1ccde25`) on every multi-band
    harness set.
 3. Every column is in the documented units; FITS/ASDF round trips keep the noise scales used
-   (recorded in the result) and the new settings.
+   (recorded in the result) and the new settings; a result saved before 1.7.0 loads with
+   `band_noise_normalization=False`, the fit that ran (review fix).
 4. Harness 1-D and 2-D comparison against main, with a verdict per set.
 5. Cost of the estimate small against a default two-band fit; measured with alternating
    frozen copies, the target and the result stated.
