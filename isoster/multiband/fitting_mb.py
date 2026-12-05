@@ -2722,6 +2722,33 @@ def fit_isophote_mb(
         and config.fit_per_band_intens_jointly
     )
 
+    # Iteration 0 solves in geometry steps like every later iteration (1.6.0), with
+    # per-band gradients measured on its own starting ellipse. It used to solve in
+    # raw amplitudes, one harmonic shared in flux units by every band: on a clipped
+    # ring the faint band's intercept then absorbed the bright band's harmonics
+    # (393 times the truth at a flux ratio of 1e6), and that iteration's max_amp was
+    # a different estimator from the later ones it was ranked against.
+    # Reference mode solves one band and never rescales, so it needs no seed.
+    seed_gradient = None
+    if config.geometry_parameterized_solve and not use_ref_only:
+        seed_gradient = compute_joint_gradient(
+            image_stack,
+            masks_resolved,
+            var_stack,
+            {"x0": x0, "y0": y0, "sma": sma, "eps": eps, "pa": pa},
+            config,
+            band_weights_arr,
+            sampling_stack=sampling_stack,
+            interpolation_order=interpolation_order,
+        )
+        last_per_band_grad = seed_gradient[2]
+    # Without a variance map and with every band in the solve, the pooling weights
+    # are the band weights, so the seed is the gradient iteration 0 would measure
+    # after its solve, bit for bit: it is used as that gradient, at no extra cost.
+    if seed_gradient is not None and var_stack is None and not loose_validity:
+        cached_gradient, cached_gradient_error, cached_per_band_grad, cached_per_band_grad_err = seed_gradient
+    reuse_seed_gradient = cached_gradient is not None
+
     for i in range(config.maxit):
         niter = i + 1
         # Set when this iteration's solve returned geometry steps rather than
@@ -2734,8 +2761,8 @@ def fit_isophote_mb(
         # ``None`` keeps the amplitude parameterisation. The scaling needs a
         # gradient at solve time and the loop only produces one afterwards, so
         # the previous iteration's is used: these are slowly-varying nuisance
-        # scale factors, not the estimand. Iteration 0 has none and falls back
-        # to amplitudes. Threaded into *every* solver — shared and loose, joint
+        # scale factors, not the estimand. Iteration 0 uses the seed measured on
+        # its own ellipse before the loop. Threaded into *every* solver — shared and loose, joint
         # and decoupled, plain and simultaneous — so the parameterisation cannot
         # depend on which other options are set.
         geometry_gradients = (
@@ -3204,12 +3231,9 @@ def fit_isophote_mb(
         last_joint_coeffs = coeffs
 
         # Combined gradient.
-        if (
-            i == 0
-            or not config.use_lazy_gradient
-            or no_improvement_count >= 3
-            or cached_gradient_error is None
-            or lexceed
+        if (i == 0 and not reuse_seed_gradient) or (
+            i > 0
+            and (not config.use_lazy_gradient or no_improvement_count >= 3 or cached_gradient_error is None or lexceed)
         ):
             geom = {"x0": x0, "y0": y0, "sma": sma, "eps": eps, "pa": pa}
             # Pool the per-band gradients with the weights each band carried in

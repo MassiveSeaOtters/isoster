@@ -513,6 +513,10 @@ def test_compiled_iteration_follows_the_separate_functions_on_a_failed_gradient(
         gradient, error, per_band, per_band_errors = original(
             image_stack, masks_resolved, var_stack, geometry, *args, **kwargs
         )
+        if "pooling_weights" not in kwargs:
+            # The seed of iteration 0 (1.6.0), measured before any solve: left intact,
+            # so the calls counted below are those of the iterations, as before.
+            return gradient, error, per_band, per_band_errors
         call = calls_per_ring[geometry["sma"]] = calls_per_ring.get(geometry["sma"], 0) + 1
         if damage == "band without a gradient" and call == 1 and per_band:
             per_band = [float("nan"), *per_band[1:]]
@@ -594,8 +598,10 @@ def test_output_row_is_that_of_the_best_iteration(bands, monkeypatch, compiled):
     monkeypatch.setattr(fitting_mb, "_best_iteration_row", watching_row)
     monkeypatch.setattr(driver_mb, "fit_isophote_mb", watching_ring_fit)
     # Noisy enough that on several rings the harmonic of the last iteration is not the smallest.
-    images = [_sersic(1.0, 1, noise=20.0), _sersic(1.6, 2, noise=20.0)]
-    variances = [np.full(SHAPE, 400.0)] * 2
+    # (Noise 20 gave at least 3 such rings until iteration 0 was solved in geometry steps
+    # (1.6.0), 2 since; noise 30 gives 6 of 38.)
+    images = [_sersic(1.0, 1, noise=30.0), _sersic(1.6, 2, noise=30.0)]
+    variances = [np.full(SHAPE, 900.0)] * 2
     isophotes = _fit(images, mask, variances)
     assert len(isophotes) > 20
     if not compiled:
@@ -1364,6 +1370,10 @@ def test_compiled_loose_iteration_follows_the_separate_functions_on_a_failed_gra
         gradient, error, per_band, per_band_errors = original(
             image_stack, masks_resolved, var_stack, geometry, *args, **kwargs
         )
+        if "pooling_weights" not in kwargs:
+            # The seed of iteration 0 (1.6.0), measured before any solve: left intact,
+            # so the calls counted below are those of the iterations, as before.
+            return gradient, error, per_band, per_band_errors
         call = calls_per_ring[geometry["sma"]] = calls_per_ring.get(geometry["sma"], 0) + 1
         if damage == "band without a gradient" and call == 1 and per_band:
             per_band = [float("nan"), *per_band[1:]]
