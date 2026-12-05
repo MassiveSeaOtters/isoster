@@ -2,7 +2,9 @@
 
 Scripts behind `band_noise_normalization` (design: `docs/specs/2026-12-05-mb-band-noise-weights.md`;
 user documentation: `docs/10-multiband.md`, section "Fits independent of each band's flux units").
-Every output goes to `outputs/benchmark_mb_band_noise/`. Run from the checkout under test;
+Every output goes to `outputs/benchmark_mb_band_noise/`; the `spacing1_*` files there are
+the same runs with the first estimator (second differences of neighbouring pixels),
+before the switch to pixels two apart (user decision, 2026-12-05). Run from the checkout under test;
 each script prints the version and path of the isoster it imported.
 
 ```bash
@@ -52,7 +54,7 @@ uv run --extra dev python benchmarks/mb_band_noise/overhead.py | tee $OUT/overhe
 |---|---|
 | `rescale_mocks.py` | worst change of eps and centre, and rings whose iteration count or stop code changed, when band r is multiplied by 0.5, 2 or 10 (five mocks; maps on/off; `nclip` 0/1); `EXTRA_CONFIG` adds settings |
 | `accuracy_mocks.py`, `summarise_accuracy.py` | eps, PA and centre error against the truth on eight two-band scenarios, 30 noise draws, switch off/on, maps off/on |
-| `noise_estimate.py` | the grid estimate against the whole-image value and the injected noise (mocks), against the map (SGA-2020), and its cost |
+| `noise_estimate.py` | the grid estimate against the whole-image value and the injected noise (mocks), against the map on 8 SGA-2020 galaxies plus three northern ones (with each galaxy's declination), the image-to-map ratio at second-difference spacings 1, 2, 3, 4 and 6, and the cost |
 | `mock_truth_1d.py` | 1-D geometry error against the truth for two harness runs on `mb_mock` and `mb_mock_loose` |
 | `overhead.py` | the cost of the normalization alone on the 2001 x 2001 px mock (switch on, raw input, against switch off, pre-divided input; same geometry) |
 | `timing.py`, `summarise_timing.py` | wall time of default two-band fits: the 57-ring mock, 40 SGA-2020 galaxies with and without maps, a 2001 x 2001 px mock |
