@@ -582,7 +582,7 @@ the driver retry with perturbed starting conditions before declaring failure.
 
 - Without `band_noise` the scale comes from the variance map (square root of the median of
   its finite positive entries), else from the image: `1.4826 · MAD / √6` of the second
-  differences of neighbouring pixels, on a regular grid of about 10,000 positions per
+  differences `I(x-2) - 2 I(x) + I(x+2)` of pixels two apart, on a regular grid of about 10,000 positions per
   direction, skipping masked and non-finite pixels. If that is zero or not finite the
   spread of the pixel values is used, else 1.0, with a `UserWarning`; such a band is not
   independent of its units. The result records `band_noise_scales` and `band_noise_sources`.
@@ -590,8 +590,13 @@ the driver retry with perturbed starting conditions before declaring failure.
   (see Units and Conventions above).
 - `sigma_bg` values, scalar or per band, are given in raw units and divided by each band's
   scale with the image.
-- Forced photometry (`template_isophotes`) is normalized too. A one-band configuration is
-  fitted by single-band isoster and is not.
+- Forced photometry (`template_isophotes`) and `harmonic_combination='ref'` are normalized
+  too. Not normalized: a one-band configuration (fitted by single-band isoster, which does
+  not depend on the flux unit) and a direct call of `fitting_mb.fit_isophote_mb`, which fits
+  the arrays it is given.
+- The warning of `geometry_parameterized_solve=False` about bands whose intensities differ by
+  more than a factor of 30 compares them in noise units under the normalization (a ratio of
+  signal-to-noise); bands that differ only in flux units do not trigger it.
 - Full description: `docs/10-multiband.md`, section "Fits independent of each band's flux
   units".
 

@@ -41,7 +41,7 @@ Flux-unit independence (1.7.0, `isoster/multiband/band_noise_mb.py`): with
 `IsosterConfigMB.band_noise_normalization=True` (default) the driver resolves the
 stacks once (`prepare_inputs`), measures each band's noise scale `s_b`
 (`estimate_band_noise`: the user's `band_noise`, the root median of the variance map,
-or `second_difference_noise` on a strided grid; `fallback` with a warning), divides the
+or `second_difference_noise`, second differences of pixels two apart on a strided grid; `fallback` with a warning), divides the
 image and variance stacks in place (`normalize_band_stacks`, on the driver's own copies)
 and `sigma_bg` (`noise_unit_sigma_bg`), and passes the per-band views as the images and
 maps of every read path. The fitter is unchanged and sees noise-unit data. After the fit
@@ -66,7 +66,8 @@ also every ring the LSB lock freezes) reports per band what a single-band fit of
 band reports on the same ellipse (`fitting_mb._fixed_shape_band_averages`, 1.6.0): the
 band's own clipping and the average of its clipped samples, one extra ring read per ring.
 `geometry_parameterized_solve=False` warns when the bands' intensities at the first
-accepted ring differ by more than `driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING` (30).
+accepted ring differ by more than `driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING` (30); since
+1.7.0 those intensities are in noise units under `band_noise_normalization`.
 See `docs/10-multiband.md`.
 
 Status: **supported** for the default configuration (shared validity, joint

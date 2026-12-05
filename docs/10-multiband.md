@@ -104,12 +104,15 @@ fit (`band_noise_normalization=True`, the default):
      measured;
    - `variance_map`: with variance maps, the square root of the median of the map's
      finite positive entries;
-   - `image`: without maps, a robust estimate from second differences of
-     neighbouring pixels, `1.4826 · MAD / √6` (a second difference
-     `x[i-1] - 2x[i] + x[i+1]` of pure noise has variance `6σ²`, and it cancels a
-     constant or linear background and nearly all of a smooth galaxy profile).
-     Horizontal and vertical differences are both used; a difference that touches a
-     masked or non-finite pixel is dropped;
+   - `image`: without maps, a robust estimate from second differences of pixels
+     two apart, `1.4826 · MAD / √6` (a second difference `x[i-2] - 2x[i] + x[i+2]`
+     of white noise has variance `6σ²`, and it cancels a constant or linear
+     background and most of a smooth galaxy profile). Horizontal and vertical
+     differences are both used; a difference that touches a masked or non-finite
+     pixel is dropped. The spacing of 2 (user decision, 2026-12-05) reads noise that
+     resampling has correlated between neighbouring pixels, which spacing 1 reads
+     as lower noise; the price is four times the leak of a steep profile's curvature
+     (numbers below);
    - `fallback`: when that gives zero or a non-finite number (a constant or nearly
      empty image), the spread of the pixel values, else 1.0, with a `UserWarning`.
      A fallback scale grows with the band's flux, so that band's fit is not
@@ -131,7 +134,7 @@ fit (`band_noise_normalization=True`, the default):
    dimensionless (a gradient of `-3` is three times each band's noise per pixel).
 
 The fit then does not depend on any band's flux units. On the same five mocks the
-ellipticity moved by at most 2.35e-13, the centre by at most 5.22e-10 px, and no
+ellipticity moved by at most 1.72e-13, the centre by at most 3.67e-11 px, and no
 iteration count or stop code changed; `tests/multiband/test_band_noise_mb.py` checks
 it for clipping on and off, shared and loose validity, joint and `ref` combination,
 the `shared` and `simultaneous_*` harmonics, the LSB lock, the central and outer
@@ -149,17 +152,22 @@ maps does. On two-band mocks with a known geometry (`benchmarks/mb_band_noise/ac
 |---|---|---|---|---|
 | bands with very different noise (0.05 and 2.0) | 2.01e-03 | 1.48e-04 | 1.46e-04 | 1.48e-04 |
 | the same, band r in units 1000 times larger | 5.04e-03 | 1.48e-04 | 1.46e-04 | 1.48e-04 |
-| similar bands (noise 1.0 and 1.2) | 1.74e-03 | 1.71e-03 | 1.72e-03 | 1.76e-03 |
-| different profiles (n = 1 and n = 4) | 4.53e-03 | 4.50e-03 | 4.53e-03 | 4.53e-03 |
-| 400 unmasked stars | 3.11e-02 | 3.06e-02 | 3.24e-02 | 3.24e-02 |
-| galaxy filling the image | 1.09e-02 | 1.07e-02 | 1.10e-02 | 1.07e-02 |
-| noise from the source (sky 0.3 and 0.5) | 1.48e-02 | 1.30e-02 | 1.28e-02 | 1.28e-02 |
-| 30 masked stars per band | 1.95e-03 | 1.94e-03 | 2.00e-03 | 2.03e-03 |
+| similar bands (noise 1.0 and 1.2) | 1.74e-03 | 1.77e-03 | 1.72e-03 | 1.76e-03 |
+| different profiles (n = 1 and n = 4) | 4.53e-03 | 4.07e-03 | 4.53e-03 | 4.53e-03 |
+| 400 unmasked stars | 3.11e-02 | 3.42e-02 | 3.24e-02 | 3.24e-02 |
+| galaxy filling the image | 1.09e-02 | 1.04e-02 | 1.10e-02 | 1.07e-02 |
+| noise from the source (sky 0.3 and 0.5) | 1.48e-02 | 1.32e-02 | 1.28e-02 | 1.28e-02 |
+| 30 masked stars per band | 1.95e-03 | 1.93e-03 | 2.00e-03 | 2.03e-03 |
 
 Where the bands' noise differs, the fit without maps now matches the fit with maps;
-where it is similar, nothing changes beyond the scatter between noise draws. With maps
-the normalization only changes the units the fit runs in (the last two columns differ
-by rounding-level steps that change the path of a few rings).
+where it is similar, little changes. The crowded field is the exception: the unmasked
+stars inflate the image estimate in both bands, by different amounts (1.44 and 1.34 times
+the noise, below), and the fit without maps is less accurate than 1.6.0's there. With
+maps the normalization only changes the units the fit runs in (the last two columns
+differ by rounding-level steps that change the path of a few rings). The "1.7.0, no
+maps" column is measured with the spacing-2 estimate (`accuracy_summary.txt`); with the
+spacing-1 estimate first implemented (`spacing1_accuracy_summary.txt`) it read 1.71e-03,
+4.50e-03, 3.06e-02, 1.07e-02, 1.30e-02 and 1.94e-03 in the rows whose value changed.
 
 **`band_weights` keep their meaning** as a relative preference between bands; the
 effective weight of a band is `w_b / s_b²` in raw units. If you set the weights to
@@ -196,46 +204,65 @@ single-band sets are identical. On the 96 SGA-2020 galaxies (g, r, z with varian
 most rings change only by rounding (median change of eps 3.4e-11), 122 rings swap stop
 code between -1 and 0 (63 one way, 59 the other) because the pooled gradient behind the
 `maxgerr` test is now in noise units, a few outermost rings move, and the 2-D residuals
-do not change (median fractional residual 0.09508 to 0.09512 in g). On the noisy mocks
-without maps (`mb_mock`, two bands of equal signal-to-noise in different units) the
-1-D geometry gets closer to the truth (median eps error 0.0012 to 0.00102, 80 cases
-better and 37 worse) and so do the 2-D residuals in the inner and middle regions. With
-three bands and loose validity (`mb_mock_loose`) the change is small and slightly
-favourable; with the geometry fixed (`mb_mock_fixed`) the intensities agree to
-rounding and 8 rings at a flux ratio of 100 between bands now pass the gradient test.
+do not change (median fractional residual 0.09508 to 0.09512 in g). These sets use the
+variance maps, so the spacing of the image estimate does not touch them (identical with
+either spacing, `compare_spacing2_vs_spacing1.log`). On the noisy mocks without maps
+(`mb_mock`, two bands of equal signal-to-noise in different units) the 1-D geometry gets
+closer to the truth (median eps error 0.0012 to 0.00105, 80 cases better and 38 worse;
+0.00102, 80 and 37, with the spacing-1 estimate) and so do the 2-D residuals in the inner
+and middle regions. With three bands and loose validity (`mb_mock_loose`) the change is
+small and slightly favourable (median eps error 0.000957 to 0.000946, 40 better and 21
+worse); with the geometry fixed (`mb_mock_fixed`) the intensities agree to rounding and
+8 rings at a flux ratio of 100 between bands now pass the gradient test.
 
-**Cost.** Five alternating runs of frozen copies of 1.6.0 and 1.7.0
+**Cost.** Five alternating runs of frozen copies of 1.6.0 and 1.7.0 with the spacing-1
+estimate (the spacing-2 estimate reads the same number of differences; its own cost is
+below)
 (`benchmarks/mb_band_noise/timing.py`, `outputs/benchmark_mb_band_noise/timing_summary.txt`;
 median over rounds): the 57-ring two-band mock 33.9 to 34.9 ms without maps (+2.9 %) and
 37.5 to 37.2 ms with them; 40 two-band SGA-2020 galaxies 2032.9 to 2068.5 ms with maps
 (+1.8 %) and 1847.0 to 1867.1 ms without (+1.1 %); a 2001 x 2001 px two-band mock 291.5
 to 311.4 ms without maps (+6.8 %) and 345.3 to 347.7 ms with them (+0.7 %). The
 normalization itself (estimate, division, scale-back) is 1.3 to 4.9 ms of the 2001 px
-fit (`overhead.py`, the same fit with the switch on and with pre-divided input and the
-switch off); the rest of the 2001 px difference is the fit on noise-unit numbers taking
+fit with the spacing-1 estimate and 4.5 ms with spacing 2 (`overhead.py`, the same fit
+with the switch on and with pre-divided input and the switch off); the rest of the 2001 px difference is the fit on noise-unit numbers taking
 a different path (188 instead of 168 gradient measurements there). Without maps the
-estimate costs about 0.4 ms per band whatever the image size, which is the +2.9 % of
-the small 256 px mock.
+estimate costs about half a millisecond per band whatever the image size, which is the
++2.9 % of the small 256 px mock.
 
 **Accuracy and cost of the estimate** (`benchmarks/mb_band_noise/noise_estimate.py`,
-`outputs/benchmark_mb_band_noise/noise_estimate.log`). On the eight mocks of the table
-above (seed 0) the grid estimate is 0.975 to 1.007 times the whole-image value, and 0.983
-to 1.009 times the injected noise on the mocks without stars whose sky noise is 1 or
-more; it reads 1.05 times the
-noise of the 0.05-noise band (the curvature of the bright profile leaks in), 1.18 and 1.24
-times in the crowded field (the stars) and 1.66 and 1.71 times the sky noise where the
-source's own noise dominates. Such biases matter only where they differ between bands:
-the fit uses the ratio of the bands' scales. On 8 SGA-2020 demo galaxies (g, r, z, masks
-applied) the grid estimate is within 0.019 of the whole-image one (relative) and the map
-estimate within 0.0037. The image estimate is 0.205 to 0.900 times the map estimate there,
-and the ratio between bands can differ between the two routes: in two galaxies the z band
-is 6.19 and 6.37 times the r band by the image but 1.76 and 1.77 times by the map. The
-pixel-to-pixel noise of a resampled coadd is lower than its variance map says, by a
-different factor in each band, and second differences see only the pixel-to-pixel part.
-**Pass the variance maps when you have them.** Cost per band, median of 15 calls: 0.40
-to 0.83 ms for the image estimate from 256² to 4000² px (the whole image would take 3.6
-to 917.9 ms), 0.07 to 0.10 ms for the map estimate, against 0.01 to 3.25 ms to divide
-the image by the scale.
+`outputs/benchmark_mb_band_noise/noise_estimate.log`; the spacing-1 numbers in
+`spacing1_noise_estimate.log`). On the eight mocks of the table above (seed 0) the grid
+estimate is 0.971 to 1.004 times the whole-image value. Against the injected noise, on
+the mocks without stars whose sky noise is 1 or more, it reads 0.993 to 1.014 times
+(0.983 to 1.009 at spacing 1), 1.0142 in the band with the steep n = 4 centre (0.9917).
+Spacing 2 picks up four times the curvature of a steep, bright profile: the band of noise
+0.05 under a galaxy with `I_e = 100` reads 1.11 times its noise
+(1.05). It reads 1.44 and 1.34 times in the crowded field (1.24 and 1.18), and 1.70 and
+1.65 times the sky noise where the source's own noise dominates (1.71 and 1.66). Such
+biases matter only where they differ between bands: the fit uses the ratio of the
+bands' scales.
+
+On SGA-2020 demo cutouts (g, r, z, masks applied; 8 galaxies taken evenly from the list
+plus three northern ones), the grid estimate is within 0.0253 of the whole-image one
+(relative) and the map estimate within 0.0037. Against the root median of the variance
+map, the image estimate reads:
+
+- six southern galaxies (DECaLS): 0.910 to 1.053 at spacing 2 (0.784 to 0.900 at
+  spacing 1, `spacing1_noise_estimate.log`). The ratio of two bands' scales, which is
+  what the fit uses, agrees with the map's within 11 % at either spacing;
+- five northern galaxies (declination above 32.4 deg, the BASS and MzLS footprint of DR9): 0.468 to
+  0.490 in g and r at spacing 2, and in the whole-image scan 0.205 to 0.213 at spacing 1
+  and 0.466 to 0.526 at spacings 2, 3, 4 and 6; z reads 0.862 to 0.947 at spacing 2.
+  The image and the map disagree by about a factor of 2 in g and r out to spacing 6, and
+  the z to r ratio of the scales is 3.20 to 5.03 by the image against 1.76 to 2.71 by
+  the map. The cause is not established.
+
+**Use variance maps for resampled coadds.** Without them the fit weights the bands by
+ratios that can be off by a factor of 2 on such data. Cost per band, median of 15
+calls: 0.56 to 1.35 ms for the image estimate from 256² to 4000² px (the whole image
+would take 3.1 to 894.7 ms), 0.06 to 0.10 ms for the map estimate, against 0.01 to 3.19
+ms to divide the image by the scale.
 
 ## Backport status: shipped vs not-shipped vs experimental
 
@@ -1096,7 +1123,12 @@ median intensity error is +7 % over the default solve's at a flux ratio of
 (`outputs/benchmark_prepaper_fixes/u3/d_flux_ratio.py`). The fit warns
 (`UserWarning`) when `geometry_parameterized_solve=False` meets bands whose
 intensities at the first accepted ring differ by more than 30
-(`driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING`).
+(`driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING`). Since 1.7.0, under
+`band_noise_normalization`, the solve reads every band in its noise units, so
+the shared amplitude is set by the band with the highest signal-to-noise and
+the warning compares the intensities in noise units, a ratio of
+signal-to-noise: bands that differ only in their flux units neither warn nor
+leak. With the switch off it compares raw intensities, as in 1.6.0.
 
 ### Rings whose shape is fully fixed (1.6.0, decision 4)
 
@@ -1687,6 +1719,10 @@ features (``loose_validity``, ``multiband_higher_harmonics``,
 Pass ``template_isophotes=...`` to ``fit_image_multiband`` to bypass
 the iteration loop entirely and run forced multi-band extraction at
 each template row's exact ``(sma, x0, y0, eps, pa)`` geometry.
+Like a free fit, forced photometry runs on each band in its noise units
+under ``band_noise_normalization`` (1.7.0) and scales its flux columns
+back; each band is measured on its own, so the values agree with the
+switch off to rounding, and the result records ``band_noise_scales``.
 Common workflow:
 
 ```python

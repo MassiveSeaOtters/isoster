@@ -48,7 +48,7 @@ Release 1.7.0 changes multi-band fits only; single-band fits are unchanged.
   `fit_image_multiband` now divides each band by its own noise before the fit and multiplies
   the columns in that band's flux units back afterwards (`band_noise_normalization=True`,
   the default). The noise comes from the variance map when given, else from the image (a
-  robust estimate from differences of neighbouring pixels), or from the new `band_noise`
+  robust estimate from differences of pixels two apart), or from the new `band_noise`
   option; the result records it in `band_noise_scales` and `band_noise_sources`, which are
   saved to FITS and ASDF. Without variance maps the bands are now weighted by the
   signal-to-noise of their gradients, as with maps: where the bands' noise differs, the fit
@@ -59,6 +59,12 @@ Release 1.7.0 changes multi-band fits only; single-band fits are unchanged.
   `grad_error` of a multi-band row add numbers of different bands; they are now in units of
   each band's noise. The per-band columns (`intens_<b>`, `rms_<b>`, `grad_<b>`, ...) keep
   their band's flux units.
+- **Also normalized, and not.** Forced photometry and `harmonic_combination='ref'` are
+  normalized like a free fit (their per-band values change only by rounding, except `rms_<b>`
+  of the non-reference bands under `ref`, which depended on the reference band's units). A
+  one-band call and a direct call of `fitting_mb.fit_isophote_mb` are not. The warning of
+  `geometry_parameterized_solve=False` about intensities differing by more than a factor of 30
+  now compares signal-to-noise, so bands that differ only in units no longer trigger it.
 - **`band_weights` stay a relative preference.** If you set them to `1/σ²` by hand to make up
   for different noise, set them back to 1: the noise is now counted already.
 - **`sigma_bg` per band.** `IsosterConfigMB.sigma_bg` accepts one value per band (a list or a
