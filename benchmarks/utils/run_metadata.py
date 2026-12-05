@@ -155,6 +155,70 @@ def collect_environment_metadata(
     }
 
 
+def load_snapshot() -> Dict[str, object]:
+    """Load average and the eight busiest processes, for judging whether a timing was disturbed.
+
+    Only each command's base name is kept, which names a job without recording
+    where it lives. The same fields as ``run_draft_timings._load_snapshot``.
+    """
+    snapshot: Dict[str, object] = {
+        "time": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "load_average_1_5_15_min": [round(value, 2) for value in os.getloadavg()],
+    }
+    try:
+        listing = subprocess.run(
+            ["ps", "-Ao", "pcpu=,etime=,comm=", "-r"], capture_output=True, text=True, check=True
+        ).stdout.splitlines()
+        busiest = []
+        for line in listing[:8]:
+            parts = line.split(None, 2)
+            if len(parts) == 3:
+                busiest.append({"pcpu": float(parts[0]), "elapsed": parts[1], "command": Path(parts[2]).name})
+        snapshot["busiest_processes"] = busiest
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        snapshot["busiest_processes"] = None
+    return snapshot
+
+
+def package_provenance(project_root: Optional[Path] = None, script_paths: Iterable[str] = ()) -> Dict[str, object]:
+    """Which isoster ran, from which commits, on which machine and day.
+
+    ``package_commit`` is the last commit on the first-parent history of HEAD
+    that changed ``isoster/``; on a branch whose package is frozen at a merge it
+    names that merge. ``package_dirty`` and ``scripts_dirty`` say whether the
+    package or the listed script paths differed from HEAD when this was called.
+    """
+    import isoster
+
+    if project_root is None:
+        project_root = Path(__file__).resolve().parents[2]
+
+    def _git(*args: str) -> Optional[str]:
+        try:
+            result = subprocess.run(["git", *args], cwd=project_root, text=True, capture_output=True, check=True)
+        except Exception:
+            return None
+        return result.stdout.strip()
+
+    isoster_file = Path(isoster.__file__).resolve()
+    try:
+        isoster_file_text = str(isoster_file.relative_to(project_root))
+    except ValueError:
+        isoster_file_text = str(isoster_file)
+    scripts = list(script_paths)
+    return {
+        "isoster_version": isoster.__version__,
+        "isoster_file": isoster_file_text,
+        "git_head": _git("rev-parse", "--short", "HEAD"),
+        "package_commit": _git("log", "-1", "--first-parent", "--format=%h", "HEAD", "--", "isoster/"),
+        "package_dirty": bool(_git("status", "--porcelain", "--", "isoster/")),
+        "scripts_dirty": bool(_git("status", "--porcelain", "--", *scripts)) if scripts else None,
+        "date": datetime.now().astimezone().date().isoformat(),
+        "machine_model": _hardware_model(),
+        "cpu_count": os.cpu_count(),
+    }
+
+
 def write_json(path: Path, payload: Dict[str, object]) -> None:
     """Write JSON payload with deterministic key ordering."""
     path.parent.mkdir(parents=True, exist_ok=True)
