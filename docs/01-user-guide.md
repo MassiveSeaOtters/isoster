@@ -38,6 +38,52 @@ three bands is now faster than fitting the bands separately (about half the time
 since 1.5.2). It applies with one mask, per-band masks and, since 1.5.3, `loose_validity=True`.
 See `docs/10-multiband.md`, "Joint fit against separate single-band fits".
 
+## What changes in 1.7.0
+
+Release 1.7.0 changes multi-band fits only; single-band fits are unchanged.
+
+- **Multi-band fits no longer depend on each band's flux units.** Up to 1.6.0, multiplying one
+  band's image by a constant moved the joint geometry (on five two-band mocks by up to 8.01e-02
+  in ellipticity and 6.89 px in centre without variance maps, 2.81e-02 and 5.49 px with them).
+  `fit_image_multiband` now divides each band by its own noise before the fit and multiplies
+  the columns in that band's flux units back afterwards (`band_noise_normalization=True`,
+  the default). The noise comes from the variance map when given, else from the image (a
+  robust estimate from differences of pixels two apart), or from the new `band_noise`
+  option; the result records it in `band_noise_scales` and `band_noise_sources`, which are
+  saved to FITS and ASDF. Without variance maps the bands are now weighted by the
+  signal-to-noise of their gradients, as with maps: where the bands' noise differs, the fit
+  without maps is now as accurate as the fit with them. `band_noise_normalization=False`
+  reproduces 1.6.0 exactly; it is a temporary switch. See
+  [Fits independent of each band's flux units](10-multiband.md#fits-independent-of-each-bands-flux-units-170).
+- **Pooled multi-band columns are dimensionless.** `rms` and the debug `grad` and
+  `grad_error` of a multi-band row add numbers of different bands; they are now in units of
+  each band's noise. The per-band columns (`intens_<b>`, `rms_<b>`, `grad_<b>`, ...) keep
+  their band's flux units.
+- **Also normalized, and not.** Forced photometry and `harmonic_combination='ref'` are
+  normalized like a free fit (their per-band values change only by rounding, except `rms_<b>`
+  of the non-reference bands under `ref`, which depended on the reference band's units). A
+  one-band call and a direct call of `fitting_mb.fit_isophote_mb` are not. The warning of
+  `geometry_parameterized_solve=False` about intensities differing by more than a factor of 30
+  now compares signal-to-noise, so bands that differ only in units no longer trigger it.
+- **`band_weights` stay a relative preference.** If you set them to `1/σ²` by hand to make up
+  for different noise, set them back to 1: the noise is now counted already.
+- **`sigma_bg` per band.** `IsosterConfigMB.sigma_bg` accepts one value per band (a list or a
+  `{band: value}` dict, each in its band's units); a single number keeps its meaning, the same
+  raw value in every band.
+- **`simultaneous_*` harmonics.** The one amplitude these experimental modes share is fitted in
+  noise units, so its raw columns now differ between bands (each band's noise scale times the
+  amplitude) instead of being identical. See [Output schema](10-multiband.md#output-schema-schema-1).
+- **Zero-filled areas no longer bias the noise estimate.** Without variance maps, an unmasked
+  area filled with zeros (off a survey footprint) or any constant used to pull a band's
+  noise estimate down (to 0.390 of the true noise with 39.7 % of a band zero-filled). Such
+  blank runs are now left out, with a warning naming the band when they exceed 10 % of the
+  image; masking them, or passing variance maps, is still better. A noise-free mock is
+  read through its profile's curvature, not as noise-free: pass `band_noise` for it. See
+  [Blank areas](10-multiband.md#fits-independent-of-each-bands-flux-units-170).
+- **Results saved by 1.6.0 load as the fit that ran.** A multi-band FITS or ASDF result
+  written before 1.7.0 loads with `band_noise_normalization=False`, so refitting from its
+  config reproduces it. Your own YAML config without the key gets the new default, `True`.
+
 ## What changes in 1.6.0
 
 Release 1.6.0 changes some reported numbers and adds columns. Each item links to the

@@ -476,16 +476,21 @@ def test_no_harmonics_on_a_failed_ring_whose_best_iteration_had_a_good_gradient(
         assert np.isnan(iso[f"grad_harmonic_{band}"])
 
 
+@pytest.mark.parametrize("normalize", [True, False], ids=["noise units", "raw units"])
 @pytest.mark.parametrize("mode", ["simultaneous_in_loop", "simultaneous_original"])
-def test_simultaneous_band_without_a_gradient_stores_zeros(planted_mock, mode):
+def test_simultaneous_band_without_a_gradient_stores_zeros(planted_mock, mode, normalize):
     """The simultaneous modes write one amplitude into every band; a band with no gradient to normalize it gets zeros.
 
     The second band is flat (sky only), so its centred gradient is noise around zero and is
-    not negative on about half of the rings.
+    not negative on about half of the rings. The one amplitude is fitted in the units the
+    solve reads: each band's noise units under ``band_noise_normalization`` (1.7.0), so a
+    band's raw column is that amplitude times its noise scale; raw units otherwise, where
+    every band stores the identical number (1.6.0).
     """
     rng = np.random.default_rng(1)
     bands = [planted_mock[0] + rng.normal(0.0, 2.0, SHAPE), 50.0 + rng.normal(0.0, 2.0, SHAPE)]
-    result = _fit(bands, multiband_higher_harmonics=mode)
+    result = _fit(bands, multiband_higher_harmonics=mode, band_noise_normalization=normalize)
+    scales = result.get("band_noise_scales", {"g": 1.0, "r": 1.0})
     n_without_gradient = n_with_gradient = 0
     for iso in result["isophotes"]:
         if iso["sma"] == 0 or not _has_harmonics(iso, "g"):
@@ -495,8 +500,11 @@ def test_simultaneous_band_without_a_gradient_stores_zeros(planted_mock, mode):
             assert all(iso[f"{key}_err_r"] == 0.0 for key in HARMONIC_KEYS)
             n_without_gradient += 1
         else:
-            # With a gradient the band carries the same raw amplitude as the other one.
-            assert iso["b4_r"] == iso["b4_g"]
+            # With a gradient the band carries the same amplitude as the other one.
+            if normalize:
+                assert iso["b4_r"] / scales["r"] == pytest.approx(iso["b4_g"] / scales["g"], rel=1e-12)
+            else:
+                assert iso["b4_r"] == iso["b4_g"]
             n_with_gradient += 1
     assert n_without_gradient >= 5 and n_with_gradient >= 5
 

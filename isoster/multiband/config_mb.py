@@ -44,6 +44,43 @@ from ..config import _check_outer_reg_tolerance, _reject_removed_options, _set_f
 _BAND_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
+def _per_band_values(
+    field_name: str, value: Union[None, Dict[str, float], List[float]], bands: List[str]
+) -> Optional[Dict[str, float]]:
+    """Check a per-band field (dict keyed by band, or list aligned with ``bands``) and return it as a dict.
+
+    Every band needs exactly one value, and each value must be a positive finite
+    number. ``None`` passes through. Shared by ``band_weights``, ``band_noise`` and a
+    per-band ``sigma_bg``, so their error messages read alike.
+    """
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        missing = set(bands) - set(value.keys())
+        extra = set(value.keys()) - set(bands)
+        if missing:
+            raise ValueError(
+                f"{field_name} is missing keys for bands {sorted(missing)}. When {field_name} is a "
+                f"dict, every band in `bands` must have a corresponding key."
+            )
+        if extra:
+            raise ValueError(f"{field_name} contains keys {sorted(extra)} that are not in `bands` {bands!r}.")
+        values = [value[band] for band in bands]
+    else:
+        if len(value) != len(bands):
+            raise ValueError(
+                f"{field_name} list has length {len(value)} but `bands` has length {len(bands)}. "
+                f"The list form of {field_name} must align with `bands` element-for-element."
+            )
+        values = list(value)
+    for band, entry in zip(bands, values):
+        if not (isinstance(entry, (int, float)) and entry > 0 and entry == entry and entry != float("inf")):
+            raise ValueError(
+                f"{field_name}[{band!r}] = {entry!r} is not a positive finite float. Each value must be > 0 and finite."
+            )
+    return {band: float(entry) for band, entry in zip(bands, values)}
+
+
 class IsosterConfigMB(BaseModel):
     """
     Configuration for multi-band isoster.
@@ -110,7 +147,52 @@ class IsosterConfigMB(BaseModel):
         "in WLS. Either a dict keyed by band name (every band must have a key) "
         "or a list aligned with ``bands`` (length ``B``). Each weight must be "
         "positive and finite. ``None`` (default) means uniform weights "
-        "``w_b = 1.0``.",
+        "``w_b = 1.0``. With ``band_noise_normalization=True`` (default since 1.7.0) the "
+        "solve sees each band in units of its own noise ``s_b``, so a weight is a relative "
+        "preference on top of the noise weighting: the effective weight is ``w_b / s_b**2``.",
+    )
+    band_noise_normalization: bool = Field(
+        default=True,
+        description="Make the joint fit independent of each band's flux units (1.7.0).\n\n"
+        "Before the fit each band's image is divided by its own noise scale ``s_b`` (its "
+        "variance map by ``s_b**2``, a per-band ``sigma_bg`` by ``s_b``); the fitter runs "
+        "on these noise-unit images, and every output column in a band's flux units is "
+        "multiplied back by ``s_b``. Multiplying one band's image (and its variance map) "
+        "by a constant then changes nothing in the geometry, the iteration counts or the "
+        "stop codes, and scales that band's flux columns by the constant.\n\n"
+        "``s_b`` is ``band_noise[b]`` when given. Otherwise, with variance maps, the "
+        "square root of the median of the band's usable variances; without them, "
+        "``1.4826 * MAD / sqrt(6)`` of the second differences ``I(x-2) - 2 I(x) + I(x+2)`` "
+        "of usable pixels two apart (rows and columns), measured on a strided subsample of "
+        "about 20 000 differences; variance maps are preferred for resampled coadds, whose "
+        "pixel-to-pixel noise the image estimate can misread. The image estimate leaves out "
+        "blank runs (five equal pixels in a row: an area without data filled with zeros or a "
+        "constant) and warns, naming the band, when they are more than 10 % of its stencils. "
+        "A noise-free galaxy does not read as zero noise (its profile's curvature is read as "
+        "noise), so pass ``band_noise`` or variance maps for noise-free mocks. "
+        "If the estimate is zero or not finite (a map without a usable entry; an image all "
+        "masked or blank, or flat or planar without noise) the scale falls back, with a "
+        "warning naming the source used, to the image's second differences (with maps), then "
+        "to a robust spread of the band's pixel values; both scale with the band's flux, so "
+        "the fit stays unit-independent. Only the last resort, 1.0 (a constant or empty "
+        "band), does not. The scales used are reported in "
+        "``result['band_noise_scales']`` and how each was obtained in "
+        "``result['band_noise_sources']``.\n\n"
+        "The pooled columns ``grad``, ``grad_error`` and ``rms`` are then in units of each "
+        "band's noise (dimensionless). ``band_weights`` keep their meaning as a relative "
+        "preference: the effective weight is ``w_b / s_b**2``, so weights already set to "
+        "``1 / sigma_b**2`` by hand would count the noise twice.\n\n"
+        "``False`` reproduces 1.6.0 exactly (the geometry then moves when one band's units "
+        "change). Transitional: planned for removal after a release or two. With one band "
+        "the fit is single-band isoster, which does not depend on the flux units, and the "
+        "setting has no effect.",
+    )
+    band_noise: Optional[Union[Dict[str, float], List[float]]] = Field(
+        default=None,
+        description="Each band's noise per pixel, in that band's flux units, used as the "
+        "noise scale ``s_b`` of ``band_noise_normalization`` instead of the estimate "
+        "(1.7.0). A dict keyed by band name (every band) or a list aligned with ``bands``; "
+        "each value positive and finite. Ignored when ``band_noise_normalization=False``.",
     )
     harmonic_combination: Literal["joint", "ref"] = Field(
         default="joint",
@@ -284,14 +366,19 @@ class IsosterConfigMB(BaseModel):
         description="Scale convergence threshold with SMA. See "
         ":class:`isoster.config.IsosterConfig` for option meanings.",
     )
-    sigma_bg: Optional[float] = Field(
+    sigma_bg: Optional[Union[float, Dict[str, float], List[float]]] = Field(
         default=None,
-        gt=0.0,
-        description="Explicit background noise level (sigma) per pixel, shared across bands. "
-        "As in single-band: a lower bound on the scatter in the convergence test "
-        "(max(scatter, sigma_bg)) and, without a variance map, on each band's noise behind "
-        "every geometry and intensity error. Stage 1 uses a "
-        "single shared sigma_bg; per-band sigma_bg is a Stage-2+ revisit.",
+        description="Explicit background noise level (sigma) per pixel. As in single-band: a "
+        "lower bound on the scatter in the convergence test and, without a variance map, on "
+        "each band's noise behind every geometry and intensity error.\n\n"
+        "A scalar (> 0) is the same raw number in every band, as before 1.7.0. A dict keyed "
+        "by band name (every band) or a list aligned with ``bands`` gives each band its own "
+        "value, in that band's flux units (each positive and finite; 1.7.0). With "
+        "``band_noise_normalization=True`` each value is divided by its band's noise scale "
+        "before the fit, like the image. The convergence test floors the pooled scatter at "
+        "the band-weighted quadratic mean ``sqrt(sum(w_b sigma_b**2) / sum(w_b))`` of the "
+        "values (the reference band's own value under ``harmonic_combination='ref'``), which "
+        "is the scalar itself when every band has the same value.",
     )
     use_corrected_errors: bool = Field(
         default=True,
@@ -367,9 +454,13 @@ class IsosterConfigMB(BaseModel):
         "shape (each band's columns scaled by ``-sma*grad_b``) and "
         "converts back through each band's own scale, so the invariant is "
         "that they all normalise to one value. Under ``'simultaneous_*'`` "
-        "they are raw and identical across bands, which represents a "
-        "shared raw intensity residual rather than a shared shape — one "
-        "of the two reasons those modes keep their experimental warning. "
+        "they are raw: one intensity residual shared by every band in the "
+        "units the solve reads, which is each band's noise units under "
+        "``band_noise_normalization`` (1.7.0; stored as that amplitude "
+        "times each band's noise scale, so band-distinct) and raw flux "
+        "units otherwise (identical across bands, 1.6.0). Either way it "
+        "is a shared residual rather than a shared shape — one of the two "
+        "reasons those modes keep their experimental warning. "
         "Section 6 of plan-2026-04-29-multiband-feasibility.md.",
     )
     harmonic_orders: List[int] = Field(
@@ -711,38 +802,13 @@ class IsosterConfigMB(BaseModel):
         if self.reference_band not in self.bands:
             raise ValueError(f"reference_band {self.reference_band!r} must be one of bands {self.bands!r}.")
 
-        # --- band_weights validation (D12) ---
-        if self.band_weights is not None:
-            if isinstance(self.band_weights, dict):
-                missing = set(self.bands) - set(self.band_weights.keys())
-                extra = set(self.band_weights.keys()) - set(self.bands)
-                if missing:
-                    raise ValueError(
-                        f"band_weights is missing keys for bands "
-                        f"{sorted(missing)}. When band_weights is a dict, "
-                        f"every band in `bands` must have a corresponding key."
-                    )
-                if extra:
-                    raise ValueError(
-                        f"band_weights contains keys {sorted(extra)} that are not in `bands` {self.bands!r}."
-                    )
-                weight_values = [self.band_weights[b] for b in self.bands]
-            else:
-                if len(self.band_weights) != len(self.bands):
-                    raise ValueError(
-                        f"band_weights list has length {len(self.band_weights)} "
-                        f"but `bands` has length {len(self.bands)}. The list "
-                        f"form of band_weights must align with `bands` "
-                        f"element-for-element."
-                    )
-                weight_values = list(self.band_weights)
-            for band_name, w in zip(self.bands, weight_values):
-                if not (isinstance(w, (int, float)) and w > 0 and w == w and w != float("inf")):
-                    raise ValueError(
-                        f"band_weights[{band_name!r}] = {w!r} is not a "
-                        f"positive finite float. Each weight must be > 0 and "
-                        f"finite."
-                    )
+        # --- per-band values: band_weights (D12), band_noise and a per-band sigma_bg (1.7.0) ---
+        for field_name in ("band_weights", "band_noise"):
+            _per_band_values(field_name, getattr(self, field_name), self.bands)
+        if isinstance(self.sigma_bg, (dict, list)):
+            _per_band_values("sigma_bg", self.sigma_bg, self.bands)
+        elif self.sigma_bg is not None and not self.sigma_bg > 0.0:
+            raise ValueError(f"sigma_bg = {self.sigma_bg!r} must be > 0.")
 
         # --- iteration consistency (copied from single-band) ---
         if self.maxsma is not None and self.maxsma < self.minsma:
@@ -994,3 +1060,20 @@ class IsosterConfigMB(BaseModel):
         if isinstance(self.band_weights, dict):
             return {b: float(self.band_weights[b]) for b in self.bands}
         return {b: float(w) for b, w in zip(self.bands, self.band_weights)}
+
+    def resolved_sigma_bg(self) -> Optional[Dict[str, float]]:
+        """Return ``sigma_bg`` as a ``{band: sigma}`` dict, or ``None`` when unset.
+
+        A scalar gives every band the same value (the ``sigma_bg`` object itself, so a
+        floor built from it is the one 1.6.0 built). The values are in the units of the
+        images the fitter reads.
+        """
+        if self.sigma_bg is None:
+            return None
+        if isinstance(self.sigma_bg, (dict, list)):
+            return _per_band_values("sigma_bg", self.sigma_bg, self.bands)
+        return {b: self.sigma_bg for b in self.bands}
+
+    def resolved_band_noise(self) -> Optional[Dict[str, float]]:
+        """Return ``band_noise`` as a ``{band: noise}`` dict, or ``None`` when unset."""
+        return _per_band_values("band_noise", self.band_noise, self.bands)

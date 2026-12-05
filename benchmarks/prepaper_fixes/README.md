@@ -16,6 +16,8 @@ cd <isoster checkout>
 uv run --extra dev python $HARNESS/run_fit_sets.py --out outputs/benchmark_prepaper_fixes/<label>
 #    --sets sb_mock mb_mock_fixed   only some sets      --limit 4          first 4 cases per set
 #    --mb-mock-seeds 4              fewer mock seeds    --save-models      also keep every 2-D model
+#    --mb-config '{"band_noise_normalization": false}'   extra IsosterConfigMB settings for every
+#                                   multi-band fit (recorded in meta.json; one setting per output folder)
 
 # 2. Compare: prints the report and writes NEW_DIR/compare_with_<OLD_DIR name>.md
 uv run --extra dev python $HARNESS/compare.py outputs/benchmark_prepaper_fixes/baseline_1_5_3 \

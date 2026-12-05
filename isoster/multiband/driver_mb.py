@@ -18,6 +18,12 @@ damps each outward geometry step against the ring's own noise inside
 the per-isophote fitter (see ``docs/10-multiband.md``).
 B=1 input delegates to the existing :func:`isoster.driver.fit_image`
 and returns the legacy single-band schema unmodified (decision D14).
+
+Since 1.7.0 the joint fit runs on each band's image in units of its own
+noise (``band_noise_normalization``, :mod:`isoster.multiband.band_noise_mb`):
+the driver measures every band's noise scale, divides the prepared stacks by
+it before any ring is read, and multiplies the flux-unit columns back at the
+end, in free and forced mode alike.
 """
 
 from __future__ import annotations
@@ -36,6 +42,13 @@ from .._shared import (
 )
 from ..config import IsosterConfig, revalidate_config
 from ..driver import fit_image
+from .band_noise_mb import (
+    BandNoise,
+    estimate_band_noise,
+    noise_unit_sigma_bg,
+    normalize_band_stacks,
+    restore_flux_units,
+)
 from .config_mb import IsosterConfigMB
 from .fitting_mb import (
     _PER_BAND_DEBUG_KEYS,
@@ -371,7 +384,9 @@ def _delegate_single_band(
         minit=config_mb.minit,
         conver=config_mb.conver,
         convergence_scaling=config_mb.convergence_scaling,
-        sigma_bg=config_mb.sigma_bg,
+        # A per-band sigma_bg (1.7.0) has this band's value; band_noise_normalization has
+        # nothing to do with one band, whose fit does not depend on its flux units.
+        sigma_bg=None if config_mb.sigma_bg is None else config_mb.resolved_sigma_bg()[config_mb.bands[0]],
         use_corrected_errors=config_mb.use_corrected_errors,
         use_lazy_gradient=config_mb.use_lazy_gradient,
         geometry_damping=config_mb.geometry_damping,
@@ -489,11 +504,13 @@ AMPLITUDE_SOLVE_FLUX_RATIO_WARNING = 30.0
 def _warn_amplitude_solve_flux_ratio(anchor_iso: Dict[str, object], config: IsosterConfigMB) -> None:
     """Warn when the amplitude solve meets bands whose intensities differ by more than the threshold.
 
-    The shared harmonic amplitude of ``geometry_parameterized_solve=False`` is in raw
-    flux units, set by the brightest band; on a partial ring the sin/cos columns are no
-    longer orthogonal to the intercepts and a faint band's intercept absorbs the
-    bright band's harmonics. The bands' flux scales are their intensities at the first
-    accepted ring.
+    The shared harmonic amplitude of ``geometry_parameterized_solve=False`` is in the
+    units the solve reads, set by the band with the largest numbers; on a partial ring
+    the sin/cos columns are no longer orthogonal to the intercepts and a faint band's
+    intercept absorbs the bright band's harmonics. The bands' scales are their
+    intensities at the first accepted ring. With ``band_noise_normalization`` (1.7.0)
+    those are in each band's noise units, so the ratio compares signal-to-noise: bands
+    that differ only in flux units no longer warn, and no longer leak.
     """
     levels = [abs(float(anchor_iso[f"intens_{b}"])) for b in config.bands]  # type: ignore[arg-type]
     levels = [level for level in levels if np.isfinite(level) and level > 0.0]
@@ -501,12 +518,12 @@ def _warn_amplitude_solve_flux_ratio(anchor_iso: Dict[str, object], config: Isos
         warnings.warn(
             f"geometry_parameterized_solve=False with band intensities differing by a factor of "
             f"{max(levels) / min(levels):.3g} at sma={float(anchor_iso['sma']):.2f} "  # type: ignore[arg-type]
-            f"(more than {AMPLITUDE_SOLVE_FLUX_RATIO_WARNING:g}): the shared amplitude is in raw flux "
-            f"units, so the bright band's harmonics leak into the faint band's intensity on partial "
-            f"rings. Use the default geometry_parameterized_solve=True, or bring the bands to "
-            f"similar flux units.",
+            f"(more than {AMPLITUDE_SOLVE_FLUX_RATIO_WARNING:g}; in each band's noise units when "
+            f"band_noise_normalization is on): the shared amplitude is set by the band with the "
+            f"largest numbers, so its harmonics leak into the faint band's intensity on partial "
+            f"rings. Use the default geometry_parameterized_solve=True.",
             UserWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
 
 
@@ -623,6 +640,7 @@ def _fit_image_template_forced_mb(
     config: IsosterConfigMB,
     variance_maps: Union[None, NDArray[np.floating], Sequence[NDArray[np.floating]]],
     template: object,
+    prepared: Dict[str, object],
 ) -> Dict[str, object]:
     """Stage-3 Stage-H: walk a template isophote list and run forced
     multi-band extraction at each row's geometry.
@@ -659,16 +677,15 @@ def _fit_image_template_forced_mb(
     geometry).
     """
     template_list = _resolve_template_mb(template)
-    # Same stacks and ring-read kernel as a free fit, prepared once for the whole template.
-    image_stack, masks_resolved, var_stack = prepare_inputs(images, masks, variance_maps)
-    sampling_stack, interpolation_order = prepare_sampling_stack(image_stack, config.sampling_interpolation)
-    prepared = dict(
-        image_stack=image_stack,
-        masks_resolved=masks_resolved,
-        var_stack=var_stack,
-        sampling_stack=sampling_stack,
-        interpolation_order=interpolation_order,
-    )
+    # Same stacks and ring-read kernel as a free fit, prepared once for the whole
+    # template by fit_image_multiband (in noise units when band_noise_normalization is
+    # on: forced photometry is normalized like a free fit, so its columns have the
+    # same units and the result records the same noise scales).
+    image_stack = prepared["image_stack"]
+    masks_resolved = prepared["masks_resolved"]
+    var_stack = prepared["var_stack"]
+    sampling_stack = prepared["sampling_stack"]
+    interpolation_order = prepared["interpolation_order"]
 
     # Warn-and-ignore validators. The features are no-ops in forced
     # mode but their being on indicates the user may have a config
@@ -929,12 +946,26 @@ def fit_image_multiband(
         In forced-photometry mode the result also carries
         ``'forced_photometry_mode': True`` and
         ``'template_n_isophotes': len(template)``.
+        With ``config.band_noise_normalization`` (default, 1.7.0), free and
+        forced alike: ``'band_noise_scales'`` (``{band: s_b}``, each band's
+        noise scale in its flux units) and ``'band_noise_sources'``
+        (``{band: 'given' | 'variance_map' | 'image' | 'fallback'}``).
 
     Notes
     -----
     When ``len(config.bands) == 1`` this delegates to
     :func:`isoster.fit_image` and returns the legacy single-band schema
     unmodified (with an informational warning).
+
+    With ``config.band_noise_normalization=True`` (default since 1.7.0) every
+    band is divided by its own noise scale before the fit and every column in
+    a band's flux units is multiplied back afterwards
+    (:mod:`isoster.multiband.band_noise_mb`), so the fit does not depend on
+    any band's flux units. The pooled ``grad``, ``grad_error`` and ``rms``
+    columns are then in units of each band's noise (dimensionless). ``False``
+    reproduces 1.6.0 exactly. The per-ring function
+    :func:`~isoster.multiband.fitting_mb.fit_isophote_mb` is not normalized:
+    it fits the arrays it is given.
     """
     if config is None:
         raise ValueError("config is required (IsosterConfigMB with bands and reference_band)")
@@ -961,20 +992,6 @@ def fit_image_multiband(
     variance_mode = "wls" if variance_maps is not None else "ols"
     config = config.model_copy(update={"variance_mode": variance_mode})
 
-    # Stage-3 Stage-H: forced-photometry mode bypasses everything else.
-    # Validators warn-and-ignore the iteration-only features that are
-    # meaningless under forced extraction (lsb_auto_lock, outer-reg,
-    # central-reg, harmonic_combination='ref'); the dispatcher returns
-    # the standard multi-band result-dict shape.
-    if template_isophotes is not None:
-        return _fit_image_template_forced_mb(
-            images=images,
-            masks=masks,
-            config=config,
-            variance_maps=variance_maps,
-            template=template_isophotes,
-        )
-
     # Pre-resolve image / mask / variance arrays exactly once and reuse
     # across every per-isophote call. This is the dominant performance
     # win identified in Stage-1 benchmarking (decision D19).
@@ -983,9 +1000,77 @@ def fit_image_multiband(
         masks,
         variance_maps,
     )
+
+    # 1.7.0: bring every band to its own noise units, so nothing the fitter compares
+    # across bands depends on a band's flux units (band_noise_mb). The stacks are the
+    # driver's copies; the per-band views replace the caller's images and maps for
+    # every read path (central pixel, aperture photometry), and sigma_bg follows.
+    fit_config = config
+    band_noise: Optional[BandNoise] = None
+    if config.band_noise_normalization:
+        band_noise = estimate_band_noise(image_stack, var_stack, config)
+        normalize_band_stacks(image_stack, var_stack, band_noise)
+        images = list(image_stack)
+        variance_maps = None if var_stack is None else list(var_stack)
+        if config.sigma_bg is not None:
+            fit_config = config.model_copy(update={"sigma_bg": noise_unit_sigma_bg(config, band_noise)})
+
     # Ring-read kernel, prepared once per fit (spline coefficients per band for
     # cubic) and threaded through every per-isophote call like the stacks above.
     sampling_stack, interpolation_order = prepare_sampling_stack(image_stack, config.sampling_interpolation)
+    prepared = dict(
+        image_stack=image_stack,
+        masks_resolved=masks_resolved,
+        var_stack=var_stack,
+        sampling_stack=sampling_stack,
+        interpolation_order=interpolation_order,
+    )
+
+    # Stage-3 Stage-H: forced-photometry mode bypasses everything else.
+    # Validators warn-and-ignore the iteration-only features that are
+    # meaningless under forced extraction (lsb_auto_lock, outer-reg,
+    # central-reg, harmonic_combination='ref'); the dispatcher returns
+    # the standard multi-band result-dict shape.
+    if template_isophotes is not None:
+        result = _fit_image_template_forced_mb(images, masks, fit_config, variance_maps, template_isophotes, prepared)
+    else:
+        result = _fit_image_free_mb(images, masks, fit_config, variance_maps, prepared)
+
+    if band_noise is not None:
+        # Back to each band's flux units; the pooled grad, grad_error and rms stay in
+        # noise units. The result records the user's config and the scales used.
+        restore_flux_units(
+            result["isophotes"],  # type: ignore[arg-type]
+            config.bands,
+            band_noise,
+            config.harmonic_orders,
+            bool(result["harmonics_shared"]),
+        )
+        result["config"] = config
+        result.update(band_noise.result_keys(config.bands))
+    return result
+
+
+def _fit_image_free_mb(
+    images: Sequence[NDArray[np.floating]],
+    masks: Union[None, NDArray[np.bool_], Sequence[Optional[NDArray[np.bool_]]]],
+    config: IsosterConfigMB,
+    variance_maps: Union[None, NDArray[np.floating], Sequence[NDArray[np.floating]]],
+    prepared: Dict[str, object],
+) -> Dict[str, object]:
+    """The free joint fit: first isophote (with retries and the moment rescue), inward and
+    outward growth, the central pixel, the LSB lock and the curve of growth.
+
+    ``prepared`` holds the stacks and the ring-read kernel :func:`fit_image_multiband`
+    built once (``image_stack``, ``masks_resolved``, ``var_stack``, ``sampling_stack``,
+    ``interpolation_order``); ``images`` and ``variance_maps`` are the matching per-band
+    arrays, in noise units when ``band_noise_normalization`` is on.
+    """
+    image_stack = prepared["image_stack"]
+    masks_resolved = prepared["masks_resolved"]
+    var_stack = prepared["var_stack"]
+    sampling_stack = prepared["sampling_stack"]
+    interpolation_order = prepared["interpolation_order"]
 
     h, w = np.asarray(images[0]).shape
     # Default centre: the middle of the pixel grid, (w - 1) / 2 (w / 2 until 1.6.0).
@@ -1127,7 +1212,7 @@ def fit_image_multiband(
                     f"(eps={rescue_eps:.3f}, pa={rescue_pa:.3f}). Variance maps or a starting "
                     f"geometry closer to the galaxy's usually avoid the rescue.",
                     RuntimeWarning,
-                    stacklevel=2,
+                    stacklevel=3,
                 )
 
         if anchor_iso is None:
@@ -1149,7 +1234,7 @@ def fit_image_multiband(
                 f"isophotes (starting sma0={config.sma0:.2f}) all failed with stop "
                 f"codes {stop_codes}. {advice}",
                 RuntimeWarning,
-                stacklevel=2,
+                stacklevel=3,
             )
 
     if anchor_iso is not None and not config.geometry_parameterized_solve:
@@ -1342,7 +1427,7 @@ def fit_image_multiband(
         "harmonic_combination": config.harmonic_combination,
         "reference_band": config.reference_band,
         "band_weights": config.resolved_band_weights(),
-        "variance_mode": variance_mode,
+        "variance_mode": config.variance_mode,
         "fit_per_band_intens_jointly": config.fit_per_band_intens_jointly,
         "loose_validity": config.loose_validity,
         # Section 6: higher-order harmonics mode + orders. ``harmonics_shared``

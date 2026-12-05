@@ -353,8 +353,12 @@ def test_reference_mode_ols_non_reference_bands_are_unchanged():
 
 
 def test_floor_helper_reads_sigma_bg_as_a_variance():
+    """One floor per band (1.7.0): a scalar is every band's, a per-band value each band's own."""
     assert _sigma_bg_variance_floor(IsosterConfigMB(bands=["g"], reference_band="g", sigma_bg=None)) is None
-    assert _sigma_bg_variance_floor(IsosterConfigMB(bands=["g"], reference_band="g", sigma_bg=3.0)) == 9.0
+    assert _sigma_bg_variance_floor(IsosterConfigMB(bands=["g"], reference_band="g", sigma_bg=3.0)).tolist() == [9.0]
+    two_bands = dict(bands=["g", "r"], reference_band="g")
+    assert _sigma_bg_variance_floor(IsosterConfigMB(**two_bands, sigma_bg=3.0)).tolist() == [9.0, 9.0]
+    assert _sigma_bg_variance_floor(IsosterConfigMB(**two_bands, sigma_bg={"r": 2.0, "g": 3.0})).tolist() == [9.0, 4.0]
 
 
 def test_band_noise_is_raised_to_the_floor():

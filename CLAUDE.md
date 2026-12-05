@@ -38,10 +38,14 @@ ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical is
   - **Multi-band `shared`**: stored **raw** and *band-distinct* — one shared
     dimensionless shape reconstructed into each band's raw units via `-sma*grad_b`.
     The invariant is that every band normalizes back to the same value.
-  - **Multi-band `simultaneous_*`**: stored **raw** and *identical* across bands,
-    which is a shared raw residual, not a shared shape. Do not describe these two
-    as the same thing.
-  - The last two normalize at plot time via `plotting_mb._plot_harmonic`, with
+  - **Multi-band `simultaneous_*`**: stored **raw**: one shared intensity residual
+    fitted in each band's noise units (1.7.0, `band_noise_normalization`), stored as
+    that amplitude times each band's noise scale `s_b`, so band-distinct; identical
+    across bands only with the switch off. Still a shared residual, not a shared
+    shape. Do not describe these two as the same thing.
+  - Multi-band pooled `grad`, `grad_error` and `rms` are dimensionless since 1.7.0
+    (each band's noise units); never use them to normalize harmonics.
+  - The `shared` and `simultaneous_*` paths normalize at plot time via `plotting_mb._plot_harmonic`, with
     `grad_harmonic_<b>` (1.5.0); on rows without it `grad_<b>` (forced rows store the
     same centred gradient there); on rows with neither (a free fit without
     `debug=True`) a finite difference of `intens_<b>` against `sma`

@@ -42,9 +42,10 @@ re-measured since and are labelled as historical where they appear. Committed,
 reproducible B=5 coverage is synthetic only.
 
 Unlike the timings in the technical chapter, none of the multi-band numbers on
-this page are produced by a committed harness or checked against an archive.
-Treat them as recorded measurements with a date attached, not as reproducible
-results.
+this page are checked against an archive. Most are not produced by a committed
+harness either; the exception is the 1.7.0 section on flux units, whose numbers
+come from the scripts in `benchmarks/mb_band_noise/` (commands in its README).
+Treat them as recorded measurements with a date attached.
 
 ## Shared higher harmonics mean a shared *shape*
 
@@ -71,12 +72,251 @@ raw per-band columns now legitimately differ — that is what a shared shape loo
 like in raw units — and the invariant to check is that they *normalise* to one
 value.
 
-**The `simultaneous_in_loop` and `simultaneous_original` modes still stamp one
-identical raw amplitude into every band**, so they represent a shared raw
-intensity residual rather than a shared shape. That is a further reason those
+**The `simultaneous_in_loop` and `simultaneous_original` modes still fit one
+amplitude shared by every band**, so they represent a shared intensity residual
+rather than a shared shape. Under `band_noise_normalization` (1.7.0) that
+amplitude is in each band's noise units and is stored as the amplitude times the
+band's noise scale, so the raw columns differ between bands; with the switch off
+they are identical, as in 1.6.0. That is a further reason those
 modes keep their experimental warning, and it is why they no longer agree with
 `shared` column-by-column. The default `independent` mode is unaffected: it fits
 each band separately from its own gradient and was always self-consistent.
+
+## Fits independent of each band's flux units (1.7.0)
+
+Up to 1.6.0, multiplying one band's image by a constant `k` (a change of that band's
+flux unit) moved the joint geometry. On five two-band Sersic mocks, with
+`k = 0.5, 2, 10`, `nclip` 0 and 1, the ellipticity moved by up to 8.01e-02 and the
+centre by up to 6.89 px without variance maps, and by up to 2.81e-02 and 5.49 px with
+variance maps scaled by `k²`; up to 36 rings of a fit changed their iteration count or
+stop code (`benchmarks/mb_band_noise/rescale_mocks.py`). Every quantity the fitter
+compares across bands was in raw flux units: the weight of a band in the
+geometry-parameterised solve (`w_b·grad_b²/var_b`, with `var_b = 1` without maps), the
+pooled one-sided gradient that drives the `maxgerr` test, the step damping and the LSB
+lock, the convergence scatter pooled over the bands, and a single raw `sigma_bg`.
+
+Since 1.7.0 `fit_image_multiband` brings every band to its own noise units before the
+fit (`band_noise_normalization=True`, the default):
+
+1. It measures each band's noise scale `s_b`, in the band's flux units, and records
+   where it came from (`result['band_noise_sources']`):
+   - `given`: the user's `band_noise` (a list or a `{band: value}` dict); nothing is
+     measured;
+   - `variance_map`: with variance maps, the square root of the median of the map's
+     finite positive entries;
+   - `image`: without maps, a robust estimate from second differences of pixels
+     two apart, `1.4826 · MAD / √6` (a second difference `x[i-2] - 2x[i] + x[i+2]`
+     of white noise has variance `6σ²`, and it cancels a constant or linear
+     background and most of a smooth galaxy profile). Horizontal and vertical
+     differences are both used; a difference that touches a masked or non-finite
+     pixel is dropped. The spacing of 2 (user decision, 2026-12-05) reads noise that
+     resampling has correlated between neighbouring pixels, which spacing 1 reads
+     as lower noise; the price is four times the leak of a steep profile's curvature
+     (numbers below). Blank runs are dropped too: a difference whose five pixels
+     `x[i-2] … x[i+2]` are all equal, as in an area without data filled with zeros
+     or a constant (off a survey footprint), which would otherwise pull the estimate
+     down (see "Blank areas" below);
+   - `fallback`: when that gives zero or a non-finite number, with a `UserWarning`
+     that names the band and the source it used. With maps, a map without a usable
+     (finite, positive) entry falls back to the second differences of the image.
+     Then, or without maps when the second differences are unusable (every one
+     masked or blank) or mostly exactly zero (an image without noise whose light is
+     flat or planar), the robust spread of the band's pixel values. Both of these
+     scale with the band's flux, so the fit stays independent of its units: with a
+     band that is a noise-free plane, multiplying it by 1000 moved the geometry by
+     7.11e-15. Only the last resort, 1.0 for a constant or empty band, does not
+     follow the units (the same test moved the geometry by 1.05e-05).
+
+   A noise-free image is not a fallback case. The curvature of the galaxy profile
+   is read as noise: a noise-free Sérsic band (n = 1.5, intensity 300 at
+   r_e = 11 px) gives `s_r = 0.014037` from the image, with no warning, and the fit
+   then weights it as if it were almost noiseless. Pass `band_noise`, or variance
+   maps, for noise-free mocks.
+
+   The estimates read a regular grid of about 10,000 positions per direction
+   (about 20,000 differences), or the whole image when fewer than 1,000 differences
+   are usable, so their cost hardly grows with the image.
+2. It divides each band's image by `s_b` and its variance map by `s_b²`; a `sigma_bg`
+   value is divided by its band's `s_b`. The fitter itself is unchanged.
+3. After the fit it multiplies every column in a band's flux units back by `s_b`:
+   `intens_<b>`, `intens_err_<b>`, `rms_<b>`, the debug `grad_<b>`,
+   `grad_error_<b>` and `grad_harmonic_<b>`, the aperture sums `tflux_e_<b>` and
+   `tflux_c_<b>`, the curve of growth `cog_<b>` and `cog_annulus_<b>`, and the raw
+   harmonic columns `a<n>_<b>`, `b<n>_<b>` and their errors when `harmonics_shared` is
+   true. The `independent` harmonics are dimensionless and are not touched.
+4. The pooled columns `grad`, `grad_error` and `rms` stay in noise units: they add
+   numbers of different bands, so they have no flux unit. Read them as
+   dimensionless (a gradient of `-3` is three times each band's noise per pixel).
+
+The fit then does not depend on any band's flux units. On the same five mocks the
+ellipticity moved by at most 1.72e-13, the centre by at most 3.67e-11 px, and no
+iteration count or stop code changed; `tests/multiband/test_band_noise_mb.py` checks
+it for clipping on and off, shared and loose validity, joint and `ref` combination,
+the `shared` and `simultaneous_*` harmonics, the LSB lock, the central and outer
+regularizations, decoupled intercepts, per-band `sigma_bg`, a given noise, the curve of
+growth and forced photometry: the rescaled band's flux columns scale by `k`, every
+other column is unchanged.
+
+**What changes in the weighting.** In noise units a band's weight in the solve is
+`w_b · (grad_b/s_b)²`: the signal-to-noise of its gradient, which is what a variance
+map already gave. A fit without maps therefore now weights the bands as a fit with
+maps does. On two-band mocks with a known geometry (`benchmarks/mb_band_noise/accuracy_mocks.py`,
+30 noise draws; median over the draws of each fit's median |eps error| over its rings):
+
+| mock | 1.6.0, no maps | 1.7.0, no maps | 1.6.0, maps | 1.7.0, maps |
+|---|---|---|---|---|
+| bands with very different noise (0.05 and 2.0) | 2.01e-03 | 1.48e-04 | 1.46e-04 | 1.48e-04 |
+| the same, band r in units 1000 times larger | 5.04e-03 | 1.48e-04 | 1.46e-04 | 1.48e-04 |
+| similar bands (noise 1.0 and 1.2) | 1.74e-03 | 1.77e-03 | 1.72e-03 | 1.76e-03 |
+| different profiles (n = 1 and n = 4) | 4.53e-03 | 4.07e-03 | 4.53e-03 | 4.53e-03 |
+| 400 unmasked stars | 3.11e-02 | 3.42e-02 | 3.24e-02 | 3.24e-02 |
+| galaxy filling the image | 1.09e-02 | 1.04e-02 | 1.10e-02 | 1.07e-02 |
+| noise from the source (sky 0.3 and 0.5) | 1.48e-02 | 1.32e-02 | 1.28e-02 | 1.28e-02 |
+| 30 masked stars per band | 1.95e-03 | 1.93e-03 | 2.00e-03 | 2.03e-03 |
+
+Where the bands' noise differs, the fit without maps now matches the fit with maps;
+where it is similar, little changes. The crowded field is the exception: the unmasked
+stars inflate the image estimate in both bands, by different amounts (1.44 and 1.34 times
+the noise, below), and the fit without maps is less accurate than 1.6.0's there. With
+maps the normalization only changes the units the fit runs in (the last two columns
+differ by rounding-level steps that change the path of a few rings). The "1.7.0, no
+maps" column is measured with the spacing-2 estimate (`accuracy_summary.txt`); with the
+spacing-1 estimate first implemented (`spacing1_accuracy_summary.txt`) it read 1.71e-03,
+4.50e-03, 3.06e-02, 1.07e-02, 1.30e-02 and 1.94e-03 in the rows whose value changed.
+
+**`band_weights` keep their meaning** as a relative preference between bands; the
+effective weight of a band is `w_b / s_b²` in raw units. If you set the weights to
+`1/σ_b²` by hand to compensate for different noise, set them back to 1: with the
+normalization on, the noise would be counted twice.
+
+**`sigma_bg`** may now be one value per band (a list in band order or a
+`{band: value}` dict, each in its band's units); a single number keeps its 1.6.0
+meaning, the same raw value in every band. With per-band values, each band's errors
+are floored at its own value, and the convergence floor is
+`sqrt(Σ w_b σ_b² / Σ w_b)` (the reference band's value under `ref`); in noise units it
+is the same rule.
+
+**Forced photometry and `harmonic_combination='ref'`** are normalized too, so their
+columns are in the same units and their result records the same scales. Their per-band
+columns do not change beyond rounding (forced photometry measures each band on its own;
+under `ref` the geometry comes from one band), except one: under `ref`, `rms_<b>` of a
+non-reference band is its scatter about a model that carries the reference band's
+harmonic amplitudes, which in 1.6.0 were in the reference band's flux units (multiplying
+the reference band by 10 changed it by up to 0.7 %); it is now in noise units and
+independent of the units.
+
+**Not normalized.** One-band calls (fitted by single-band isoster, which never
+depended on the flux unit), and the per-ring function
+`fitting_mb.fit_isophote_mb` called directly, which fits the arrays it is given.
+
+**Switch.** `band_noise_normalization=False` reproduces 1.6.0 exactly (checked bit for
+bit on every multi-band harness set and on 64 fits covering every option); it records no
+noise scales. It is a temporary switch, to be removed after a release or two.
+
+**Results saved before 1.7.0.** A FITS or ASDF result written by 1.6.0 or earlier has no
+`band_noise_normalization` in its config, and its fit ran without the normalization.
+`isophote_results_mb_from_fits` and `isophote_results_mb_from_asdf` read the missing key
+as `False`, so the loaded config describes the fit that ran: refitting the 1.6.0 files in
+`tests/fixtures/files_1_6_0` from their loaded config reproduces them exactly, whereas
+the new default would have moved eps by up to 3.29e-03. A config you write yourself is
+different: a YAML file for `isoster-mb`, or keyword arguments, without the key takes the
+new default, `True`.
+
+**On the comparison harness** (`benchmarks/prepaper_fixes`, 1.7.0 against 1.6.0,
+`outputs/benchmark_mb_band_noise/compare_after_band_noise.log` and `mock_truth_1d.log`):
+single-band sets are identical. On the 96 SGA-2020 galaxies (g, r, z with variance maps)
+most rings change only by rounding (median change of eps 3.4e-11), 122 rings swap stop
+code between -1 and 0 (63 one way, 59 the other) because the pooled gradient behind the
+`maxgerr` test is now in noise units, a few outermost rings move, and the 2-D residuals
+do not change (median fractional residual 0.09508 to 0.09512 in g). These sets use the
+variance maps, so the spacing of the image estimate does not touch them (identical with
+either spacing, `compare_spacing2_vs_spacing1.log`). On the noisy mocks without maps
+(`mb_mock`, two bands of equal signal-to-noise in different units) the 1-D geometry gets
+closer to the truth (median eps error 0.0012 to 0.00105, 80 cases better and 38 worse;
+0.00102, 80 and 37, with the spacing-1 estimate) and so do the 2-D residuals in the inner
+and middle regions. With three bands and loose validity (`mb_mock_loose`) the change is
+small and slightly favourable (median eps error 0.000957 to 0.000946, 40 better and 21
+worse); with the geometry fixed (`mb_mock_fixed`) the intensities agree to rounding and
+8 rings at a flux ratio of 100 between bands now pass the gradient test.
+
+**Cost.** Five alternating runs of frozen copies of 1.6.0 and 1.7.0 with the spacing-1
+estimate (the spacing-2 estimate reads the same number of differences; its own cost is
+below)
+(`benchmarks/mb_band_noise/timing.py`, `outputs/benchmark_mb_band_noise/timing_summary.txt`;
+median over rounds): the 57-ring two-band mock 33.9 to 34.9 ms without maps (+2.9 %) and
+37.5 to 37.2 ms with them; 40 two-band SGA-2020 galaxies 2032.9 to 2068.5 ms with maps
+(+1.8 %) and 1847.0 to 1867.1 ms without (+1.1 %); a 2001 x 2001 px two-band mock 291.5
+to 311.4 ms without maps (+6.8 %) and 345.3 to 347.7 ms with them (+0.7 %). The
+normalization itself (estimate, division, scale-back) is 1.3 to 4.9 ms of the 2001 px
+fit with the spacing-1 estimate and 4.5 ms with spacing 2 (`overhead.py`, the same fit
+with the switch on and with pre-divided input and the switch off); the rest of the 2001 px difference is the fit on noise-unit numbers taking
+a different path (188 instead of 168 gradient measurements there). Without maps the
+estimate costs about half a millisecond per band whatever the image size, which is the
++2.9 % of the small 256 px mock.
+
+**Accuracy and cost of the estimate** (`benchmarks/mb_band_noise/noise_estimate.py`,
+`outputs/benchmark_mb_band_noise/noise_estimate.log`; the spacing-1 numbers in
+`spacing1_noise_estimate.log`). On the eight mocks of the table above (seed 0) the grid
+estimate is 0.971 to 1.004 times the whole-image value. Against the injected noise, on
+the mocks without stars whose sky noise is 1 or more, it reads 0.993 to 1.014 times
+(0.983 to 1.009 at spacing 1), 1.0142 in the band with the steep n = 4 centre (0.9917).
+Spacing 2 picks up four times the curvature of a steep, bright profile: the band of noise
+0.05 under a galaxy with `I_e = 100` reads 1.11 times its noise
+(1.05). It reads 1.44 and 1.34 times in the crowded field (1.24 and 1.18), and 1.70 and
+1.65 times the sky noise where the source's own noise dominates (1.71 and 1.66). Such
+biases matter only where they differ between bands: the fit uses the ratio of the
+bands' scales.
+
+On SGA-2020 demo cutouts (g, r, z, masks applied; 8 galaxies taken evenly from the list
+plus three northern ones), the grid estimate is within 0.0253 of the whole-image one
+(relative) and the map estimate within 0.0037. Against the root median of the variance
+map, the image estimate reads:
+
+- six southern galaxies (DECaLS): 0.910 to 1.053 at spacing 2 (0.784 to 0.900 at
+  spacing 1, `spacing1_noise_estimate.log`). The ratio of two bands' scales, which is
+  what the fit uses, agrees with the map's within 11 % at either spacing;
+- five northern galaxies (declination above 32.4 deg, the BASS and MzLS footprint of DR9): 0.468 to
+  0.490 in g and r at spacing 2, and in the whole-image scan 0.205 to 0.213 at spacing 1
+  and 0.466 to 0.526 at spacings 2, 3, 4 and 6; z reads 0.862 to 0.947 at spacing 2.
+  The image and the map disagree by about a factor of 2 in g and r out to spacing 6, and
+  the z to r ratio of the scales is 3.20 to 5.03 by the image against 1.76 to 2.71 by
+  the map. The cause is not established.
+
+**Use variance maps for resampled coadds.** Without them the fit weights the bands by
+ratios that can be off by a factor of 2 on such data. Cost per band, median of 15
+calls: 0.56 to 1.35 ms for the image estimate from 256² to 4000² px (the whole image
+would take 3.1 to 894.7 ms), 0.06 to 0.10 ms for the map estimate, against 0.01 to 3.19
+ms to divide the image by the scale.
+
+**Blank areas.** Survey cutouts often fill the area outside the footprint with zeros: on
+the SGA-2020 cutout of PGC1141731, 7.4 % of the g pixels and 12.8 % of the r pixels are
+exactly zero, where the inverse variance is 0. Left unmasked, such an area (or one filled
+with any constant) gives second differences that are exactly zero, and these pulled the
+image estimate down with no warning: a band with noise 2.0 read 0.829, 0.390 and 0.069
+times its noise with 19.8, 39.7 and 49.6 % of its columns zero-filled, and at 54.5 % the
+estimate was zero and the band fell back to the spread of its pixel values, 17.498 times
+its noise. The image estimate now leaves out blank runs, differences whose five pixels
+`x[i-2] … x[i+2]` are all equal, and warns, naming the band, when they are more than 10 %
+of its usable differences. The same band then reads 1.091, 1.124 and 1.110 times its
+noise (1.095, 1.112 and 1.097 with the strip masked instead), and 1.095 at 54.5 %; on
+PGC1141731 the image estimate over the map's went from 0.877 to 0.959 in g and from
+0.897 to 1.071 in r (0.963 and 1.072 with the zero pixels masked)
+(`benchmarks/mb_band_noise/blank_runs.py`, `outputs/benchmark_mb_band_noise/blank_runs.log`).
+
+The rule asks for five equal pixels, not the difference's three, because integer images
+repeat values by chance. On Poisson and rounded-Gaussian integer images with noise 0.5
+to 6 counts (560 draws each), dropping differences whose three pixels are equal changed
+the estimate in 52 and 42 draws, by up to a factor of 2; dropping runs of five changed it
+in none. Continuous noise has no blank runs: on the eight mock scenarios above (seeds 0
+to 4, grid and whole image) the estimate is bit-identical, and among the SGA cutouts of
+the previous paragraph only PGC3080469 moved (0.6 % zero pixels in r; image over map
+0.948 to 0.953, `noise_estimate_blank_runs.log`). Masking such areas, or passing
+variance maps, is still the better choice.
+
+On integer images the estimate is coarse for another reason, unchanged by the rule: the
+second differences are integers, so their median absolute deviation is too. On Poisson
+sky with noise 1, 2 and 5 counts (sky levels 1, 4 and 25) it reads 1.2105, 0.9079 and
+0.9684 times the noise (median of 20 draws).
 
 ## Backport status: shipped vs not-shipped vs experimental
 
@@ -654,7 +894,16 @@ anything else (astropy ``Table.write`` of the per-isophote table).
   `fix_center=True`, or without a usable ring, the starting centre), as
   single-band does since 1.6.0.
 - `band_weights`: dict (every band as key) or list (length B) of
-  positive finite floats. Default uniform 1.0.
+  positive finite floats. Default uniform 1.0. A relative preference:
+  under `band_noise_normalization` (1.7.0) the effective weight in raw
+  units is `w_b / s_b²`, so weights of `1/σ_b²` set by hand would count
+  the noise twice.
+- `band_noise_normalization` (default `True`, 1.7.0) and `band_noise`
+  (optional, same forms as `band_weights`, each value in its band's flux
+  units): see "Fits independent of each band's flux units" above.
+- `sigma_bg`: `None`, one positive number (the same raw value in every
+  band, as in 1.6.0) or, since 1.7.0, one value per band in the forms of
+  `band_weights`, each in its band's units.
 
 ## Output schema (Schema 1)
 
@@ -677,7 +926,13 @@ result['harmonic_orders']             : list[int]    # default [3, 4]
 result['harmonics_shared']            : bool          # True iff non-'independent'; always False in forced mode.
                                                       # Saved with the result (FITS META, ASDF) since 1.6.0 and
                                                       # read back in preference to the config.
+result['band_noise_scales']           : dict[str, float]  # 1.7.0, with band_noise_normalization: each band's
+                                                          # noise scale s_b in its flux units
+result['band_noise_sources']          : dict[str, str]    # 'given' | 'variance_map' | 'image' | 'fallback'
 ```
+
+The two `band_noise_*` keys are written to the FITS META HDU and to ASDF and read back
+(free and forced fits alike); a fit with `band_noise_normalization=False` has neither.
 
 Optional, present only when the caller post-processed with
 ``subtract_outermost_sky_offset``:
@@ -691,6 +946,9 @@ Each isophote row carries shared columns and per-band-suffixed columns:
 - Shared: `sma, x0, y0, eps, pa, x0_err, y0_err, eps_err, pa_err,
   stop_code, niter, rms, valid, use_eccentric_anomaly, ndata, nflag,
   tflux_e, tflux_c, npix_e, npix_c, minor_axis_below_one_pixel`
+  (`rms`, and the debug `grad` and `grad_error`, pool the bands; under
+  `band_noise_normalization`, 1.7.0, they are in units of each band's
+  noise, dimensionless; with the switch off, in mixed raw units)
   (the last, 1.6.0: `sma * (1 - eps) < 1` px, a ring too thin to resolve
   the light across its minor axis, whose eps is biased low; one column,
   since the geometry is shared; on every row, forced photometry and the
@@ -728,11 +986,15 @@ Each isophote row carries shared columns and per-band-suffixed columns:
     with ``debug=True``, which stores ``grad_harmonic_<b>``). See "Shared
     higher harmonics mean a shared *shape*" above.
   - ``'simultaneous_in_loop'`` / ``'simultaneous_original'``
-    (``harmonics_shared=True``): stored **raw** and **identical across
-    bands**, so they represent a shared raw intensity residual rather
-    than a shared shape. This is why they no longer agree with
-    ``'shared'`` column-by-column, and one more reason they keep their
-    experimental warning.
+    (``harmonics_shared=True``): stored **raw**. One amplitude is fitted
+    for every band in the units the solve reads: each band's noise units
+    under ``band_noise_normalization`` (1.7.0), so band ``b`` stores it
+    times its noise scale ``s_b`` and the columns differ between bands;
+    raw flux units with the switch off, where every band stores the
+    identical number (1.6.0). Either way they represent a shared
+    intensity residual rather than a shared shape. This is why they do
+    not agree with ``'shared'`` column-by-column, and one more reason
+    they keep their experimental warning.
 
   Per-band Bender normalisation at plotting time scales the raw value
   by ``-1/(sma·grad_b)`` — the **signed** per-band gradient, per
@@ -915,7 +1177,12 @@ median intensity error is +7 % over the default solve's at a flux ratio of
 (`outputs/benchmark_prepaper_fixes/u3/d_flux_ratio.py`). The fit warns
 (`UserWarning`) when `geometry_parameterized_solve=False` meets bands whose
 intensities at the first accepted ring differ by more than 30
-(`driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING`).
+(`driver_mb.AMPLITUDE_SOLVE_FLUX_RATIO_WARNING`). Since 1.7.0, under
+`band_noise_normalization`, the solve reads every band in its noise units, so
+the shared amplitude is set by the band with the highest signal-to-noise and
+the warning compares the intensities in noise units, a ratio of
+signal-to-noise: bands that differ only in their flux units neither warn nor
+leak. With the switch off it compares raw intensities, as in 1.6.0.
 
 ### Rings whose shape is fully fixed (1.6.0, decision 4)
 
@@ -1506,6 +1773,10 @@ features (``loose_validity``, ``multiband_higher_harmonics``,
 Pass ``template_isophotes=...`` to ``fit_image_multiband`` to bypass
 the iteration loop entirely and run forced multi-band extraction at
 each template row's exact ``(sma, x0, y0, eps, pa)`` geometry.
+Like a free fit, forced photometry runs on each band in its noise units
+under ``band_noise_normalization`` (1.7.0) and scales its flux columns
+back; each band is measured on its own, so the values agree with the
+switch off to rounding, and the result records ``band_noise_scales``.
 Common workflow:
 
 ```python
@@ -1907,6 +2178,13 @@ intensity error without a variance map is floored, so for B = 1 on a complete
 ring the two agree to rounding with and without `sigma_bg`
 (`test_b1_parity_harness.py`). The convergence floor is `max(scatter, sigma_bg)`
 in both (it was `sigma_bg/√N`, which rarely acted).
+
+Since 1.7.0 `sigma_bg` may be one value per band. Each band's errors are then
+floored at its own value; the convergence test, which pools the bands, uses
+`sqrt(Σ w_b σ_b² / Σ w_b)` (the reference band's value under `ref`). A single
+number is the same raw value in every band, as before. Under
+`band_noise_normalization` every value is divided by its band's noise scale
+with the image, so the floors act as in raw units.
 
 ## Testing
 
