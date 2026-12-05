@@ -33,9 +33,9 @@ import re
 import warnings
 from typing import Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..config import _check_outer_reg_tolerance, _reject_removed_options
+from ..config import _check_outer_reg_tolerance, _reject_removed_options, _set_field_quietly
 
 # Band-name regex: must start with a letter, then letters/digits/underscores
 # only. Hyphens and other punctuation are rejected so that band strings
@@ -72,7 +72,14 @@ class IsosterConfigMB(BaseModel):
 
     **Stop codes** are inherited from single-band isoster (see
     :class:`isoster.config.IsosterConfig`).
+
+    **Validation** follows the single-band config: an unknown (for example
+    misspelt) field name raises an error, and a value assigned after
+    construction is validated like one given at construction, model checks
+    included.
     """
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     # --- Multi-band-only fields ---
 
@@ -87,11 +94,13 @@ class IsosterConfigMB(BaseModel):
     )
     reference_band: str = Field(
         ...,
-        description="Name of the band used for diagnostic and driver scalar "
-        "decisions: ``sma0`` initial-guess fallback, first-isophote-retry "
-        "intensity interpretation, single-scalar gradient/SNR for QA "
-        "plotting. Must be one of ``bands``. Does not affect joint geometry "
-        "or per-band intensity columns.",
+        description="Name of the band used for driver scalar decisions: ``sma0`` "
+        "initial-guess fallback, first-isophote-retry intensity interpretation, the "
+        "image and mask of the first-isophote moment rescue, single-scalar "
+        "gradient/SNR for QA plotting. Must be one of ``bands``. Under the default "
+        "harmonic_combination='joint' it does not affect the joint geometry or the "
+        "per-band intensity columns; under harmonic_combination='ref' the geometry, "
+        "the gradient and its maxgerr test come from this band alone.",
     )
     band_weights: Optional[Union[Dict[str, float], List[float]]] = Field(
         default=None,
@@ -141,7 +150,11 @@ class IsosterConfigMB(BaseModel):
         "decoupled intercepts, plain and simultaneous higher harmonics — so the "
         "parameterisation does not depend on which other options are set.\n\n"
         "Default ``True`` since 2026-08-15. Set ``False`` to reproduce earlier "
-        "results or to compare the two parameterisations.",
+        "results or to compare the two parameterisations. With ``False`` the "
+        "shared amplitude is in raw flux units, so a bright band's harmonics "
+        "leak into a faint band's intercept on partial rings; the fit warns "
+        "when the bands' intensities at the first ring differ by more than "
+        "``AMPLITUDE_SOLVE_FLUX_RATIO_WARNING`` (30; 1.6.0).",
     )
     fit_per_band_intens_jointly: bool = Field(
         default=True,
@@ -221,31 +234,44 @@ class IsosterConfigMB(BaseModel):
     )
     loose_validity_band_normalization: Literal["none", "per_band_count"] = Field(
         default="none",
-        description="Per-band normalization of the joint design matrix "
-        "and the combined-gradient combiner under loose validity. "
-        "``'none'`` (default): each band's row block contributes "
-        "proportionally to its own ``N_b``; ``w_b`` multiplies every row. "
-        "Combined gradient = ``Σ w_b · grad_b / Σ w_b`` over surviving "
-        "bands. ``'per_band_count'``: each band's design-matrix block is "
-        "row-scaled by ``√(1/N_b)`` so its total contribution equals "
-        "``w_b`` regardless of ``N_b``; combined gradient is weighted by "
-        "``(w_b · N_b)``. Use ``'per_band_count'`` to preserve the "
-        "user-specified ``band_weights`` semantics across mask-induced "
-        "per-band sample-count differences. Requires ``loose_validity=True`` "
-        "(rejected at construction otherwise — meaningless under shared "
-        "validity since all ``N_b`` are identical).",
+        description="Per-band normalization of the joint harmonic solve "
+        "under loose validity. ``'none'`` (default): ``w_b`` (divided by the "
+        "sample's variance with variance maps) weights every row of band "
+        "``b``, so a band contributes in proportion to its own kept-sample "
+        "count ``N_b``. ``'per_band_count'``: each band's rows are further "
+        "weighted by ``1/N_b`` (its design-matrix block row-scaled by "
+        "``√(1/N_b)``), so without variance maps a band's total weight in "
+        "the solve is ``w_b`` whatever its ``N_b``. Use it to keep the "
+        "user-specified ``band_weights`` meaning across mask-induced "
+        "per-band sample-count differences. The setting acts on the solve "
+        "only: the combined gradient is pooled with the same per-band "
+        "weights in both settings (``w_b`` without variance maps, "
+        "``w_b · Σ 1/var`` over the band's kept samples with them) and does "
+        "not use ``N_b``. Requires ``loose_validity=True`` (rejected at "
+        "construction otherwise — meaningless under shared validity since "
+        "all ``N_b`` are identical).",
     )
 
     # --- Geometry initialization (copied from IsosterConfig) ---
-    x0: Optional[float] = Field(None, description="Initial center x coordinate. If None, uses image center.")
-    y0: Optional[float] = Field(None, description="Initial center y coordinate. If None, uses image center.")
-    eps: float = Field(0.2, ge=0.0, lt=1.0, description="Initial ellipticity.")
-    pa: float = Field(0.0, description="Initial position angle in radians.")
+    x0: Optional[float] = Field(
+        None,
+        allow_inf_nan=False,
+        description="Initial center x coordinate. If None, uses the middle of the pixel grid, (w - 1) / 2.",
+    )
+    y0: Optional[float] = Field(
+        None,
+        allow_inf_nan=False,
+        description="Initial center y coordinate. If None, uses the middle of the pixel grid, (h - 1) / 2.",
+    )
+    eps: float = Field(0.2, ge=0.0, lt=1.0, allow_inf_nan=False, description="Initial ellipticity.")
+    pa: float = Field(0.0, allow_inf_nan=False, description="Initial position angle in radians.")
 
     # --- SMA grid (copied) ---
     sma0: float = Field(10.0, gt=0.0, description="Starting semi-major axis length.")
-    minsma: float = Field(0.0, ge=0.0, description="Minimum SMA to fit.")
-    maxsma: Optional[float] = Field(None, gt=0.0, description="Maximum SMA to fit. If None, uses image hypotenuse/2.")
+    minsma: float = Field(0.0, ge=0.0, allow_inf_nan=False, description="Minimum SMA to fit.")
+    maxsma: Optional[float] = Field(
+        None, gt=0.0, allow_inf_nan=False, description="Maximum SMA to fit. If None, uses image hypotenuse/2."
+    )
     astep: float = Field(0.1, gt=0.0, description="Step size for SMA growth.")
     linear_growth: bool = Field(False, description="If True, sma = sma + astep. Else sma = sma * (1 + astep).")
 
@@ -261,9 +287,10 @@ class IsosterConfigMB(BaseModel):
     sigma_bg: Optional[float] = Field(
         default=None,
         gt=0.0,
-        description="Explicit background noise level (sigma) shared across bands. "
-        "If provided, establishes a hard lower bound on the convergence "
-        "threshold to prevent overfitting in LSB regions. Stage 1 uses a "
+        description="Explicit background noise level (sigma) per pixel, shared across bands. "
+        "As in single-band: a lower bound on the scatter in the convergence test "
+        "(max(scatter, sigma_bg)) and, without a variance map, on each band's noise behind "
+        "every geometry and intensity error. Stage 1 uses a "
         "single shared sigma_bg; per-band sigma_bg is a Stage-2+ revisit.",
     )
     use_corrected_errors: bool = Field(
@@ -383,7 +410,11 @@ class IsosterConfigMB(BaseModel):
         "CoG output in the main per-isophote table rather than a "
         "separate HDU.",
     )
-    debug: bool = Field(False, description="Include debug info in results (per-band grad columns, ndata, nflag).")
+    debug: bool = Field(
+        False,
+        description="Include debug info in results (per-band gradient columns). ndata and nflag are "
+        "written on every row regardless.",
+    )
 
     # --- Integrator (restricted: no 'adaptive'; the multi-band path switches
     # --- integrator on the LSB auto-lock via lsb_auto_lock_integrator instead) ---
@@ -459,7 +490,8 @@ class IsosterConfigMB(BaseModel):
         default=3,
         ge=0,
         le=20,
-        description="Maximum retry attempts for the first isophote. Same semantics as single-band.",
+        description="Maximum retry attempts for the first isophote. Same semantics as single-band, "
+        "including the second-moment rescue (moments of the reference band); 0 disables both.",
     )
     first_isophote_fail_count: int = Field(
         default=3,
@@ -640,10 +672,9 @@ class IsosterConfigMB(BaseModel):
         Renamed to :attr:`fit_per_band_intens_jointly` (with inverted
         polarity) in the Section 6 cleanup. The multi-band path is
         pre-production so we take a clean break: the old name is no
-        longer accepted and there's no auto-translation. Users see a
-        clear error pointing at the new field rather than a silent
-        config drop (pydantic's default ``extra='ignore'`` would otherwise
-        silently swallow it).
+        longer accepted and there's no auto-translation. Users see an
+        error pointing at the new field, which says more than the
+        generic ``extra="forbid"`` rejection of any other unknown name.
         """
         if isinstance(data, dict) and "fix_per_band_background_to_zero" in data:
             old = data["fix_per_band_background_to_zero"]
@@ -652,9 +683,8 @@ class IsosterConfigMB(BaseModel):
                 f"`fix_per_band_background_to_zero` has been renamed to "
                 f"`fit_per_band_intens_jointly` with inverted polarity. "
                 f"Replace `fix_per_band_background_to_zero={old!r}` with "
-                f"`{new}`. See Section 6 of "
-                f"docs/agent/plan-2026-04-29-multiband-feasibility.md "
-                f"for the rationale."
+                f"`{new}`. See `fit_per_band_intens_jointly` in "
+                f"docs/10-multiband.md for the rationale."
             )
         # Options removed in 1.3.0 raise the same error as in single-band.
         return _reject_removed_options(data)
@@ -754,7 +784,9 @@ class IsosterConfigMB(BaseModel):
         # (non-linear); see plan section 7.2 S1 for the rejected Path-B
         # alternative (post-hoc median replacement) and why Path A was
         # chosen instead.
-        if self.integrator == "median" and self.fit_per_band_intens_jointly:
+        # One band is fitted by single-band isoster (no joint solve), where the
+        # median is legal.
+        if self.integrator == "median" and self.fit_per_band_intens_jointly and len(self.bands) > 1:
             raise ValueError(
                 "integrator='median' requires fit_per_band_intens_jointly="
                 "False. The matrix-mode joint LS solve carries per-band "
@@ -793,9 +825,8 @@ class IsosterConfigMB(BaseModel):
             seen: set = set()
             duplicates = [n for n in self.harmonic_orders if n in seen or seen.add(n)]
             raise ValueError(f"harmonic_orders contains duplicates {duplicates}; each order must appear at most once.")
-        # Unique-sort in place (mutating the validated list is fine — pydantic
-        # has already accepted the field).
-        self.harmonic_orders = sorted(self.harmonic_orders)
+        # Unique-sort in place, without validating the assignment again.
+        _set_field_quietly(self, "harmonic_orders", sorted(self.harmonic_orders))
 
         # Hard-error: shared/simultaneous_* modes are incompatible with
         # ref-mode harmonic combination, which bypasses the joint solver.
@@ -900,7 +931,7 @@ class IsosterConfigMB(BaseModel):
                     UserWarning,
                     stacklevel=2,
                 )
-                self.geometry_convergence = True
+                _set_field_quietly(self, "geometry_convergence", True)
 
         # --- Stage-3 Stage-C: lsb_auto_lock validators ---
         # The lock is meaningful only when starting from free geometry —
@@ -917,22 +948,23 @@ class IsosterConfigMB(BaseModel):
                 )
             # Section 7.5 item 3: the locked-region clone would set
             # integrator='median' AND keep fit_per_band_intens_jointly,
-            # which Stage-A's S1 rejects. Catch the illegal combination
-            # at config construction so the lock-fire path cannot trip
-            # the validator at clone time.
-            if self.lsb_auto_lock_integrator == "median" and self.fit_per_band_intens_jointly:
+            # which the median check above rejects. Catch the illegal
+            # combination at config construction so the lock-fire path
+            # cannot trip the validator at clone time. One band is fitted
+            # by single-band isoster (no joint solve), where a median lock
+            # is legal.
+            if self.lsb_auto_lock_integrator == "median" and self.fit_per_band_intens_jointly and len(self.bands) > 1:
                 raise ValueError(
-                    "lsb_auto_lock_integrator='median' with "
-                    "fit_per_band_intens_jointly=True is not supported: "
-                    "the locked-region cfg clone would switch the "
-                    "integrator to median, which Stage-A's S1 rejects "
-                    "for matrix-mode joint LS (median cannot ride "
-                    "inside the design matrix). Set "
-                    "fit_per_band_intens_jointly=False to use the "
-                    "decoupled intercept mode (which legally hosts the "
-                    "median path), or set "
-                    "lsb_auto_lock_integrator='mean' to keep the "
-                    "matrix-mode joint solve."
+                    "lsb_auto_lock=True with lsb_auto_lock_integrator='median' "
+                    "(its default) needs fit_per_band_intens_jointly=False. "
+                    "Beyond the lock radius the rings are reduced with the "
+                    "median, and the joint fit of all bands "
+                    "(fit_per_band_intens_jointly=True, the default) solves "
+                    "for each band's intensity by least squares, which cannot "
+                    "give a median. Set fit_per_band_intens_jointly=False "
+                    "(each band's intensity from its own ring, so the median "
+                    "is possible), or lsb_auto_lock_integrator='mean' (keeps "
+                    "the joint fit)."
                 )
             # Soft warning + auto-enable debug: the lock trigger reads
             # top-level grad / grad_error scalars that the fitter only
@@ -945,7 +977,7 @@ class IsosterConfigMB(BaseModel):
                     UserWarning,
                     stacklevel=2,
                 )
-                self.debug = True
+                _set_field_quietly(self, "debug", True)
 
         return self
 

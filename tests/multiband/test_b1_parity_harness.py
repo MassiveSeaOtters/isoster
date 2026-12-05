@@ -11,9 +11,14 @@ B=1 parity test written against that entry point compares single-band with
 itself and would pass against any multi-band implementation whatsoever. The same
 failure mode made an earlier B=1 gradient test vacuous.
 
-Measured parity (2026-08-15): agreement is at machine precision (~5e-15) in 14
-of the 16 combinations below. The exception is documented and bounded rather
-than hidden — see ``MEDIAN_OLS_UNFLOORED``.
+Measured parity (2026-12-04, U2): agreement is at machine precision (below
+1e-14) in all 16 combinations below. Until U2 the median/OLS/unfloored corner
+differed by under 1% in the geometry errors: a median cannot come out of a
+least-squares intercept column, so that corner runs the decoupled intercept
+mode, whose residual variance came from a 4-column model about the median while
+single-band fits its 5-parameter system. Each band's noise is now the scatter
+about its own complete harmonic fit, the single-band model, and the exception
+is gone.
 """
 
 import itertools
@@ -48,16 +53,6 @@ COMPARED_KEYS = (
 )
 
 MACHINE_TOL = 1e-12
-# The one corner where the two paths differ structurally. Multi-band cannot
-# report a median from a least-squares intercept column, so `integrator='median'`
-# forces the decoupled intercept mode: it subtracts the per-band median and fits
-# a 4-column geometric system, where single-band fits its usual 5-parameter
-# system and reports the median separately. The OLS residual variances therefore
-# come from slightly different models, which moves the geometry *errors* (not
-# the geometry) by <1%. Setting `sigma_bg` makes the floor dominate and the two
-# agree exactly again, which is what identifies the residual variance as the
-# cause.
-MEDIAN_OLS_UNFLOORED = 1e-2
 
 
 def planted_galaxy(h=256, w=256, amplitude=60.0, re=25.0, seed=5, n_sersic=1.5):
@@ -126,16 +121,10 @@ def run_pair(integrator, wls, eccentric_anomaly, sigma_bg):
     return sb, mb
 
 
-def tolerance_for(integrator, wls, sigma_bg):
-    if integrator == "median" and not wls and sigma_bg is None:
-        return MEDIAN_OLS_UNFLOORED
-    return MACHINE_TOL
-
-
 @pytest.mark.parametrize("integrator,wls,eccentric_anomaly,sigma_bg", MATRIX)
 def test_b1_multiband_matches_single_band(integrator, wls, eccentric_anomaly, sigma_bg):
     sb, mb = run_pair(integrator, wls, eccentric_anomaly, sigma_bg)
-    tol = tolerance_for(integrator, wls, sigma_bg)
+    tol = MACHINE_TOL
 
     for key in COMPARED_KEYS:
         a, b = float(sb[key]), float(mb[key])
@@ -150,7 +139,21 @@ def test_b1_multiband_matches_single_band(integrator, wls, eccentric_anomaly, si
 def test_b1_reported_intensity_matches_single_band(integrator, wls, eccentric_anomaly, sigma_bg):
     """``intens_g`` is the multi-band spelling of single-band ``intens``."""
     sb, mb = run_pair(integrator, wls, eccentric_anomaly, sigma_bg)
-    assert float(mb["intens_g"]) == pytest.approx(float(sb["intens"]), rel=tolerance_for(integrator, wls, sigma_bg))
+    assert float(mb["intens_g"]) == pytest.approx(float(sb["intens"]), rel=MACHINE_TOL)
+
+
+@pytest.mark.parametrize("integrator,wls,eccentric_anomaly,sigma_bg", MATRIX)
+def test_b1_intensity_error_matches_single_band(integrator, wls, eccentric_anomaly, sigma_bg):
+    """``intens_err_g`` is single-band ``intens_err``: rms/sqrt(N), or the weighted form.
+
+    Before U2 the fitted intercept's error used the residual variance with the
+    parameters taken off the degrees of freedom, sqrt(N/(N-5)) above single-band.
+    Before U3 (review C20) the multi-band fitted intercept took the ``sigma_bg**2``
+    floor under OLS and single-band's rms/sqrt(N) did not; since 1.6.0 every
+    intensity error without a variance map takes it, so the two agree everywhere.
+    """
+    sb, mb = run_pair(integrator, wls, eccentric_anomaly, sigma_bg)
+    assert float(mb["intens_err_g"]) == pytest.approx(float(sb["intens_err"]), rel=MACHINE_TOL)
 
 
 def test_the_mean_integrator_agrees_to_machine_precision_everywhere():
@@ -163,28 +166,6 @@ def test_the_mean_integrator_agrees_to_machine_precision_everywhere():
             if a and np.isfinite(a) and np.isfinite(b):
                 worst = max(worst, abs(b - a) / abs(a))
     assert worst < MACHINE_TOL, f"worst relative disagreement {worst:.3e}"
-
-
-def test_the_documented_exception_is_real_and_bounded():
-    """Pin the median/OLS/unfloored corner from both sides.
-
-    If it silently becomes exact, the tolerance above is dead weight and the
-    comment explaining it is wrong; if it grows, that is a regression. Either
-    way this test should be the thing that says so.
-    """
-    sb, mb = run_pair("median", wls=False, eccentric_anomaly=False, sigma_bg=None)
-    disagreement = max(
-        abs(float(mb[k]) - float(sb[k])) / abs(float(sb[k]))
-        for k in ("x0_err", "y0_err", "eps_err", "pa_err")
-        if float(sb[k])
-    )
-    assert MACHINE_TOL < disagreement < MEDIAN_OLS_UNFLOORED
-
-    # Setting sigma_bg makes the floor dominate the residual variance, and the
-    # two paths agree exactly again — which is what identifies the cause.
-    sb_floored, mb_floored = run_pair("median", wls=False, eccentric_anomaly=False, sigma_bg=0.5)
-    for key in ("x0_err", "y0_err", "eps_err", "pa_err"):
-        assert float(mb_floored[key]) == pytest.approx(float(sb_floored[key]), rel=MACHINE_TOL)
 
 
 def test_harness_does_not_go_through_the_delegating_entry_point():

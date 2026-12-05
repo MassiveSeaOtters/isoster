@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "isoster"
-version = "1.5.3"
+version = "1.6.0"
 description = "ISOphote on STERoid - Accelerated isophote fitting"
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -16,7 +16,7 @@ dependencies = [
     "matplotlib",
     "pyyaml",
     "pydantic>=2.0",
-    # the compiled ring iteration (isoster/numba_kernels.py); the fit runs without it at half the speed
+    # the compiled ring iteration (isoster/numba_kernels.py); the fit runs without it, more slowly
     "numba>=0.60",
 ]
 
@@ -68,6 +68,10 @@ filterwarnings = [
 [tool.ruff]
 target-version = "py39"
 line-length = 120
+# Archived copies of the scripts that printed the 1.6.0 evidence, kept as they ran
+# (path edits only); see benchmarks/prepaper_fixes/evidence/README.md.
+extend-exclude = ["benchmarks/prepaper_fixes/evidence"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]

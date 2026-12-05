@@ -3,7 +3,14 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import IsosterConfig
+from ._shared import (
+    _blank_masked_pixels,
+    _first_isophote_moment_rescue,
+    _flag_minor_axis_below_one_pixel,
+    _prepare_input_image,
+    _prepare_input_mask,
+)
+from .config import IsosterConfig, revalidate_config
 from .fitting import fit_isophote
 from .sampling import mask_non_finite_pixels, prepare_sampling_image
 
@@ -17,18 +24,21 @@ def _is_acceptable_stop_code(stop_code):
     return stop_code in ACCEPTABLE_STOP_CODES
 
 
-def _first_isophote_perturbations(sma0, eps, pa, max_retries):
+def _first_isophote_perturbations(sma0, eps, pa, max_retries, fix_eps=False, fix_pa=False):
     """Generate perturbed (sma0, eps, pa) tuples for first-isophote retry.
 
     The schedule alternates between smaller/larger sma0 and progressively
     introduces geometry perturbations (near-circular eps, rotated PA).
-    All sma0 values are clamped to >= 1.0 pixel.
+    All sma0 values are clamped to >= 1.0 pixel. A fixed ellipticity or
+    position angle is never perturbed: the fit would hold the perturbed value
+    on every ring.
 
     Args:
         sma0: Original starting semi-major axis.
         eps: Original ellipticity.
         pa: Original position angle in radians.
         max_retries: Number of perturbations to generate.
+        fix_eps, fix_pa: Keep eps / pa at the original value in every retry.
 
     Returns:
         List of (sma0_new, eps_new, pa_new) tuples.
@@ -53,7 +63,8 @@ def _first_isophote_perturbations(sma0, eps, pa, max_retries):
     for i in range(min(max_retries, len(schedule))):
         sma_factor, eps_new, pa_new = schedule[i]
         sma_new = max(1.0, sma0 * sma_factor)
-        eps_new = min(max(0.0, eps_new), 0.99)
+        eps_new = eps if fix_eps else min(max(0.0, eps_new), 0.99)
+        pa_new = pa if fix_pa else pa_new
         result.append((sma_new, eps_new, pa_new))
 
     return result
@@ -113,23 +124,31 @@ def _is_lsb_isophote(iso, maxgerr_thresh):
 
 
 def _build_locked_cfg(cfg, anchor_iso, locked_integrator):
-    """Clone cfg and freeze geometry to a clean anchor isophote."""
-    locked = cfg.model_copy(deep=True)
-    locked.x0 = float(anchor_iso["x0"])
-    locked.y0 = float(anchor_iso["y0"])
-    locked.eps = float(anchor_iso["eps"])
-    locked.pa = float(anchor_iso["pa"])
-    locked.fix_center = True
-    locked.fix_pa = True
-    locked.fix_eps = True
-    locked.integrator = locked_integrator
-    # Adaptive integrator settings would collide with the explicit lock;
-    # disable them on the clone.
-    locked.lsb_sma_threshold = None
-    # The auto-lock has already committed on the parent fit; the clone
-    # should not try to re-detect on its own isophotes.
-    locked.lsb_auto_lock = False
-    return locked
+    """Clone cfg and freeze geometry to a clean anchor isophote.
+
+    Built with ``model_copy(update=...)`` rather than one assignment per field: the
+    config validates each assignment, and the intermediate states (fix_center=True
+    while lsb_auto_lock is still True) are invalid on their own.
+    """
+    return cfg.model_copy(
+        deep=True,
+        update={
+            "x0": float(anchor_iso["x0"]),
+            "y0": float(anchor_iso["y0"]),
+            "eps": float(anchor_iso["eps"]),
+            "pa": float(anchor_iso["pa"]),
+            "fix_center": True,
+            "fix_pa": True,
+            "fix_eps": True,
+            "integrator": locked_integrator,
+            # Adaptive integrator settings would collide with the explicit lock;
+            # disable them on the clone.
+            "lsb_sma_threshold": None,
+            # The auto-lock has already committed on the parent fit; the clone
+            # should not try to re-detect on its own isophotes.
+            "lsb_auto_lock": False,
+        },
+    )
 
 
 def _mark_lsb_lock_state(iso, locked, is_anchor=False):
@@ -176,8 +195,9 @@ def _validate_non_negative_error_fields(isophotes):
 
 
 def _build_fit_result(isophotes, config):
-    """Package fit results with mandatory post-run sanity validation."""
+    """Package fit results with mandatory post-run sanity validation and the thin-ring flag."""
     _validate_non_negative_error_fields(isophotes)
+    _flag_minor_axis_below_one_pixel(isophotes)
     return {"isophotes": isophotes, "config": config}
 
 
@@ -286,10 +306,14 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
     # parity, review M12). OLS: 0.0 (a single sample admits no internal
     # error estimate).
     intens_err = 0.0
+    # One pixel read as it is: the map's error is exact, and without a map there is
+    # nothing to estimate the noise from (NaN, where intens_err keeps its 0.0).
+    intens_err_with_geometry = np.nan
     if valid and variance_map is not None:
         v = float(np.asarray(variance_map)[iy, ix])
         if np.isfinite(v) and v > 0.0:
             intens_err = float(np.sqrt(v))
+            intens_err_with_geometry = intens_err
 
     result = {
         "x0": x0,
@@ -300,6 +324,9 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
         "intens": val if valid else np.nan,
         "rms": 0.0,
         "intens_err": intens_err,
+        "intens_err_with_geometry": intens_err_with_geometry,
+        # One pixel, not a ring: usable or not.
+        "usable_fraction": 1.0 if valid else 0.0,
         "x0_err": 0.0,
         "y0_err": 0.0,
         "eps_err": 0.0,
@@ -322,6 +349,8 @@ def fit_central_pixel(image, mask, x0, y0, debug=False, config=None, variance_ma
             {
                 "ndata": 1 if valid else 0,
                 "nflag": 0,
+                "intens_err_fixed_geometry": intens_err_with_geometry,
+                "intens_fit_intercept": np.nan,
                 "grad": np.nan,
                 "grad_error": np.nan,
                 "grad_r_error": np.nan,
@@ -360,7 +389,11 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     Returns:
         dict: A dictionary containing:
             - 'isophotes': List of dictionaries, each representing a fitted isophote.
+              Every row carries ``minor_axis_below_one_pixel`` (sma * (1 - eps) < 1 px).
             - 'config': The IsosterConfig object used for the fit.
+            - Only when they apply: 'first_isophote_failure', 'first_isophote_moment_rescue'
+              (the first ring came from the image's second moments after every retry
+              failed), 'first_isophote_retry_log', and the keys of the optional features.
 
     Examples
     --------
@@ -381,7 +414,16 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     elif isinstance(config, dict):
         cfg = IsosterConfig(**config)
     else:
-        cfg = config
+        # A config changed through model_copy(update=...) has skipped validation.
+        cfg = revalidate_config(config)
+
+    # One float image and one boolean mask for every read path, in free and forced
+    # mode alike: infinite pixels become NaN, integer pixels float64, a masked
+    # array's mask joins the mask, and a mask of the wrong shape is an error.
+    image, masked_pixels = _prepare_input_image(image)
+    mask = _prepare_input_mask(mask, image.shape, masked_pixels)
+    # The values under the mask enter no read: a masked pixel becomes a NaN pixel.
+    image = _blank_masked_pixels(image, mask)
 
     # The LSB auto-lock detector needs grad / grad_error populated on each
     # outward isophote dict, which only happens when debug=True. The config
@@ -417,13 +459,19 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # in particular gave a single pixel near-infinite weight and could collapse
     # the reported gradient error by fifteen orders of magnitude.
     if variance_map is not None:
+        variance_map = np.asarray(variance_map)
         if variance_map.shape != image.shape:
             raise ValueError(f"variance_map shape {variance_map.shape} does not match image shape {image.shape}")
 
         # Work on a copy to avoid mutating the caller's array
         variance_map = variance_map.astype(np.float64, copy=True)
 
-        non_finite = ~np.isfinite(variance_map)
+        # The entries under the mask are never read (every sample whose footprint
+        # touches the mask is dropped) and are not checked: they become NaN below
+        # without a warning (1.6.0). In intens_err_with_geometry the outer taps of a
+        # cubic read that fall on them take the ring's mean variance.
+        unmasked = True if mask is None else ~mask
+        non_finite = ~np.isfinite(variance_map) & unmasked
         n_non_finite = int(np.sum(non_finite))
         if n_non_finite > 0:
             warnings.warn(
@@ -434,7 +482,7 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
                 stacklevel=2,
             )
 
-        non_positive = ~non_finite & (variance_map <= 0.0)
+        non_positive = np.isfinite(variance_map) & (variance_map <= 0.0) & unmasked
         n_non_positive = int(np.sum(non_positive))
         if n_non_positive > 0:
             warnings.warn(
@@ -447,6 +495,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
             )
 
         variance_map[non_finite | non_positive] = np.nan
+        if mask is not None:
+            variance_map[mask] = np.nan
 
     # Handle template-based forced mode
     if template is not None:
@@ -484,6 +534,17 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
                 UserWarning,
                 stacklevel=2,
             )
+        if cfg.integrator == "adaptive":
+            # Forced photometry has no median switch at lsb_sma_threshold; every ring
+            # is reduced with the mean (extract_forced_photometry). Said once per fit.
+            warnings.warn(
+                "integrator='adaptive' does not apply in forced photometry mode "
+                "(template provided): every ring is reduced with the mean, also "
+                "beyond lsb_sma_threshold. Set integrator='median' or 'mean' to "
+                "choose explicitly.",
+                UserWarning,
+                stacklevel=2,
+            )
         resolved = _resolve_template(template)
         # A results dict from a free fit carries the radius where its noise-driven kernel
         # switch fired; honouring it lets forced mode reproduce that fit ring for ring.
@@ -497,17 +558,20 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # Regular fitting mode
     h, w = image.shape
 
-    # Initial Parameters
-    x0 = cfg.x0 if cfg.x0 is not None else w / 2.0
-    y0 = cfg.y0 if cfg.y0 is not None else h / 2.0
+    # Initial Parameters. The default centre is the middle of the pixel grid: pixel
+    # centres sit at integer coordinates, so an image of width w spans -0.5 .. w - 0.5
+    # and its middle is (w - 1) / 2 (w / 2 until 1.6.0, half a pixel off).
+    x0 = cfg.x0 if cfg.x0 is not None else (w - 1) / 2.0
+    y0 = cfg.y0 if cfg.y0 is not None else (h - 1) / 2.0
     sma0 = cfg.sma0
     minsma = cfg.minsma
     maxsma = cfg.maxsma if cfg.maxsma is not None else max(h, w) / 2.0
     astep = cfg.astep
     linear_growth = cfg.linear_growth
 
-    # 1. Fit Central Pixel (Approximation)
-    central_result = fit_central_pixel(image, mask, x0, y0, debug=cfg.debug, config=cfg, variance_map=variance_map)
+    # The central pixel (sma = 0) is read after the inward growth, at the centre of
+    # the innermost fitted ring (see below); it reads the mask as given.
+    input_mask = mask
 
     # Image (or its cubic spline coefficients) that every ring sample reads from. Non-finite
     # pixels exclude themselves from a bilinear read but not from the coefficients, so a
@@ -525,7 +589,9 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # Retry with perturbed parameters if first isophote failed
     retry_log = []
     if not _is_acceptable_stop_code(first_iso["stop_code"]) and cfg.max_retry_first_isophote > 0:
-        perturbations = _first_isophote_perturbations(sma0, cfg.eps, cfg.pa, cfg.max_retry_first_isophote)
+        perturbations = _first_isophote_perturbations(
+            sma0, cfg.eps, cfg.pa, cfg.max_retry_first_isophote, fix_eps=cfg.fix_eps, fix_pa=cfg.fix_pa
+        )
         for attempt_idx, (sma0_try, eps_try, pa_try) in enumerate(perturbations, start=1):
             retry_geometry = {"x0": x0, "y0": y0, "eps": eps_try, "pa": pa_try}
             candidate = fit_isophote(
@@ -555,6 +621,7 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     # Determine anchor isophote for growth propagation
     anchor_iso = None
     first_isophote_failure = False
+    moment_rescue = False
 
     if _is_acceptable_stop_code(first_iso["stop_code"]):
         anchor_iso = first_iso
@@ -588,14 +655,67 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
                 sma0 = probe_sma
                 break
 
+        # Last resort for very flat galaxies (1.6.0): a first ring started from the image's
+        # second moments, at sma0 and at 2 * sma0. A fit that succeeds above never gets
+        # here; max_retry_first_isophote = 0 turns this off with the other retries.
+        if anchor_iso is None and cfg.max_retry_first_isophote > 0:
+
+            def fit_rescue_ring(sma_try, geometry):
+                return fit_isophote(
+                    image,
+                    mask,
+                    sma_try,
+                    geometry,
+                    cfg,
+                    variance_map=variance_map,
+                    variance_map_prepared=True,
+                    **sampling,
+                )
+
+            rescue = _first_isophote_moment_rescue(
+                image,
+                mask,
+                x0,
+                y0,
+                cfg.sma0,
+                maxsma,
+                fit_rescue_ring,
+                lambda iso: _is_acceptable_stop_code(iso["stop_code"]),
+                retry_log,
+                fixed_eps=cfg.eps if cfg.fix_eps else None,
+                fixed_pa=cfg.pa if cfg.fix_pa else None,
+            )
+            if rescue is not None:
+                anchor_iso, sma0, rescue_eps, rescue_pa = rescue
+                moment_rescue = True
+                warnings.warn(
+                    f"FIRST_ISOPHOTE_MOMENT_RESCUE: the first isophote failed from the "
+                    f"configured start (eps={cfg.eps:.3f}, pa={cfg.pa:.3f}) and from every "
+                    f"retry; it was fitted at sma={sma0:.2f} from the image's second moments "
+                    f"(eps={rescue_eps:.3f}, pa={rescue_pa:.3f}). A variance map or a starting "
+                    f"geometry closer to the galaxy's usually avoids the rescue.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+
         if anchor_iso is None:
             first_isophote_failure = True
             stop_codes = [iso["stop_code"] for iso in failed_initial]
+            if cfg.max_retry_first_isophote > 0:
+                advice = (
+                    f"The {len(retry_log)} retries in result['first_isophote_retry_log'] "
+                    f"failed too. Consider a variance map or a starting sma0, eps and pa "
+                    f"closer to the galaxy's."
+                )
+            else:
+                advice = (
+                    "Consider adjusting sma0 or the initial geometry (eps/pa), or setting "
+                    "max_retry_first_isophote > 0 (retries and the moment rescue)."
+                )
             warnings.warn(
                 f"FIRST_FEW_ISOPHOTE_FAILURE: the first {len(failed_initial)} isophotes "
                 f"(starting sma0={cfg.sma0:.2f}) all failed with stop codes {stop_codes}. "
-                f"Consider adjusting sma0, initial geometry (eps/pa), or enabling "
-                f"max_retry_first_isophote.",
+                f"{advice}",
                 RuntimeWarning,
                 stacklevel=2,
             )
@@ -639,6 +759,23 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
             # In permissive mode, always update to prevent cascading failures
             if _is_acceptable_stop_code(next_iso["stop_code"]) or cfg.permissive_geometry:
                 current_iso = next_iso
+
+    # 1. Central pixel (sma = 0), read at the centre of the innermost fitted ring, the
+    # ring the inward growth would seed the next one from (as photutils does). Until
+    # 1.6.0 it was read at the starting centre, which can be pixels away from the
+    # fitted centre. With fix_center every ring keeps the given centre, and so does
+    # this row; without a usable ring the starting centre is all there is.
+    central_x0, central_y0 = x0, y0
+    if not cfg.fix_center and anchor_iso is not None:
+        innermost = current_iso if inwards_results else anchor_iso
+        central_x0, central_y0 = float(innermost["x0"]), float(innermost["y0"])
+    central_result = (
+        fit_central_pixel(
+            image, input_mask, central_x0, central_y0, debug=cfg.debug, config=cfg, variance_map=variance_map
+        )
+        if minsma <= 0.0
+        else None
+    )
 
     # 4. Grow Outwards
     outwards_results = []
@@ -773,6 +910,8 @@ def fit_image(image, mask=None, config=None, template=None, template_isophotes=N
     result = _build_fit_result(final_list, cfg)
     if first_isophote_failure:
         result["first_isophote_failure"] = True
+    if moment_rescue:
+        result["first_isophote_moment_rescue"] = True
     if retry_log:
         result["first_isophote_retry_log"] = retry_log
     if cfg.sampling_interpolation == "cubic":
@@ -868,6 +1007,8 @@ def _fit_image_template_forced(image, mask, config, template_isophotes, variance
                 integrator=config.integrator,
                 sclip=config.sclip,
                 nclip=config.nclip,
+                sclip_low=config.sclip_low,
+                sclip_high=config.sclip_high,
                 use_eccentric_anomaly=config.use_eccentric_anomaly,
                 config=config,
                 variance_map=variance_map,

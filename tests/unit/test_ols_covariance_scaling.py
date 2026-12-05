@@ -467,28 +467,31 @@ def test_residual_variance_floor_still_applies_to_supplied_value():
 def mask_ring_to_exactly(image, n_keep, sma, eps, pa, x0=CENTER, y0=CENTER):
     """Mask everything except enough pixels for exactly ``n_keep`` ring samples.
 
-    The mask is sampled with nearest-neighbour interpolation, so one unmasked
-    pixel can revive several adjacent samples. Pixels are therefore added one at
-    a time and any that would overshoot the target are put back, which makes the
-    surviving count exact rather than approximate.
+    A sample survives when the 2 x 2 pixels of its bilinear footprint are unmasked
+    (1.6.0), and one unmasked block can revive several adjacent samples. Blocks are
+    therefore unmasked one sample at a time and any that would overshoot the
+    target are put back, which makes the surviving count exact rather than
+    approximate.
     """
     n_samples = max(64, int(2 * np.pi * sma))
     x, y, _, _ = compute_ellipse_coords(n_samples, sma, eps, pa, x0, y0, True)
-    rows = np.round(y).astype(int)
-    cols = np.round(x).astype(int)
+    rows = np.floor(y).astype(int)
+    cols = np.floor(x).astype(int)
     mask = np.ones(image.shape, dtype=bool)
 
     for i in range(n_samples):
-        if not mask[rows[i], cols[i]]:
+        block = (slice(rows[i], rows[i] + 2), slice(cols[i], cols[i] + 2))
+        if not mask[block].any():
             continue
-        mask[rows[i], cols[i]] = False
+        before = mask[block].copy()
+        mask[block] = False
         surviving = len(
             extract_isophote_data(
                 image, mask.astype(np.float64), x0, y0, sma, eps, pa, use_eccentric_anomaly=True
             ).intens
         )
         if surviving > n_keep:
-            mask[rows[i], cols[i]] = True
+            mask[block] = before
             continue
         if surviving == n_keep:
             return mask

@@ -55,6 +55,8 @@ STEPS = [
     (fitting_mb, "compute_joint_gradient", "pooled gradient, with its ring reads", 1),
     (fitting_mb, "_compute_parameter_errors_from_joint", "geometry errors", 1),
     (fitting_mb, "_best_iteration_row", "output row of the reported iteration", 1),
+    (fitting_mb, "_joint_coefficient_covariance", "error step: covariance of the solve (1.6.0)", 2),
+    (fitting_mb, "_compute_joint_residual_variance", "pooled residual variance (before 1.6.0)", 2),
     (fitting_mb, "compute_harmonic_gradient_mb", "harmonic gradient, with its ring reads and clipping", 1),
     (fitting_mb, "_attach_higher_harmonics_dispatch", "harmonics", 1),
 ]

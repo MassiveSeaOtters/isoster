@@ -13,7 +13,8 @@ It follows the Jedrzejewski (1987) method used by `photutils.isophote`, but read
 ellipse from the image in one vectorized step. On a sweep of synthetic Sérsic galaxies
 it runs a median of 40 times faster than `photutils.isophote` (interquartile range 30
 to 50 times, slowest case 13 times; 237 of 243 configurations, the 6 that photutils
-could not fit are excluded). It is not a drop-in replacement: sampling, convergence
+could not fit are excluded; measured with isoster 1.1.0 on 2026-10-11, to be
+re-measured on 1.6.0). It is not a drop-in replacement: sampling, convergence
 handling, defaults and the output format differ on purpose.
 
 ```python

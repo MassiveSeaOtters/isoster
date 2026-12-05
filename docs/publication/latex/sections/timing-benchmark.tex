@@ -1,10 +1,12 @@
 \section{Validation and Benchmarks}\label{sec:validation}
 
 \subsection{Controlled timing benchmark}\label{sec:timing_benchmark}
+% Measured with isoster 1.0.0 on 2026-08-26/27 (docs/publication/three-way-timing-benchmark-reference.md);
+% to be re-measured on isoster 1.6.0 before submission (session B of the pre-paper fixes).
 
-We compared \isoster, \texttt{photutils.isophote}, and AutoProf on a controlled
+We compared \isoster\ 1.0.0, \texttt{photutils.isophote}, and AutoProf on a controlled
 synthetic S\'ersic grid containing 44 matched conditions per tool.  The campaign
-was run on an Apple M2 Ultra Mac Studio with 128~GB of memory and single-thread
+was run on an Apple M1 Ultra Mac Studio with 128~GB of memory and single-thread
 controls, using three independent sessions and 25 repetitions per condition.
 All 132 tool--condition combinations completed, yielding 9900 retained timing
 records and 147225 timed calls.  For the primary fit-plus-harness measurement,

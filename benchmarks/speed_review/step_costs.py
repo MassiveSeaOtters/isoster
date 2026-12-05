@@ -59,7 +59,7 @@ for sma in (5.0, 57.0, 160.0):
     rows["  cubic read, scipy map_coordinates"] = us(
         lambda: map_coordinates(coef, coords, order=3, mode="constant", cval=np.nan, prefilter=False)
     )
-    rows["  mask lookup"] = us(lambda: S._nearest_pixel_is_masked(mask, x, y))
+    rows["  mask lookup"] = us(lambda: S._footprint_touches_mask(mask, x, y))
     rows["sigma clip (1 pass)"] = us(lambda: F.sigma_clip(ang, val, 3.0, 1))
     rows["five-term fit, whole (fit_first_and_second_harmonics)"] = us(
         lambda: F.fit_first_and_second_harmonics(ang, val)

@@ -3,11 +3,13 @@
 Automated correctness tests for isoster. Organized into five categories:
 `unit`, `integration`, `validation`, `real_data`, and `multiband`.
 
-**Current collection (2026-08-23):** pytest discovers 1212 tests and deselects
-5, leaving 1207 selected; a full run reports 1206 passed and 1 skipped. By
-category: `unit` 599, `integration` 158, `validation` 8, `multiband` 443,
-`real_data` 4 (deselected by default; they need bundled real images and, for
-the figure tests, LaTeX fonts).
+**Current collection (2026-12-04, isoster 1.6.0):** pytest discovers 1870 tests and
+deselects 5, leaving 1865 selected; a full run reports 1865 passed. By
+category: `unit` 946, `integration` 154, `validation` 8, `multiband` 758,
+`real_data` 4. The five deselected tests are the four under `real_data/` and
+`integration/test_isofit_integration.py::test_isofit_m51`, which carries the
+`real_data` marker (they need bundled real images and, for the figure tests,
+LaTeX fonts).
 
 Regenerate these numbers rather than trusting them:
 
@@ -17,6 +19,11 @@ uv run pytest tests/multiband --collect-only -q | tail -2
 ```
 
 ## Overview Table
+
+The line and test counts of this table were taken at an early release and have not been
+kept up to date; many files have been added since (946 unit tests in 1.6.0, against the
+few dozen listed here). Treat the table as a guide to what the older files cover; for
+current counts run `uv run pytest tests/ --collect-only -q`.
 
 | File | Lines | Tests | What it covers |
 |------|------:|------:|----------------|
@@ -47,8 +54,8 @@ uv run pytest tests/multiband --collect-only -q | tail -2
 counts in the table above are indicative and drift as tests are added; the
 `--collect-only` commands are authoritative.
 
-The table does not enumerate `tests/multiband/`, which is the largest single
-category at 443 tests. It covers the joint solver, the geometry
+The table does not enumerate `tests/multiband/` (758 tests; per-file counts in
+`docs/10-multiband.md`, "Testing"). It covers the joint solver, the geometry
 parameterisation and `band_scale` invariant, per-band error propagation,
 validity policy, the Schema-1 writer, and the multi-band CLI.
 

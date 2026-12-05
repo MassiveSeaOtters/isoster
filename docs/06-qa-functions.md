@@ -1,7 +1,7 @@
 # QA Plotting Reference
 
 This document covers the QA plotting functions exported by `isoster.plotting`.
-For style conventions and layout rules, see `docs/agent/qa-figures.md` (agent-internal, not published) — available in a source checkout, not on the published site.
+The style conventions and layout rules behind these figures are kept in the authors' internal notes (`docs/agent/qa-figures.md`), which are not in the repository; this page describes what the functions draw.
 
 ## Quick Start
 
@@ -112,6 +112,15 @@ the asinh profile is an uncalibrated `asinh(I / b)` diagnostic. Use
 uncalibrated profiles only for relative QA, not for publication
 surface-brightness values.
 
+The error bars of the surface-brightness panels are drawn from
+`intens_err` (multi-band: `intens_err_<b>`), the photutils error, which
+ignores the pixels neighbouring samples share and the refit of the
+ellipse, and so is too small (0.36–0.57 of the actual scatter on complete
+rings of a Sersic mock, less on masked ones; see "Which intensity error
+to use" in `docs/01-user-guide.md`). They are a QA aid. For a
+publication profile, draw the error bars from `intens_err_with_geometry`
+(single-band only).
+
 ### Cross-arm and cross-tool comparisons
 
 For cross-arm comparison, keep tool-specific diagnostics visible:
@@ -192,12 +201,29 @@ time**. Note the one place the two conventions part company: the plot-time
 helper `_normalize_harmonic_for_plot`, used only by the multi-band raw paths,
 applies the signed Bender form $-A_n/(a\,dI/da)$, whereas single-band storage
 uses the absolute value. They agree except on positive-gradient rows, where
-they differ in sign. They are directly comparable across radius and across galaxies. They
-are comparable across *tools* only where the tools share the basis and the
-normalization convention. That is established for `photutils`. For AutoProf
-it is **unverified** — not known to differ, simply never checked — so its
-harmonics are excluded from published cross-tool comparisons (see
-[`technical/1.4.6`](technical/1.4.6-diagnostics-qa.md)).
+they differ in sign; since 1.4.0 no row with stored harmonics has a positive
+harmonic gradient (such a ring stores none), so the difference can only arise
+at plot time, from the finite-difference fallback of the helper. They are directly comparable across radius and across galaxies. They
+are comparable across *tools* only where the tools share the basis, the
+formula and the gradient. `photutils` shares the basis (polar angle) and the
+formula, $A_n/(a\,\lvert dI/da\rvert)$, but not the gradient: it divides by
+its fit's one-sided gradient, isoster (since 1.4.0) by the centred
+`grad_harmonic` measured on the reported ellipse. isoster's values are
+therefore smaller by `grad / grad_harmonic` on each ring, with no fixed
+factor: on Sersic mocks with a planted `b4`, photutils 2.3.0 stores 1.05 to
+1.34 times the planted value between 1 and 4 effective radii where isoster
+1.4.0 stores 0.96 to 1.00
+(`docs/publication/reference/2026-12-02-harmonic-gradient.md`). To compare
+with photutils or IRAF `ellipse` values, compare raw amplitudes, or scale
+isoster's by `grad_harmonic / grad` from a `debug=True` fit (approximate,
+since the two fits do not share an iteration path). AutoProf divides its
+raw amplitudes by twice the ring's mean intensity, not by
+$a\,\lvert dI/da\rvert$, so its native coefficients are a different
+quantity; the benchmark adapter keeps them under their own names and leaves
+the Bender columns empty for AutoProf (see
+[`09-exhausted-benchmark`](09-exhausted-benchmark.md), "Settled: the AutoProf
+harmonic scale differs"). AutoProf harmonics are therefore excluded from
+published cross-tool comparisons.
 
 A `normalize_harmonics` option that divided the stored values by intensity was
 removed in 1.0.0: it produced a quantity with units of one over intensity,

@@ -91,7 +91,8 @@ profile. No judged ring lost its harmonics on the noiseless grid.
 With noise (`mock_truth_branch_noise.txt`, 20 seeds, sigma = I_e / 50 per pixel), the
 median of stored b4 / truth below slope 3 is 0.986 to 1.014 over the six mocks and both
 bands; with 1.4.1 it was 1.08 to 1.13 (`before_mocks_noisy.txt`, same noise level). Between
-8 and 47 judged ring-bands per mock (20 fits each) store zeros through the rule.
+8 and 47 judged ring-bands per mock (20 fits each) store zeros through the rule (9 to 47
+when re-run on 1.5.3 for the pre-drafting review of 2026-12-03).
 
 ## SGA-2020, 96 galaxies in g, r, z
 

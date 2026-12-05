@@ -649,77 +649,45 @@ def test_every_harmonic_dispatch_call_passes_the_reconstruction_factor():
         assert "band_scale=" in call_text, f"dispatch call at offset {start} omits band_scale"
 
 
-def test_dispatcher_forwards_the_reconstruction_factor_to_simultaneous_in_loop():
-    """The dispatcher's own call must forward ``band_scale`` too.
+def test_covariance_rebuilds_the_design_with_the_reconstruction_factor():
+    """The error covariance must use the design that was solved, ``band_scale`` included.
 
-    The structural guard above walks call sites inside ``fit_isophote_mb``, so
-    it cannot see the dispatcher's internal call to
-    ``_attach_simultaneous_higher_harmonics_from_coeffs``. That path uses the
-    factor for its OLS residual-variance rescale, and dropping it left both
-    other tests green.
-
-    Constructed so the answer is unambiguous: ``intens`` is the *exact* model
-    implied by the coefficients and the per-band scales, so the residual — and
-    therefore every formal error — must be zero. Reconstructing without the
-    factor describes a model that was never fitted and produces a non-zero
-    error out of nothing.
+    Since U2 the dispatcher only stamps the covariance of the solve; the factor
+    matters where that covariance is built, in ``_joint_coefficient_covariance``.
+    The fitter scales each band's shared columns by ``band_scale[b]``. With the
+    same noise draw in both bands and equal weights, the sandwich must reduce to
+    ``s**2 (A^T A)^-1`` for that scaled design ``A``. Rebuilding the design
+    without the factor describes a model that was never fitted and breaks the
+    identity.
     """
-    from isoster.multiband.fitting_mb import _attach_higher_harmonics_dispatch
+    from isoster.multiband.fitting_mb import (
+        _band_noise_variance,
+        _harmonic_columns,
+        _joint_coefficient_covariance,
+    )
 
-    n_bands, orders = 2, [3, 4]
-    width = n_bands + 4 + 2 * len(orders)
-    n_samples = 128
+    n_bands, orders, n_samples = 2, [3, 4], 128
     angles = np.linspace(0.0, 2.0 * np.pi, n_samples, endpoint=False)
     band_scale = np.array([0.25, 1.75])  # deliberately unequal and distinctive
+    shared = _harmonic_columns(angles, orders)
+    shared_truth = np.array([1.5, -2.0, 0.8, 1.2, 0.6, -0.4, 0.3, 0.5])
+    noise = np.random.default_rng(4).normal(0.0, 0.3, n_samples)
+    intens = np.vstack(
+        [level + scale * shared @ shared_truth + noise for level, scale in zip((100.0, 70.0), band_scale)]
+    )
 
-    coeffs = np.zeros(width)
-    coeffs[:n_bands] = [100.0, 70.0]
-    coeffs[n_bands : n_bands + 4] = [1.5, -2.0, 0.8, 1.2]
-    coeffs[n_bands + 4 :] = [0.6, -0.4, 0.3, 0.5]
+    design = np.vstack(
+        [np.hstack([np.tile(np.eye(n_bands)[b], (n_samples, 1)), band_scale[b] * shared]) for b in range(n_bands)]
+    )
+    bread = np.linalg.inv(design.T @ design)
+    # Both bands carry the same draw, so their own-fit noise is the same number.
+    noise_variance = _band_noise_variance(angles, intens[0], orders)
+    assert _band_noise_variance(angles, intens[1], orders) == pytest.approx(noise_variance, rel=1e-9)
 
-    def shared_terms(ang):
-        out = (
-            coeffs[n_bands] * np.sin(ang)
-            + coeffs[n_bands + 1] * np.cos(ang)
-            + coeffs[n_bands + 2] * np.sin(2.0 * ang)
-            + coeffs[n_bands + 3] * np.cos(2.0 * ang)
+    def covariance(scale):
+        return _joint_coefficient_covariance(
+            bread, angles, intens, None, np.ones(n_bands), n_bands=n_bands, harmonic_orders=orders, band_scale=scale
         )
-        for j, order in enumerate(orders):
-            out = out + coeffs[n_bands + 4 + 2 * j] * np.sin(order * ang)
-            out = out + coeffs[n_bands + 4 + 2 * j + 1] * np.cos(order * ang)
-        return out
 
-    intens = np.vstack([coeffs[b] + band_scale[b] * shared_terms(angles) for b in range(n_bands)])
-
-    cfg = _make_cfg("simultaneous_in_loop")
-    cfg = cfg.model_copy(update={"bands": ["g", "r"], "reference_band": "g", "harmonic_orders": orders})
-
-    def run(scale):
-        geom: dict = {}
-        _attach_higher_harmonics_dispatch(
-            geom,
-            ["g", "r"],
-            cfg,
-            coeffs,
-            angles,
-            intens,
-            None,
-            30.0,
-            [-1.0, -1.0],
-            np.ones(n_bands),
-            jagged=False,
-            last_cov=np.eye(width),
-            last_wls_mode=False,
-            band_scale=scale,
-        )
-        return geom
-
-    with_scale = run(band_scale)
-    without_scale = run(None)
-
-    # Exact model, so every formal error must vanish.
-    for order in orders:
-        assert with_scale[f"a{order}_err_g"] == pytest.approx(0.0, abs=1e-9)
-        assert with_scale[f"b{order}_err_g"] == pytest.approx(0.0, abs=1e-9)
-    # And omitting the factor manufactures an error from nothing.
-    assert any(without_scale[f"a{order}_err_g"] > 1e-3 for order in orders)
+    np.testing.assert_allclose(covariance(band_scale), noise_variance * bread, rtol=1e-9, atol=1e-15)
+    assert not np.allclose(covariance(None), noise_variance * bread, rtol=1e-2)

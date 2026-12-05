@@ -1,5 +1,23 @@
 # Publication workspace
 
+## Which code produced the headline numbers (2026-12-04)
+
+The package is at 1.6.0. No headline number below was measured on it. Session B (after
+the 1.6.0 branch is merged) re-measures them on the final code; its records will
+supersede the ones named here. Until then, quote each number with its version. Items
+N1-N5 refer to the pre-drafting review (`docs/archive/review-pre-drafting-2026-12-03.md`).
+
+| Number | Where it is recorded | Code that produced it | Status |
+|---|---|---|---|
+| Median 40x over `photutils.isophote` (237 of 243 configurations) | `benchmarks/performance/reference_speedup.json` | isoster 1.1.0, git `db0b379`, 2026-10-11 | Stale: 1.4.1 roughly halved the fit (median time ratio 0.51, speed review record). Session B (N1) |
+| Three-way timing (37.3, 29.9, 63.0, 341.2) | `three-way-timing-benchmark-reference.md`, LaTeX `timing-benchmark.tex` | isoster 1.0.0, 2026-08-26/27 | Session B (N1) |
+| Technical-chapter timings | `benchmarks/draft_timings/reference_timings.json` | isoster 1.1.0 (a8063d7), 2026-10-11 | Eccentric anomaly re-times at 1.60x (chapter 1.02x), in-loop ISOFIT 2.06x (1.31x) on 1.5.3. Session B (N1, N6) |
+| Round-2 mock accuracy (0.450 % / 0.568 %, win fractions 95/74 %, 97/92 %) | 2026-11-29 rescore under 1.2.2 | fits made with isoster 1.0.0, scored with the 1.2.2 renderer | 1.4.0 changed the stored harmonics, so the drawn models move. Session B (N2) |
+| Round-2 combined summary ("main record" below) | 2026-10-11 record | fits made with isoster 1.0.0 (the same fits as the row above) | Its own script on the 1.2.2 metrics gives S4G cubic 1.55 -> 1.38 and an eccentric-anomaly tail of 2 inputs, not 155; its eccentric-anomaly conclusion no longer holds. Session B (N3) |
+| SGA-2020 round-2 residuals | 2026-10-13 record, first section | isoster 1.2.3 | 1.4.0 moved 10.0 % / 3.5 % of 200 galaxies. Session B (N4) |
+| SGA cubic spot check | 2026-10-12 record | isoster 1.1.0 | Re-run gives residuals 0.894 / 0.844 (record: 1.266 / 1.215). Session B (N5) |
+| Multi-band joint / separate (0.78, 0.59, 0.49) | 2026-12-03 multi-band speed records | isoster 1.5.1 / 1.5.2 | 0.78 is the released 1.5.1, timed next to 1.5.2 (part 2); the first record's 0.76 was timed before 1.5.1's review-fix commits (review N7). Not re-timed on 1.6.0. Session B |
+
 ## Status of the record (2026-11-29)
 
 The mock images used before 2026-10-10 (round 1) were generated without PSF
@@ -76,7 +94,8 @@ Supporting documents, in order of events:
   measured with the one-sided gradient.
 - [Speed of the multi-band fit](reference/2026-12-03-multiband-speed.md): isoster 1.5.1.
   Where a joint fit spent its time, the compiled ring read and compiled iteration that
-  make it faster than separate single-band fits (joint / separate 1.89 to 0.76 for g + r),
+  make it faster than separate single-band fits (joint / separate 1.89 to 0.76 for g + r,
+  timed before 1.5.1's review-fix commits; the released 1.5.1 re-times at 0.78 in part 2),
   and how far results move, measured against a control (1.5.0 on images perturbed by
   1e-13). Supersedes the run-time section of the multi-band harmonics record.
 - [Speed of the multi-band fit, part 2](reference/2026-12-03-multiband-speed-part-2.md):
@@ -92,11 +111,27 @@ Supporting documents, in order of events:
   solve agrees to rounding, judged against four controls on SGA-2020 and on masked
   three-band mocks; default and per-band-mask results unchanged bit for bit.
 - [Harmonic normalization by a centred gradient](reference/2026-12-02-harmonic-gradient.md):
-  isoster 1.4.0. The one-sided gradient made stored harmonics 10 to 25 % too large
-  (mocks with a known answer, 200 SGA-2020 galaxies, photutils on the same mocks); the
+  isoster 1.4.0. With the one-sided gradient the stored harmonics of 1.3.0 were larger by
+  a median factor of 1.031 below 0.1 R_ref and 1.148 to 1.256 beyond it (200 SGA-2020
+  galaxies; photutils on mocks with a known answer stores 1.05 to 1.34 times the truth); the
   centred gradient that replaces it, what it costs, and the bare-fit speed-ups that came
   with it. Harmonic amplitudes in every earlier record were measured with the one-sided
   gradient.
+
+- [Isophotes of flat (edge-on) galaxies](reference/2026-12-04-edge-on-isophotes.md):
+  study on 1.5.3 of why the first ring of a galaxy with ellipticity 0.7 or more fails
+  (the gradient-error test measures the trial ring's shape error, not the noise; one-ring
+  clipping at 0.9 and above), the options tested on 288 flat and 240 normal synthetic
+  galaxies, 8 real edge-on disks and 20 flat SGA-2020 galaxies, and accuracy limits
+  (sampling weights, thin rings, PSF, axis cuts). Its first section records what 1.6.0
+  adopted (two-ring clipping, the moment rescue, the thin-ring flag; the noise-based
+  gradient error declined) and the numbers measured again on 1.6.0.
+
+- [Evidence for the numbers new in 1.6.0](reference/2026-12-04-prepaper-fixes-evidence.md):
+  for each number the 1.6.0 work (units U2 to U7 and the intensity-error research note)
+  measured and a public document quotes, the script, command, log under `outputs/` and code
+  commit that printed it; the scripts are copied to `benchmarks/prepaper_fixes/evidence/`.
+  Also lists the few quoted numbers that no archived log prints.
 
 Round-1 reports are kept in [`reference/round1-no-psf/`](reference/round1-no-psf/README.md)
 with a note on what carries over (the timing benchmark, the AutoProf setup corrections,
@@ -115,7 +150,8 @@ one machine only.
 | `reference/2026-*.md` | Dated campaign and analysis reports; the current ones are listed above |
 | `reference/round1-no-psf/` | Round-1 reports on PSF-free mocks, superseded for accuracy numbers |
 | `reference/README.md` | What reference papers were consulted |
-| `outline-technical-section.md`, `method-section-outline.md` | Section outlines and planning |
+| `method-section-outline.md` | Method-section plan, rewritten from the 1.6.0 code (current) |
+| `outline-technical-section.md` | May 2026 technical-section outline; **superseded** by `method-section-outline.md`, kept for its framing decisions |
 | `introduction-outline-discussion.md` | Introduction structure, agreed with the author |
 | `method-code-consistency-audit.md` | Audit of the draft against the code |
 | `manuscript-only/` | Sections excised from the public docs because the experiments have not been performed (§1.4.4.8, §1.4.5.9); `huang2013-scientific-analysis.md` there is a round-1 draft marked superseded |
@@ -132,9 +168,10 @@ Deliberately **not** tracked (see `.gitignore`):
 - `draft-superseded-2026-08-20/` — a dead copy of the technical chapter,
   superseded by `docs/technical/`. See `README-draft-retired.md`.
 
-None of this is published on the documentation site: `mkdocs.yml` excludes
-`publication/` from the build. Tracked and published are different things.
+None of this is published on the documentation site: the Sphinx configuration
+(`docs/conf.py`) excludes `publication/` from the build. Tracked and published are
+different things.
 
 The chapter itself is **not** here. It lives in `docs/technical/`, tracked and
-served by mkdocs, with its numbers checked against
+published by Sphinx, with its numbers checked against
 `benchmarks/draft_timings/reference_timings.json` in CI.

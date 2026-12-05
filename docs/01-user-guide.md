@@ -13,19 +13,157 @@ uv run isoster --help
 
 ### Speed and numba
 
-Since 1.4.1 each iteration of a ring fit is one compiled routine, which makes the default fit
-about twice as fast. It needs numba, a core dependency since that release; where numba cannot
-be imported, or with `NUMBA_DISABLE_JIT=1`, the fit still runs, at the 1.4.0 speed. The fast path
-needs a boolean mask (or none), so convert an integer mask first with `mask.astype(bool)`. With
+Since 1.4.1 each iteration of a ring fit is one compiled routine, which made the default fit
+about twice as fast (median time ratio 0.51 against 1.4.0, speed review record). It needs numba,
+a core dependency since that release; where numba cannot be imported, or with
+`NUMBA_DISABLE_JIT=1`, the fit still runs, more slowly (about 2.5 times the time in one noisy
+measurement on 1.5.3 for the pre-drafting review; no controlled measurement yet). The fast path
+needs a boolean mask (or none); since 1.6.0 `fit_image` converts an integer or float mask itself
+(non-zero = bad), so only a direct call of `fit_isophote` needs `mask.astype(bool)`. With
 `sampling_interpolation="bilinear"` it also needs a float64 image in the machine's own byte
 order (`image.astype(np.float64)` for float32 data or an array read straight from a FITS file);
-the default cubic read takes any image. Results with and without numba agree to rounding (about 1e-13 of the reported errors on
-settled rings), not bit for bit; set `NUMBA_DISABLE_JIT=1` to reproduce the no-numba numbers.
+the default cubic read takes any image. With and without numba the fit keeps the same samples and
+clips them by the same rule, but solves the ring's linear fit in a different order, so the two
+agree to rounding (about 1e-13 of the reported errors) on rings that converge, not bit for bit.
+A ring that never converges (stop code 2, or a gradient failure) amplifies that difference: it
+can report a quite different value with and without numba, and so can the rings fitted after
+it from its geometry. On a half-masked test image the first such ring (sma 4.24, stop code 2
+after 50 iterations) read 486.34 with numba and 485.28 without, and a ring at sma 1.35 read
+696.5680 with numba, 696.5295 without, and 696.5436 with numba on the image multiplied by
+1 + 1e-13 (`outputs/benchmark_prepaper_fixes/u7/fix8/`). Set `NUMBA_DISABLE_JIT=1` to reproduce the
+no-numba numbers.
 
 The multi-band fit has the same kind of compiled iteration since 1.5.1; a joint fit of two or
 three bands is now faster than fitting the bands separately (about half the time for g, r, z
 since 1.5.2). It applies with one mask, per-band masks and, since 1.5.3, `loose_validity=True`.
 See `docs/10-multiband.md`, "Joint fit against separate single-band fits".
+
+## What changes in 1.6.0
+
+Release 1.6.0 changes some reported numbers and adds columns. Each item links to the
+section that gives the details.
+
+- **Intensity of a partial ring.** `intens` is now the average of the samples that survive
+  clipping (weighted by the inverse variance with a variance map; the median with
+  `integrator='median'`), as photutils reports it. Before, it was the constant term of the
+  harmonic fit, which on a ring that is partly masked or off the image extrapolates the fit
+  over the missing part. On a complete ring the two agree. The old value is kept in the
+  debug output as `intens_fit_intercept`. This is single-band only: a multi-band fit still
+  reports each band's intercept of the joint fit by default (`fit_per_band_intens_jointly=True`),
+  so on a partial ring the two report different quantities; `fit_per_band_intens_jointly=False`
+  gives the ring average. See [Per-isophote fields](#per-isophote-fields-always-present) and
+  [Per-band intercept mode](10-multiband.md#per-band-intercept-mode).
+- **New columns.** `usable_fraction` is the share of the ring behind `intens`.
+  `intens_err_with_geometry` is an intensity error that also counts the pixels shared by
+  neighbouring samples and the refit of the ellipse to the same noise; use it for error bars
+  on a profile (see [Which intensity error to use](#which-intensity-error-to-use)).
+  `minor_axis_below_one_pixel` marks rings too thin to resolve the light across their minor
+  axis, whose ellipticity is biased low (see [Very flat galaxies](#very-flat-edge-on-galaxies)).
+  `flag_cog_interpolated` marks curve-of-growth rows where a ring without a finite intensity
+  was interpolated; before, one such ring made every later `cog` value `NaN` (see
+  [Curve of growth](#per-isophote-fields-curve-of-growth)). Multi-band
+  rows carry `usable_fraction_<b>`, `flag_cog_interpolated_<b>` and
+  `minor_axis_below_one_pixel`, but no `intens_err_with_geometry`.
+- **Default centre.** When `x0` and `y0` are not given, the fit starts at the middle of the
+  pixel grid, `((w - 1) / 2, (h - 1) / 2)`, half a pixel from the earlier `(w / 2, h / 2)`.
+  See [Geometry initialization](02-configuration-reference.md#1-geometry-initialization).
+- **Central pixel.** The `sma = 0` row is read at the centre of the innermost accepted ring
+  (stop code 0, 1 or 2; any ring with `permissive_geometry=True`), the ring the inward growth
+  would seed the next one from, not at the starting centre (which can be pixels away); with
+  `fix_center=True`, or when no ring was usable, at the starting centre. See [Pipeline overview](03-algorithm.md#pipeline-overview).
+- **Gradient rings.** Both rings used to measure the radial intensity gradient are now
+  sigma-clipped like the fitted ring (before, only the fitted ring was, and multi-band clipped
+  neither). On very flat galaxies the unclipped ring could give the gradient the wrong sign.
+  See [Per-isophote fitting loop](03-algorithm.md#per-isophote-fitting-loop).
+- **Multi-band errors.** Each band's error now comes from that band's own noise (its variance
+  map, or the scatter about its own harmonic fit), not from one value pooled over the bands.
+  Band weights are relative: multiplying them all by one factor changes no error, and
+  `per_band_count` normalization no longer inflates the errors. With `loose_validity=True`
+  and no variance maps the intensity errors are no longer zero. A band that loose validity
+  drops from a ring's solve no longer enters the pooled gradient, so it no longer moves the
+  geometry step, the `maxgerr` test or the LSB lock on that ring. See
+  [Error model](10-multiband.md#error-model-160) and
+  [Joint gradient weighting](10-multiband.md#joint-gradient-weighting).
+- **Multi-band rings with a fixed shape.** When the centre, ellipticity and position angle are
+  all fixed (by the user or by the automatic LSB lock), each band reports what a single-band
+  fit of that band reports on the same ellipse. The opt-in raw-units solve
+  (`geometry_parameterized_solve=False`) now warns when the bands' intensities at the first
+  accepted ring differ by more than a factor of 30. See
+  [Rings whose shape is fully fixed](10-multiband.md#rings-whose-shape-is-fully-fixed-160-decision-4).
+- **The `sigma_bg` floor.** When `sigma_bg` is set (it is off by default), the ring's scatter
+  is floored at `sigma_bg` in the convergence test (before, at `sigma_bg / sqrt(N)`, which a
+  ring's scatter rarely fell below). Without a variance map the floor now also applies to
+  `intens_err`, `intens_err_with_geometry`, the geometry errors and the higher-harmonic
+  errors of in-loop ISOFIT; the default higher-harmonic errors (`a3_err`, `b4_err`, ...) are
+  not floored. See [Fitting control](02-configuration-reference.md#3-fitting-control).
+- **Stricter configuration.** An unknown option name is an error (a misspelt option used to be
+  dropped without a word), and setting a field after construction is checked like passing it
+  to the constructor. Harmonic orders must be unique, and `x0`, `y0`, `pa`, `minsma` and
+  `maxsma` must be finite (an infinite `maxsma` never ended the outward growth). The fit checks its configuration again when it starts, so a value set
+  through `model_copy(update=...)`, which skips every check, is refused like any other. Files
+  written by older versions still load; a saved configuration that no longer validates loads
+  as `config=None` with a `UserWarning` (it was only logged). See
+  [Configuration overview](02-configuration-reference.md#overview).
+- **Input checks.** `+inf` and `-inf` pixels are treated as bad pixels like `NaN`; integer
+  images are fitted as float64; a boolean image is refused (it is a mask), and so is anything
+  but a 2-D image (a list of images, a cube); any non-zero mask value marks a bad pixel (a float mask of 0.3 used to count as good); a NumPy masked array
+  brings its own mask. See [Basic fit workflow](#basic-fit-workflow).
+- **Masked pixels.** The values under the mask no longer enter the fit: a masked pixel is read
+  as a `NaN` pixel, and a sample is dropped when any pixel of its 2 x 2 bilinear footprint is
+  masked (single-band tested the nearest pixel only). Before, a cubic read was built over the
+  masked values, so a saturated star under the mask still pulled nearby rings. Every fit with
+  a mask changes slightly near the mask edges; fits without a mask are unchanged. A fit with
+  a mask takes longer, mostly for the fill under the mask, which picks the nearest unmasked
+  pixel by city-block distance: 15 % on 12 masked SGA-2020 cutouts with the default cubic
+  read, 5 % with bilinear reads and 24 % for the two-band SGA fits (median of five
+  alternating runs against the code before this change,
+  `outputs/benchmark_prepaper_fixes/u7/timing_taxicab_summary.out`). See
+  [Basic fit workflow](#basic-fit-workflow).
+- **Forced photometry.** A ring needs at least 6 usable samples (stop code 3 and
+  `valid=False` otherwise), reports the same average as a free fit, clips with `sclip_low` and
+  `sclip_high` like a free fit, and `integrator='adaptive'` now warns that it is treated as
+  the mean. In multi-band forced photometry a band with fewer than 6 samples on a ring is
+  `NaN` there while the other bands are measured. The debug column `nflag` of a forced row
+  counts the samples clipping removed (it was always 0), and multi-band forced rows carry
+  `ndata` and `nflag` without `debug=True`. See
+  [Template-based forced photometry](#template-based-forced-photometry).
+- **Moment rescue.** When every start of the first ring has failed, the fit tries once more
+  from the shape of the image's second moments. It rescues very flat galaxies; a fit that
+  succeeds without it is unchanged. Like the retries, it keeps a fixed ellipticity or position
+  angle (before 1.6.0 the retries perturbed them). See
+  [First isophote robustness](#first-isophote-robustness).
+- **Multi-band first iteration.** The first iteration of every ring now solves for geometry
+  steps, as the later ones do. It solved for one harmonic amplitude in raw flux units shared
+  by all bands, which on a clipped ring leaked a bright band's harmonics into a much fainter
+  band's intensity whenever that iteration was the one reported (394 times the truth at a
+  flux ratio of 10^6 in the review's test). On a 57-ring two-band fit it costs 1.6 % without
+  variance maps and 10.2 % with them (one extra gradient measurement per ring). See
+  [Geometry-parameterised solve](10-multiband.md#geometry-parameterised-solve-default-since-2026-08-15).
+- **Rings that are not measurements.** A ring whose harmonic solve is singular now ends with
+  stop code 3, single- and multi-band; before, its placeholder zero harmonics passed the
+  convergence test and the ring was reported as converged. A singular in-loop ISOFIT solve
+  falls back to the five-term fit for that iteration. See
+  [Stop codes](#stop-codes-canonical-reference).
+- **Geometry errors in small flux units.** The errors of `x0`, `y0`, `eps` and `pa` are no
+  longer set to zero when the image is in very small flux units: they were withheld below a
+  fixed gradient of `1e-10` (in image units per pixel), which an image scaled down far enough
+  reaches on real rings. Now only a zero or non-finite gradient withholds them. See
+  [Per-isophote fields](#per-isophote-fields-always-present).
+- **Aperture sums.** `tflux_e`, `tflux_c`, `npix_e` and `npix_c` leave out pixels that are
+  not finite, as they leave out masked ones. See
+  [Photometry outputs](#photometry-outputs).
+- **Saved multi-band results and plots.** `harmonics_shared` is saved with a multi-band
+  result and read back from the file, and forced multi-band photometry saves `False`.
+  Before, a forced result reloaded from a file could be read as shared, and the QA plot then
+  normalized its already normalized harmonics a second time. `plot_qa_summary_mb` refuses
+  `sb_zeropoint` without `pixel_scale_arcsec` and the reverse, as the single-band plotters
+  do. See [Output schema](10-multiband.md#output-schema-schema-1).
+- **Small fixes.** The command line accepts an empty YAML configuration file together with
+  options such as `--x0`. The multi-band central row reports `NaN` aperture sums and zero
+  pixel counts under `full_photometry=True`, like every ring row. A one-band
+  `IsosterConfigMB` accepts the median integrator and the median LSB lock (a one-band call
+  is fitted by single-band isoster); with two or more bands they are still refused. See
+  [Command line](#command-line) and [Multi-band](10-multiband.md).
 
 ## Basic Fit Workflow
 
@@ -46,6 +184,27 @@ config = IsosterConfig(
 results = fit_image(image, mask=None, config=config)
 isophote_results_to_fits(results, "outputs/m51_isophotes.fits")
 ```
+
+What `fit_image` and `fit_image_multiband` accept (1.6.0):
+
+- The image must be 2-D. A list is read as an array; integer pixels are fitted as
+  float64 (off-image samples of an integer image used to read as 0). `+inf` and `-inf`
+  pixels are bad pixels, like `NaN`. The caller's array is never changed.
+- The mask must have the image's shape. Any non-zero value is a bad pixel, in boolean,
+  integer and float masks alike (a float mask of 0.3 used to count as good).
+- A NumPy masked array brings its mask: it is merged with `mask`.
+- A boolean image is refused with a `TypeError`: it is almost always a mask passed in the
+  image's place. Use `.astype(float)` if 0/1 pixel values are really meant.
+- Pixel values under the mask enter no part of the fit (1.6.0). A masked pixel is read as a
+  `NaN` pixel: the cubic read is built with it replaced by its nearest unmasked neighbour,
+  and a sample is dropped when any of the 2 x 2 pixels a bilinear read would blend at its
+  position is masked, in single-band and multi-band alike. Before, a cubic read was built
+  over the masked values themselves (a saturated star under the mask moved a nearby ring by
+  658 error bars in the review's test) and a bilinear read blended them into samples whose
+  nearest pixel was good; a masked array's default fill value of 1e20 made the fit fail.
+  Variance-map values under the mask are not read either: they are set to `NaN` without a
+  check, so a negative or `NaN` variance there no longer triggers the invalid-variance
+  warning.
 
 ### Command Line
 
@@ -103,9 +262,16 @@ template = [
 results = fit_image(image, mask=mask, config=config, template=template)
 ```
 
-Forced mode treats `integrator='adaptive'` as `'mean'`, ignores `sclip_low`/`sclip_high`
-and `fflag`, and with a variance map reports the inverse-variance weighted mean whatever
-the integrator.
+Forced mode treats `integrator='adaptive'` as `'mean'` (with a warning since 1.6.0) and
+ignores `fflag`. It clips the samples as a free fit does, `sclip_low`/`sclip_high`
+included (1.6.0; before, forced mode applied the symmetric `sclip` to both sides, so with
+asymmetric thresholds forced and free fits of the same ellipse differed), counts the clipped
+samples in the debug column `nflag` (it was always 0), and reports the same average of the
+clipped samples as a free fit (1.6.0; before, with a variance map, the inverse-variance
+weighted mean whatever the integrator). A ring with fewer than 6 samples gets stop code 3
+and `valid=False`. In multi-band forced photometry a band with fewer than 6 samples on a
+ring is reported as `NaN` on that ring while the other bands are measured; when every band
+is short the ring gets stop code 3 (see `docs/10-multiband.md`).
 
 #### Higher harmonics in forced mode
 
@@ -113,10 +279,13 @@ With `compute_deviations=True`, forced photometry measures `a_n` / `b_n` on
 each fixed ring, exactly as regular fitting does after convergence. The
 geometry is not fitted, but the harmonic solve and its Bender normalization by
 `sma * |dI/da|` are the same, so forced and regular values are directly
-comparable. They agree exactly on the same ellipse only with
-`use_lazy_gradient=False`; with the default lazy gradient the regular fit may
-normalize by a gradient reused from an earlier iteration (measured difference
-on one test ring: 0.7 %). One rule differs: a regular fit stores 0.0 for the
+comparable. Since 1.4.0 both divide by the centred gradient `grad_harmonic`,
+measured once on the reported ellipse, so the lazy gradient no longer enters:
+on a Sersic mock with a planted `b4` (57 rings, 1.6.0) free and forced values
+agree to 8.6e-12 relative with the default `use_lazy_gradient=True` and to
+8.3e-12 with `False`. (The 0.7 % difference quoted here before belonged to
+1.3.x, when the regular fit normalized by a gradient that the lazy update could
+have reused from an earlier iteration.) One rule differs: a regular fit stores 0.0 for the
 harmonics of a ring whose stop code is not 0 or 2, or whose relative gradient
 error exceeds `maxgerr`; forced mode does not apply that rule and reports the
 measured value.
@@ -302,7 +471,7 @@ Compatibility:
 
 ### Sampling and Stability
 
-- `use_eccentric_anomaly=True`: harmonics are fitted in `psi`, and the geometry update consumes those `psi`-basis coefficients **directly** — there is no conversion back to `phi`. That is correct rather than approximate, because the Jedrzejewski corrections are themselves derived from an eccentric-anomaly parametrisation (see [`03-algorithm.md`](03-algorithm.md)).
+- `use_eccentric_anomaly=True`: harmonics are fitted in `psi`, and the geometry update consumes those `psi`-basis coefficients **directly** — there is no conversion back to `phi`. That is correct rather than approximate, because the Jedrzejewski corrections are themselves derived from an eccentric-anomaly parametrisation (see [`03-algorithm.md`](03-algorithm.md)). **Recommended for edge-on and other very flat galaxies** (see [Very flat (edge-on) galaxies](#very-flat-edge-on-galaxies)).
 - `permissive_geometry=True`: allows geometry propagation through weaker gradient diagnostics.
 - `maxgerr`: controls tolerance for gradient relative error checks.
 
@@ -315,19 +484,42 @@ Compatibility:
 ### First Isophote Robustness
 
 When the first isophote at `sma0` fails and cannot be recovered, the fit returns only the central
-pixel, with a `FIRST_FEW_ISOPHOTE_FAILURE` `RuntimeWarning`. Two config options make this less likely:
+pixel, with a `FIRST_FEW_ISOPHOTE_FAILURE` `RuntimeWarning`. Three steps make this less likely,
+in this order:
 
 - `max_retry_first_isophote` (default `3`; `0` disables; at most 10 are used): number of retry attempts with
-  perturbed `sma0` and initial geometry (`eps`, `pa`). Each attempt tries a different
+  perturbed `sma0` and initial geometry (`eps`, `pa`; a fixed one is left at its value since
+  1.6.0, it was perturbed and then held at the perturbed value). Each attempt tries a different
   combination from a fixed schedule to find an acceptable starting isophote. Because
   retries only run when the first isophote fails, the default adds near-zero overhead
   when it already succeeds. Set to `5` for robust batch processing.
-- `first_isophote_fail_count` (default `3`): how many consecutive initial isophotes must
-  all fail before a `FIRST_FEW_ISOPHOTE_FAILURE` warning is emitted.
+- `first_isophote_fail_count` (default `3`): the first isophote and the next
+  `first_isophote_fail_count - 1` growth steps are tried from the starting geometry; all of
+  them must fail before the fit is declared a failure.
+- **Moment rescue** (1.6.0): when all of the above failed, the first ring is refitted from the
+  shape of the image's second moments around the starting centre, at `sma0` and then at
+  `2 * sma0` (not beyond `maxsma`). It recovers very flat galaxies, whose first ring fails
+  from a round start (next section). It runs only after every other attempt has failed, so a
+  fit that succeeds without it is unchanged, bit for bit. It is part of the retries:
+  `max_retry_first_isophote = 0` turns it off too. Like the retries, it keeps a fixed
+  ellipticity or position angle (`fix_eps`, `fix_pa`) at its configured value and takes only
+  the free one from the moments; with both fixed it does not run. When it supplies the first ring, a
+  `FIRST_ISOPHOTE_MOMENT_RESCUE` `RuntimeWarning` gives the shape it started from, and
+  `result["first_isophote_moment_rescue"]` is `True`.
 
-When a failure is detected, the result dict contains:
-- `result["first_isophote_failure"]` = `True`
-- `result["first_isophote_retry_log"]` (list of attempt dicts, only when retries were attempted)
+  The rescue does not check that the source is a galaxy: it fits whatever elongated light
+  sits at the starting centre. On images with no galaxy it fitted a satellite trail through
+  the centre (45 good rings, median eps 0.950) and a cosmic-ray track (43 good rings, eps
+  0.949); pure noise, a flat image and a sky gradient still fail, and so do a half-masked
+  thin galaxy and a start 8 px off its centre. In batch runs, inspect or reject every fit with
+  `first_isophote_moment_rescue = True` (`outputs/benchmark_prepaper_fixes/u7/item9/rescue_attack.log`).
+
+The result dict records what happened:
+- `result["first_isophote_failure"]` = `True` when every attempt failed
+- `result["first_isophote_moment_rescue"]` = `True` when the moment rescue supplied the first ring
+- `result["first_isophote_retry_log"]` (list of attempt dicts, only when retries were
+  attempted; moment-rescue attempts carry `method="second_moments"`, and `eps`, `pa` and
+  `stop_code` are `None` where the moments were undefined)
 
 ```python
 config = IsosterConfig(sma0=10.0, max_retry_first_isophote=5)
@@ -335,7 +527,51 @@ result = fit_image(image, mask=None, config=config)
 
 if result.get("first_isophote_failure"):
     print("First isophote fitting failed — check sma0 and initial geometry")
+elif result.get("first_isophote_moment_rescue"):
+    print("First isophote found from the image moments — check the inner profile")
 ```
+
+### Very flat (edge-on) galaxies
+
+**Why the first ring failed.** With the default start (`eps=0.2`, `pa=0`), the first ring of a
+galaxy with ellipticity 0.7 or more usually ended with stop code −1 after two iterations,
+before the geometry update could walk to the right shape. The gradient error is estimated from
+the scatter of the ring's own samples; on a trial ellipse much rounder than the galaxy that
+scatter is the galaxy crossing the ring, not noise, so the test measures how wrong the trial
+shape is. A variance map replaces the scatter with the pixel noise and largely removes the
+failure; so does a starting `eps` and `pa` close to the galaxy's. Since 1.6.0 the moment
+rescue does it without either. On 288 synthetic flat galaxies (ellipticity 0.6–0.95, four
+profile types) fitted without a variance map, first-ring failures fell from 208 to 0 and good
+fits rose from 77 to 284; on 8 real edge-on disks failures fell from 4 to 0, and on the 20
+flattest SGA-2020 galaxies in the local sample from 3 to 0. Fits of 240 normal galaxies are
+identical ring for ring. The study and the numbers are in
+`docs/publication/reference/2026-12-04-edge-on-isophotes.md`.
+
+**Use eccentric-anomaly sampling** (`use_eccentric_anomaly=True`). Real edge-on isophotes are
+not ellipses (a round bulge plus a thin disk), and the ellipticity reported for them depends on
+how the samples are spread around the ring. Uniform in polar angle (the default), the samples
+crowd onto the minor axis, so the fit follows the rounder inner light. On 8 real edge-on disks
+(SGA-2020 catalogue ellipticity 0.79–0.88) the median |eps − catalogue| at 0.3–0.7 of the
+catalogue radius is 0.096 with the default sampling and 0.025 with eccentric anomaly. It is
+not the default because it also changes the fits of normal galaxies, which are fine as they
+are.
+
+**Rings thinner than a pixel.** A ring whose minor axis `sma * (1 - eps)` is below 1 pixel
+cannot resolve the light across the disk: its samples near the minor axis average disk and
+sky, and the fit is pulled round. On synthetic thin disks fitted from the true shape with the
+default sampling, eps is low by 0.210–0.258 where the minor axis is below 0.5 px and by
+0.014–0.042 at 0.5–1 px. Such
+rows carry `minor_axis_below_one_pixel = True` (every row, single- and multi-band, also in
+forced photometry). Leave them out of shape measurements; their intensities are still the
+average light on that ellipse.
+
+**Other things to know.** The PSF rounds the inner isophotes of a thin disk; that is in the
+image, not a fitting error. Major- and minor-axis cuts (averaging the light in strips along
+the fitted major and minor axes and reading the radius where each reaches an isophote's
+intensity, as AstroPhot offers) are a complementary measure of an edge-on disk's flattening:
+they need no iteration and cannot fail, and on the real edge-ons they sit close to the
+catalogue axis ratio, but they describe the extent along the two axes, not the best-fitting
+ellipse. isoster does not provide them.
 
 ### Photometry Outputs
 
@@ -426,8 +662,9 @@ loaded = isophote_results_from_asdf('galaxy.asdf')
 |-----|------|----------------|-------------|
 | `isophotes` | list[dict] | Yes | Per-isophote results, sorted by ascending SMA |
 | `config` | `IsosterConfig` | Yes | The configuration object used for the fit |
-| `first_isophote_failure` | bool | Only when `True` | First N isophotes all failed (see [First Isophote Robustness](#first-isophote-robustness)) |
-| `first_isophote_retry_log` | list[dict] | Only when retries ran | Detailed log of retry attempts when `max_retry_first_isophote > 0` |
+| `first_isophote_failure` | bool | Only when `True` | First N isophotes all failed, and the moment rescue too (see [First Isophote Robustness](#first-isophote-robustness)) |
+| `first_isophote_moment_rescue` | bool | Only when `True` | The first ring was fitted from the image's second moments after every other attempt failed (1.6.0) |
+| `first_isophote_retry_log` | list[dict] | Only when retries ran | Detailed log of retry attempts when `max_retry_first_isophote > 0`; moment-rescue attempts carry `method="second_moments"` |
 | `sampling_switch_sma` | float or None | Only when `sampling_interpolation="cubic"` (the default) | Radius at which the optional noise-driven switch from cubic to bilinear ring reads fired; `None` when the switch is off or never fired. In forced mode, the value carried by the template |
 | `lsb_auto_lock` | bool | Only when `lsb_auto_lock=True` | Echoes that automatic LSB geometry lock was used |
 | `lsb_auto_lock_sma` | float or None | Only when `lsb_auto_lock=True` | SMA at which the lock committed; `None` if the detector never triggered |
@@ -437,7 +674,7 @@ loaded = isophote_results_from_asdf('galaxy.asdf')
 
 ### Per-Isophote Fields: Always Present
 
-These fields are included in every isophote dict regardless of configuration, with two exceptions: the central-pixel row has no `use_eccentric_anomaly`, and a ring that stops with code 1 before any iteration completed carries only the geometry, `intens`, `rms`, `intens_err` (all `NaN`), the aperture fields, `stop_code` and `niter`.
+These fields are included in every isophote dict regardless of configuration, with two exceptions: the central-pixel row has no `use_eccentric_anomaly`, and a ring that stops with code 1 before any iteration completed carries only the geometry, `intens`, `rms`, `intens_err`, `intens_err_with_geometry` (all `NaN`), `usable_fraction`, the aperture fields, `stop_code`, `niter` and `minor_axis_below_one_pixel` (with `debug=True` also the debug columns, all `NaN` except `ndata` and `nflag`).
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -446,9 +683,11 @@ These fields are included in every isophote dict regardless of configuration, wi
 | `y0` | float | Center y-coordinate (pixels) |
 | `eps` | float | Ellipticity (0 ≤ eps < 1) |
 | `pa` | float | Position angle (radians, 0 ≤ pa < π) |
-| `intens` | float | Mean (or median) intensity along the ellipse |
+| `intens` | float | Average of the samples left after clipping: the mean (inverse-variance weighted with a variance map) or, with `integrator='median'`, the median (1.6.0; the constant term of the harmonic fit before, now `intens_fit_intercept` in the debug output) |
 | `rms` | float | RMS scatter of intensity residuals |
-| `intens_err` | float | Intensity uncertainty (rms/√N, or WLS propagated error) |
+| `intens_err` | float | Intensity uncertainty: rms/√N without a variance map (×√(π/2) for the median; rms floored at `sigma_bg` when that is set), the error of the weighted mean `1/√(Σ 1/σ²)` with one (the median's own error under the median integrator) |
+| `intens_err_with_geometry` | float | Error of `intens` at fixed sma that matches its actual scatter over noise draws (1.6.0). It adds what `intens_err` leaves out: neighbouring samples share pixels through the interpolation, and the ellipse is refitted to the same noise. Use it for error bars on a profile; see "Which intensity error to use" below. Fixed-geometry part only in forced photometry and when the geometry is fixed or locked; `NaN` with fewer than six samples, and on the central pixel without a variance map |
+| `usable_fraction` | float | Share of the ring behind `intens` (1.6.0): samples kept after masking, the image edge and clipping over the `max(64, int(2π·sma))` sample positions of the full ring. Clipped samples count as unusable. 1.0 (or 0.0 when unusable) for the central pixel |
 | `x0_err` | float | Center x uncertainty (0.0 when `compute_errors=False`) |
 | `y0_err` | float | Center y uncertainty (0.0 when `compute_errors=False`) |
 | `eps_err` | float | Ellipticity uncertainty (0.0 when `compute_errors=False`) |
@@ -460,12 +699,35 @@ These fields are included in every isophote dict regardless of configuration, wi
 | `stop_code` | int | Fitting termination status (see [Stop Codes](#stop-codes-canonical-reference)) |
 | `niter` | int | Number of iterations performed |
 | `use_eccentric_anomaly` | bool | Whether eccentric anomaly sampling was used |
+| `minor_axis_below_one_pixel` | bool | `sma * (1 - eps) < 1` px (1.6.0): the ring is too thin to resolve the light across its minor axis, and its eps is biased low (see [Very flat (edge-on) galaxies](#very-flat-edge-on-galaxies)). Always `True` on the central pixel; `False` where eps is `NaN` |
 
 The central pixel (sma=0) and every forced-photometry row additionally include:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `valid` | bool | Central pixel: whether it is unmasked, finite and within image bounds. Forced row: whether the ring had any usable sample |
+| `valid` | bool | Central pixel: whether it is unmasked, finite and within image bounds. Forced row: whether the ring had at least 6 usable samples (1.6.0; any usable sample before) |
+
+The central pixel is the image value at the pixel nearest the centre of the innermost accepted ring (stop code 0, 1 or 2, or any ring with `permissive_geometry=True`; 1.6.0; before, the pixel under the starting centre), or at the given centre with `fix_center=True`. Its `x0` and `y0` say which pixel was read.
+
+#### Which intensity error to use
+
+`intens_err` is the photutils error: the scatter of the ring's samples divided by √N, or the error of the weighted mean of a variance map. It assumes that the samples are independent and that the ellipse is known. Neither holds. Neighbouring samples are less than a pixel apart and blend the same pixels, and the fit moves the ellipse in response to the same noise that moves the average. Over 200 noise draws of a Sersic mock, `intens_err` is 0.36–0.57 of the actual scatter of `intens` at fixed sma on complete, star-masked and edge-cut rings, 0.16–0.26 with a quarter of the image masked and 0.05–0.08 with half masked. `intens_err_with_geometry` is 1.02–1.19 of it in all those cases, for bilinear and cubic reads, the mean and the median, with and without a variance map (`docs/03-algorithm.md`, "Intensity error with the geometry refit").
+
+- For error bars on a surface-brightness profile, and for anything that compares rings or galaxies, use `intens_err_with_geometry`.
+- Use `intens_err` to compare with photutils or IRAF `ellipse`, which report it.
+- The two differ most on masked rings, where the fitted centre is poorly constrained.
+- The QA figures (`plot_qa_summary`, `plot_qa_summary_extended`, `plot_comparison_qa_figure`, `plot_qa_summary_mb`) draw `intens_err` (`intens_err_<b>`) as the error bars of the surface-brightness panel; plot `intens_err_with_geometry` yourself for a publication figure.
+
+Without a variance map the noise level comes from the ring's own residuals, so unresolved structure (a steep core, bars, arms) counts as noise: the error is then too large, not too small. Correlated pixel noise, as in resampled coadds, is not modelled and makes both columns too small.
+
+Where `intens_err_with_geometry` is too large (60 noise draws per case, 1.6.0; `outputs/benchmark_prepaper_fixes/u7/item9/`):
+
+- **Rings inside about 3 px.** The geometry part assumes a converged, well-constrained ellipse, which a ring of a few pixels is not. Without a variance map it reads up to 8.09 times the actual scatter with cubic reads (sma 1.5) and 61.4 times with bilinear reads (sma 0.5); the median over rings below 3 px is 43 times on a 201-px Sersic mock, and 17 times with half the image masked and the median integrator.
+- **Edge-cut rings.** On a galaxy cut by the image edge, the ratio grows outward from 1.10–1.15 at sma 21–26 to 4.43 and 10.2 at sma 38 and 42 with in-loop ISOFIT harmonics, and to 1.66 at sma 42 with the default fit.
+- **Thin galaxies in eccentric anomaly** (eps 0.8): 3.98 times at the median over sma 3–30.
+- **Median integrator with half the image masked**: 1.65 times beyond sma 30.
+
+In all these cases the column errs on the large side (conservative), not the small side.
 
 ### Per-Isophote Fields: Higher-Order Harmonics
 
@@ -482,7 +744,7 @@ With the default `harmonic_orders=[3, 4]`, this produces: `a3`, `b3`, `a3_err`, 
 
 **When a value is 0.0.** In regular fitting, harmonics are reported only for rings with stop code 0 or 2 whose relative gradient error is within `maxgerr` (1.2.0); every other ring, and the central pixel, stores 0.0 for `a{n}`, `b{n}` and their errors. A measured harmonic never has a zero error, so the error columns tell the two apart. With `simultaneous_harmonics=True` and `isofit_mode='original'` the columns are filled only when `compute_deviations=True`. The values are measured on the samples and gradient of the best iteration, the one whose geometry and intensity the ring reports (1.2.4). Forced photometry uses `NaN`, not 0.0, for an unmeasured harmonic and does not apply the `maxgerr` rule.
 
-**Normalization convention.** Stored `a{n}`/`b{n}` are the raw harmonic amplitudes divided by `sma × |gradient|` (absolute value of the radial intensity gradient), making them dimensionless fractional-radius perturbations. This coincides with the Bender et al. form `-A_n/(a · dI/da)` whenever the gradient is negative (the normal case of an outward-declining profile); on rare positive-gradient rows (e.g. in the LSB regime) the stored values keep the absolute-value normalization and so differ from the Bender form in sign. Since 1.4.0 the gradient of this division is measured for the purpose: a centred difference between the rings at `sma / (1 + astep)` and `sma * (1 + astep)` on the reported ellipse (debug column `grad_harmonic`), not the fit's own one-sided gradient (`grad`). Up to 1.3.0, and in photutils and IRAF `ellipse`, the one-sided gradient is used, which is too shallow on a profile that flattens outward: the harmonics came out 13 % too large at the effective radius of a de Vaucouleurs profile and more further out. isoster's values are therefore smaller than photutils' on the same image, by `grad / grad_harmonic` per ring (no fixed factor). A ring whose harmonic gradient cannot be measured stores 0.0 (free fit) or `NaN` (forced photometry). Multi-band fits still use the one-sided gradient. See "Gradient of the harmonic normalization" in the algorithm notes.
+**Normalization convention.** Stored `a{n}`/`b{n}` are the raw harmonic amplitudes divided by `sma × |gradient|` (absolute value of the radial intensity gradient), making them dimensionless fractional-radius perturbations. This coincides with the Bender et al. form `-A_n/(a · dI/da)` because the gradient is always negative where harmonics are stored: since 1.4.0 a ring whose harmonic gradient is not a finite negative number (for example a rising profile in the LSB regime) stores no harmonics (0.0 in a free fit, `NaN` in forced photometry), so no stored value has the opposite sign to the Bender form. Since 1.4.0 the gradient of this division is measured for the purpose: a centred difference between the rings at `sma / (1 + astep)` and `sma * (1 + astep)` on the reported ellipse (debug column `grad_harmonic`), not the fit's own one-sided gradient (`grad`). Up to 1.3.0, and in photutils and IRAF `ellipse`, the one-sided gradient is used, which is too shallow on a profile that flattens outward: the harmonics came out 13 % too large at the effective radius of a de Vaucouleurs profile and more further out. isoster's values are therefore smaller than photutils' on the same image, by `grad / grad_harmonic` per ring (no fixed factor). A ring whose harmonic gradient cannot be measured stores 0.0 (free fit) or `NaN` (forced photometry). Multi-band fits do the same per band since 1.5.0 (debug column `grad_harmonic_<b>`; see [Multi-band](10-multiband.md)). See "Gradient of the harmonic normalization" in the algorithm notes.
 
 ### Per-Isophote Fields: Curve of Growth
 
@@ -495,6 +757,7 @@ Present only when `compute_cog=True` (regular fitting mode only).
 | `area_annulus` | float | Area this ring adds beyond the largest ellipse inside it (never negative) |
 | `flag_cross` | bool | True when the previous (inner) isophote is not entirely inside this one: the two ellipses intersect, or do not enclose one another. Computed from centre, ellipticity and position angle. A diagnostic of the fitted rings; it does not constrain the fit. |
 | `flag_negative_area` | bool | The ellipse area decreases from the previous ring to this one (geometry divergence indicator) |
+| `flag_cog_interpolated` | bool | The ring had no finite intensity; the curve used one interpolated in SMA between its measured neighbours, or, for a ring inside the first measured ring (a masked central pixel, a failed inner ring), that ring's intensity, a flat core (1.6.0). Rings beyond the last measured ring stay `NaN` and are not flagged |
 
 ### Per-Isophote Fields: Automatic LSB Geometry Lock
 
@@ -513,6 +776,8 @@ Present only when `debug=True`. Enabling debug mode also populates the `tflux_*`
 |-------|------|-------------|
 | `ndata` | int | Number of valid (unmasked, unclipped) sample points |
 | `nflag` | int | Number of sigma-clipped sample points (masked points are removed before counting) |
+| `intens_err_fixed_geometry` | float | The part of `intens_err_with_geometry` that remains when the ellipse is held fixed: shared pixels only (1.6.0) |
+| `intens_fit_intercept` | float | Constant term `I0` of the harmonic fit of the reported iteration (the reported `intens` before 1.6.0); equals `intens` on a complete ring under OLS, extrapolates over the missing arc on a partial one. NaN for the central pixel and forced rows |
 | `grad` | float | Radial intensity gradient dI/da used by the fit (one-sided, outward) |
 | `grad_error` | float | Gradient uncertainty |
 | `grad_r_error` | float | Relative gradient error (grad_error / |grad|) |
@@ -579,15 +844,30 @@ This section is the canonical stop-code reference for the current `isoster` impl
 | `0` | Success | Converged fit, or successful forced extraction | Keep |
 | `1` | Too many sigma-clipped samples | `actual_points < total_points * (1.0 - fflag)`, both counted after masked samples are removed | Mask the contaminant or adjust clipping; treat cautiously |
 | `2` | Max-iteration fallback | Reached `maxit` without convergence criterion | Keep with caution; geometry is best-so-far |
-| `3` | Too few points | `< 6` valid points for harmonic fit | Discard this radius |
+| `3` | Ran out of usable samples | An iteration kept `< 6` samples after masking, the image edge and clipping, or its harmonic solve was singular (1.6.0); the ring stops there. The code says how the ring ended, not that the reported row is short of samples: see the note below | Discard this radius |
 | `-1` | Gradient failure | Gradient checks fail (or zero gradient) | Treat as boundary/failure |
 
 ### Notes by Path
 
 - Regular mode (`fit_isophote`) emits `0`, `1`, `2`, `3`, `-1`.
+- **What a code-3 row reports** (C18, 1.6.0). The trial ellipse of a later iteration can
+  walk into a mask or off the image after an earlier iteration had become the best one.
+  The row then reports that earlier iteration: a finite `intens`, its own `ndata` (at
+  least 6; debug output) and `usable_fraction`. Without such an iteration the row is NaN,
+  and its `usable_fraction` is the share of the ring that was usable when the ring
+  stopped. Measured on single-band Sersic mocks whose rings run into masks or the image
+  edge (`outputs/benchmark_prepaper_fixes/u3/e_stop3_quality.py`, 197 code-3 rows with an
+  intensity), these rows lie a median 7.4 % from the true intensity (converged rows 0.71 %,
+  code-2 rows at similar radii 12.3 %) and a median 238 error bars away (converged rows
+  7.0): their geometry is a snapshot of a fit that was still moving and their `intens_err`
+  does not know it. The label was therefore kept as a failure code; it is not one of the
+  acceptable codes that seed the next ring.
 - In regular `fit_image` growth, stop codes `0`, `1`, and `2` are treated as acceptable for outward/inward propagation.
 - `fit_central_pixel` emits `0` for a usable center and `-1` for a masked, non-finite or out-of-image center.
-- Forced extraction (`extract_forced_photometry`) emits `0` or `3`.
+- Forced extraction (`extract_forced_photometry`) emits `0` or `3`. Since 1.6.0 it applies
+  the free fit's rule: fewer than six usable samples after clipping give `3` and
+  `valid=False`; the ring's statistic is still reported, its harmonics are `NaN`, and a
+  single sample has `intens_err=NaN`.
 
 ### Gradient-Failure Detail (`-1`)
 

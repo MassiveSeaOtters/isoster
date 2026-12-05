@@ -1,5 +1,6 @@
 import json
 import logging
+import warnings
 
 import numpy as np
 from astropy.io import fits
@@ -48,8 +49,13 @@ def _parse_config_hdu(hdu):
 
     try:
         return IsosterConfig(**filtered)
-    except Exception:
-        logger.warning("Could not reconstruct IsosterConfig from FITS; returning None")
+    except Exception as exc:
+        warnings.warn(
+            f"The configuration saved in this FITS file does not validate with this version "
+            f"of isoster; result['config'] is None (the isophotes are read as saved): {exc}",
+            UserWarning,
+            stacklevel=2,
+        )
         return None
 
 
@@ -330,8 +336,13 @@ def isophote_results_from_asdf(filename):
         filtered = {k: v for k, v in config_dict.items() if k in known_fields}
         try:
             config = IsosterConfig(**filtered)
-        except Exception:
-            logger.warning("Could not reconstruct IsosterConfig from ASDF; returning None")
+        except Exception as exc:
+            warnings.warn(
+                f"The configuration saved in this ASDF file does not validate with this version "
+                f"of isoster; result['config'] is None (the isophotes are read as saved): {exc}",
+                UserWarning,
+                stacklevel=2,
+            )
 
     result = {"isophotes": clean_isophotes, "config": config}
     result.update(extra)

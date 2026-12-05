@@ -147,7 +147,7 @@ sense; the algorithm is correctly identifying that the fit
 attempt under the supplied starting conditions is unrecoverable.
 The §1.4.4 primitives do not change the algorithm's correctness
 criterion; they change the *recovery policy* when a single fit
-attempt fails. The right way to read the figure is therefore as a
+attempt fails. The right way to read the figure is therefore as
 a measurement of how far ISOSTER's recovery policy gets on the
 recoverable-failure subset of a real survey sample — *not* as a
 demonstration that ISOSTER's

@@ -18,12 +18,12 @@ forced photometry; otherwise the iterative pipeline runs.
 flowchart TD
     Start([fit_image]) --> Mode{"template<br/>provided?"}
     Mode -- yes --> Forced["Template forced photometry<br/>(reuse each template geometry)"]
-    Mode -- no --> Central[fit_central_pixel]
-    Central --> Anchor["Anchor isophote at sma0<br/>(fit_isophote)"]
+    Mode -- no --> Anchor["Anchor isophote at sma0<br/>(fit_isophote, retries,<br/>moment rescue)"]
     Anchor --> AnchorOK{"stop_code ∈<br/>{0, 1, 2}?"}
-    AnchorOK -- no --> FailExit["Return only<br/>central pixel result"]
+    AnchorOK -- no --> FailExit["Return only<br/>central pixel result<br/>(at the starting centre)"]
     AnchorOK -- yes --> Inward["Inward growth loop<br/>down to max(minsma, 0.5)"]
-    Inward --> Outward["Outward growth loop<br/>up to maxsma"]
+    Inward --> Central["fit_central_pixel (sma = 0)<br/>at the innermost accepted<br/>ring's centre"]
+    Central --> Outward["Outward growth loop<br/>up to maxsma"]
     Outward --> CoGChk{"compute_cog?<br/>(regular only)"}
     CoGChk -- yes --> CoG[Attach curve of growth]
     CoGChk -- no --> Sort
@@ -105,9 +105,10 @@ flowchart TD
 :class: note
 
 When `sigma_bg` is provided,
-`effective_rms = max(rms, sigma_bg / √N)` with `N` the number of
-surviving samples after masking and sigma clipping. This stops
-the solver
+`effective_rms = max(rms, sigma_bg)` (since 1.6.0; before, the floor
+was `sigma_bg / √N` with `N` the number of surviving samples, an
+error of the mean that a per-sample scatter rarely fell below). This
+stops the solver
 from chasing noise-induced asymmetries in LSB regions where
 `rms` can dip below the photon-noise limit.
 :::
@@ -235,7 +236,7 @@ residual-variance rescaling is needed.*
 |---|---|---|
 | Normal equations | `AᵀA x = Aᵀy` | `AᵀWA x = AᵀWy` |
 | Parameter covariance | `(AᵀA)⁻¹ · σ²_res` | `(AᵀWA)⁻¹` |
-| Intensity error | `rms / √N` | `√[(AᵀWA)⁻¹]₀₀` (fit covariance; forced photometry uses the exact `1/√Σ σᵢ⁻²`) |
+| Intensity error (`intens_err`) | `rms / √N` | `1/√Σ σᵢ⁻²`, the error of the weighted mean of the clipped samples (1.6.0; before, a free fit reported `√[(AᵀWA)⁻¹]₀₀` of the harmonic fit) |
 | Gradient error | scatter-based | `√(Var(mean_c) + Var(mean_g)) / Δr` with `Var(mean) = 1/Σ σᵢ⁻²` |
 
 :::{admonition} What WLS buys you

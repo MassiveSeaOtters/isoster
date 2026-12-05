@@ -377,11 +377,19 @@ Observations:
 | A_ea         |        2.2 |       0.37 |
 | A_isofit     |        2.3 |       0.38 |
 
-Observations:
+Observations (code older than 1.3.0, exact version not recorded; the
+timings are not archived, so they have no source to check against):
 
 - `lsb_auto_lock` itself adds ~5% runtime.
 - `use_eccentric_anomaly=True` adds ~5-10%.
 - `simultaneous_harmonics=True` adds ~10-20%.
+
+These overheads predate the compiled ring iteration of 1.4.1, which
+speeds up the default polar-angle fit but not eccentric-anomaly sampling
+or in-loop ISOFIT. On a bare fit the archived ratios to the default are
+1.02 (eccentric anomaly) and 1.31 (in-loop ISOFIT) on isoster 1.1.0, and
+1.60 and 2.06 re-timed on 1.5.3 (`docs/technical/1.4.1-eccentric-anomaly-isofit.md`,
+"Compute overhead"). None is measured on 1.6.0.
 
 ## 6. Implementation, file by file
 
@@ -538,7 +546,7 @@ regularization, single- and multi-band, with and without a variance
 map), that bright rings are not damped, and that the removed options
 raise.
 
-The full suite collects 1326 tests (5 deselected) as of 2026-12-01; regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
+The full suite collects 1870 tests (5 deselected, 1865 selected) as of 2026-12-04 (isoster 1.6.0); regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
 
 ## 7. Future work
 

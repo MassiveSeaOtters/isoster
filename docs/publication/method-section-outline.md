@@ -1,503 +1,600 @@
-# Detailed outline for the Isoster Methods section
+# Detailed outline for the isoster Method section
 
-> Note (2026-12-01): the outer regularization described here (inner reference, pull mode,
-> selector penalty) was replaced in isoster 1.3.0; see `docs/08-outer-regularization.md`.
+> Rewritten on 2026-12-04 for isoster 1.6.0 (branch `prepaper-fixes`) from the code;
+> replaces the 2026-08 version, which described pre-1.1.0 code.
 
-Date: 2026-08-11  
-Target: concise ApJ software/method paper  
-Status: outline only; no prose has been added to `manuscript.tex`
+Target: a concise ApJ software and method paper.
+Status: outline only. `docs/publication/latex/manuscript.tex` holds the Introduction and
+the timing-benchmark section (`sections/timing-benchmark.tex`); the Method section is not
+written.
+Companion: `docs/publication/method-code-consistency-audit.md` lists every method claim
+with its code, tests and status. Claim IDs in brackets below (for example [S3]) point to
+it; a claim marked `do not claim` there must not appear in the paper.
 
 ## Editorial principle
 
-The Methods section should explain the scientific estimator and the design
-choices that distinguish Isoster. It should not reproduce the user manual.
-Configuration names are useful only when they make an experiment reproducible.
-Long flag lists, file-column dictionaries, command examples, installation
-details, and roadmaps should remain in the online documentation or appendix.
+The Method section explains the estimator and the design choices that set isoster apart.
+It is not the user manual. Name a configuration option only when the name makes an
+experiment reproducible. Flag lists, column dictionaries, command examples, installation
+and roadmaps stay in the online documentation or an appendix.
 
-The central narrative is:
+The central narrative:
 
-> Isoster retains the interpretable harmonic estimator of classical
-> isophotal analysis, makes its repeated image operations efficient, propagates
-> survey variance information through the harmonic fit, and supplies explicit
-> safeguards and diagnostics for faint outskirts and batch processing.
+> isoster keeps the interpretable harmonic estimator of classical isophote analysis
+> (Jedrzejewski 1987), reads each trial ring in one compiled step so the repeated image
+> operations are cheap, uses a per-pixel variance map when one is given, reports what each
+> ring actually measured (its clipped-sample average, two error estimates, the usable share
+> of the ring), and offers optional, explicit safeguards for flat galaxies and faint
+> outskirts.
 
-This claim is strong but appropriately bounded. It does not assert that every
-optional feature is superior for every galaxy.
+This is bounded on purpose: it does not say every optional feature helps every galaxy.
+
+Numbers. The Method section quotes no benchmark numbers; it points to Section 3. Every
+number in Section 3 is to be produced by session B (the re-measurement on the final 1.6.0
+code after this branch is merged, from a frozen publication commit). The audit's
+"Evidence status" table says which existing numbers are current and which are stale.
 
 ## Recommended section architecture
 
 ### 2. Method
 
-Opening paragraph, approximately 100--150 words:
+Opening paragraph, about 100-150 words:
 
-- Define the input: background-subtracted image, Boolean bad-pixel mask,
-  initial ellipse geometry, and optional per-pixel variance map.
-- Define the output: a radial sequence of ellipse geometries, mean/median
-  intensities and uncertainties, higher-order deviations, quality states, and
-  optional cumulative photometry.
-- State that the implementation follows the classical harmonic correction
-  framework but changes how samples are acquired, uncertainties are used, and
-  unstable low-S/N updates are controlled.
-- Point to Figure 1 for the full image-level and per-isophote data flow.
+- Input: a background-subtracted image, an optional bad-pixel mask (any non-zero value is
+  bad), an optional per-pixel variance map, and a starting ellipse (by default the middle
+  of the pixel grid, `a = 10` px, `ε = 0.2`, `PA = 0`) [D1, K2].
+- Output: one row per ring: the ellipse geometry and its errors, the ring's intensity with
+  two errors, the usable share of the ring, higher-order deviations, a stop code (how the
+  ring ended) and flags; optionally the curve of growth [I1-I4, C1, O2].
+- The estimator is the classical harmonic correction scheme; isoster changes how samples
+  are read, what is reported, how errors and higher harmonics are computed, and which
+  optional safeguards exist.
+- Point to Figure 1 for the image-level and per-ring flow.
 
 #### 2.1 Harmonic isophote estimator
 
-Purpose: give enough mathematics to define what Isoster estimates, without
-repeating the historical review from the Introduction.
+Purpose: define what isoster estimates, without repeating the historical review of the
+Introduction.
 
 Main ideas:
 
-1. Parameterize a trial ellipse by center `(x_0, y_0)`, semi-major axis `a`,
-   ellipticity `epsilon = 1-b/a`, and position angle `PA`.
-2. Sample intensity along the trial path and write the residual angular
-   structure as
-
-   `I(theta) = I_0 + sum_n [A_n sin(n theta) + B_n cos(n theta)]`.
-
-3. Explain that first- and second-order terms map to corrections in center,
-   ellipticity, and PA through the local radial intensity gradient.
-4. State the default coordinate-descent rule: update the geometry coordinate
-   associated with the largest normalized low-order harmonic. Mention the
-   simultaneous-update option in one sentence, not as the default.
-5. Define convergence operationally: after the minimum iteration count, the
-   largest geometry-driving harmonic must fall below a threshold tied to the
-   measured residual scale; geometry stability can provide a secondary
-   criterion in stabilized outer fits.
-6. Define higher-order outputs with the normalization the code actually
-   applies, and state where the two forms in the codebase differ.
-   `compute_deviations` stores `a_n = A_n_raw / (a * |dI/da|)` using the
-   **absolute** gradient; the plot-time helper used by the multi-band raw
-   paths applies the **signed** Bender form `-A_n_raw / (a * dI/da)`. The two
-   coincide wherever the gradient is negative — the normal outward-declining
-   case — and differ in sign on the rare positive-gradient row, which does
-   occur in the LSB regime. Use the wording already settled in
-   `docs/technical/1.4.6-diagnostics-qa.md` rather than restating it here.
+1. A trial ellipse has centre `(x0, y0)`, semi-major axis `a`, ellipticity `ε = 1 − b/a`
+   and position angle PA. It is read at `N = max(64, int(2πa))` positions [S1].
+2. The clipped samples are fitted with
+   `I(θ) = I0 + A1 sin θ + B1 cos θ + A2 sin 2θ + B2 cos 2θ` [H1]. Sigma clipping
+   (default one round at 3σ about the ring mean) comes first.
+3. The first- and second-order terms are turned into corrections of centre, PA and ε
+   through the local radial intensity gradient (Jedrzejewski 1987). Default: only the
+   parameter tied to the largest of the four terms moves (a coordinate descent); one
+   sentence on the option to move all four at once [H4].
+4. Convergence is operational: after at least seven iterations, the largest of the four
+   terms must fall below 0.05 times a sector-area factor times the scatter of the samples
+   about the fit (floored at `sigma_bg` when one is given). It is not a statistical test.
+   A geometry-stability criterion is an option and comes on with the outer regularization
+   [H6, H7]. Each ring reports the iteration whose largest term was smallest [H8].
+5. The ring's intensity is the average of its clipped samples (mean, inverse-variance
+   weighted mean, or median), not the constant term `I0` of the fit. On a complete ring the
+   two agree; on a ring cut by a mask, clipping or the image edge `I0` extrapolates the
+   fitted shape over the missing arc. This is a 1.6.0 change; state it plainly [I1].
+6. Higher-order deviations: `a_n = A_n/(a |dI/da|)` with a centred gradient measured on
+   the reported ellipse (Section 2.5) [HH1, G6]. Since that gradient must be negative for
+   a ring to carry harmonics, the absolute form equals the signed Bender et al. form
+   `−A_n/(a dI/da)` on every single-band row. The settled wording is in
+   `docs/technical/1.4.6-diagnostics-qa.md`; the per-mode storage of multi-band harmonics
+   belongs in Section 2.7 [MB10].
 
 Equations to include:
 
-- ellipse coordinates;
-- harmonic intensity model;
-- one compact equation or cited mapping for geometry corrections;
-- normalized higher-order coefficients.
+- ellipse coordinates (polar angle; eccentric anomaly in Section 2.5);
+- the five-term model;
+- one compact equation, or a citation, for the geometry corrections;
+- the convergence criterion;
+- the normalized higher-order coefficient.
 
 Avoid:
 
-- a catalog of every stop condition;
-- unsupported statistical interpretation of the convergence threshold;
-- calling eccentric anomaly arc length.
+- a catalogue of every stop condition (Table 2);
+- a statistical reading of the convergence threshold;
+- "eccentric anomaly gives equal arc lengths" [HH6].
 
 #### 2.2 Image-level radial fitting sequence
 
-Purpose: show how individual ellipse fits become a complete profile.
+Purpose: show how single-ring fits become a profile. Pair with the left half of Figure 1
+and the pseudocode below.
 
 Main ideas:
 
-1. Determine or accept an initial center and anchor semi-major axis.
-2. Fit the central pixel and anchor ellipse.
-3. If the anchor fit is unusable, retry a bounded sequence of smaller anchor
-   radii with progressively constrained geometry.
-4. Grow inward first. This supplies a stable central profile and, when enabled,
-   the reference geometry used by outer regularization.
-5. Grow outward from the anchor, using the previous accepted ellipse as the
-   starting geometry.
-6. Stop at the configured radius, image boundary, or terminal quality state.
-7. Sort the accepted radii and optionally calculate curve-of-growth quantities.
-8. A template path reuses supplied geometries for forced photometry without
-   changing them.
+1. Start at the given centre or the middle of the pixel grid; fit the first ring
+   ("anchor") at `sma0` [D1].
+2. If the first ring fails (a stop code other than 0, 1, 2), try a fixed schedule of
+   smaller and larger radii at the same centre, some with ε reset to 0.05 or the PA
+   rotated (a fixed ε or PA is kept); then probe the next two growth steps from the original start [D2].
+3. Then the moment rescue (1.6.0; on by default, it follows `max_retry_first_isophote`, so
+   `max_retry_first_isophote=0` turns it off with the retries): refit at `sma0` and
+   `2·sma0` from the ε and PA of the second moments of the bright region around the
+   centre (a fixed ε or PA is kept, as in the retries). This rescues very flat galaxies
+   whose first ring otherwise fails, and leaves every fit that succeeded earlier unchanged
+   bit for bit [D3]. If everything fails the fit warns and returns at most the central
+   pixel.
+4. Grow inward from the anchor down to `max(minsma, 0.5)` px, each ring seeded from the
+   last acceptable one, without the gradient test [D4].
+5. The `a = 0` row is the pixel at the centre of the innermost accepted ring (codes 0-2;
+   the ring the inward growth would seed the next one from) (1.6.0) [D5].
+6. Grow outward from the anchor to `maxsma` (default half the larger image side), radii
+   growing geometrically (`a(1 + astep)`, `astep = 0.1`). Every ring is kept whatever its
+   stop code; the next ring starts from the last acceptable one (codes 0-2). Growth does
+   not stop at a failed ring or at the image edge, only at `maxsma` [D6].
+7. Optional, during outward growth: the switch from cubic to bilinear reads, and the
+   automatic LSB lock (Section 2.6) [L1, L6].
+8. Sort the rows by `a`, flag rings whose minor axis is below one pixel, and optionally
+   add the curve of growth [D7, O3, P1].
+9. Forced photometry is a side branch: each ring is read at a template's geometry, with
+   the same read and the same ring average, and nothing is refitted [F1-F3].
 
-This subsection should be paired with the left half of Figure 1 and the compact
-pseudocode below. It should not list all 62 configuration fields.
+Do not list the 65 configuration fields.
 
 #### 2.3 Efficient sampling and iterative computation
 
-Purpose: explain the mechanisms behind the speed claim before presenting
-benchmark results in the Validation section.
+Purpose: explain where the speed comes from before the benchmarks of Section 3.
 
 Main ideas:
 
-1. At each trial geometry, sample
-   `N = max(64, floor(2*pi*a))` positions along the ellipse.
-2. Compute all coordinates as arrays, then acquire image and variance values in
-   one vectorized interpolation call per array; sample the mask with
-   nearest-neighbor interpolation.
-3. Construct and solve a small harmonic linear system. The cost per trial is
-   linear in the number of path samples plus the small dense solve.
-4. Cache the radial gradient after its first evaluation and refresh it only
-   when convergence stalls or the estimate becomes inadequate. This avoids one
-   or more extra path samplings on most successful iterations.
-5. Optional Numba kernels accelerate coordinate and design-matrix construction;
-   NumPy/SciPy fallbacks preserve functionality. Treat this as an implementation
-   detail rather than the primary explanation of speed.
-6. Clarify that two-dimensional model rendering is a separate inverse
-   reconstruction and not part of the fitting loop.
+1. All `N` coordinates of a ring are computed as arrays. The image is read with a cubic
+   B-spline by default (since 1.1.0): the image is turned into spline coefficients once
+   per fit, after non-finite pixels are filled and flagged as bad; bilinear reads are an
+   option. Since 1.6.0 masked pixels are `NaN` at entry and a sample is dropped when any
+   pixel of its 2 × 2 footprint is masked (S4, adopted 2026-12-05; up to 1.5.x the
+   nearest pixel was tested). The variance map is always read bilinearly [S3-S5].
+2. On the default path, one compiled call per iteration (numba translates it to machine
+   code at first use) reads the ring, drops bad samples, clips, solves the five-term normal
+   equations and returns the scatter. Near-degenerate or singular fits, eccentric-anomaly
+   sampling and the in-loop ISOFIT solve run the NumPy/SciPy reference functions instead;
+   the two paths agree to rounding [S6, S7, H2]. Present this as the implementation of the
+   cost model, not as the scientific novelty.
+3. The cost per iteration is linear in `N` plus a 5 × 5 solve; a cubic read adds one
+   spline prefilter per image, proportional to its area [T6].
+4. The lazy gradient: the radial gradient needs one or two extra rings. isoster measures it
+   on the first iteration and reuses it, measuring again only when the fit stalls, the
+   cached value has no error, or the gradient test fails once. Say what this trades: the
+   geometry steps and the gradient test may use a gradient from an earlier iteration's
+   ellipse [G5, T3].
+5. The two-dimensional model is a separate reconstruction from the profile, not part of
+   the fit [P2].
 
-Quantitative statements should point forward to the controlled runtime and
-fidelity experiment in Section 3. Avoid embedding old benchmark numbers here.
+Quantitative statements point forward to Section 3.2.
 
-#### 2.4 Variance-aware harmonic fitting
+#### 2.4 Variance-aware fitting and uncertainties
 
-Purpose: make per-pixel uncertainty support a central scientific distinction,
-while stating its assumptions honestly.
+Purpose: make the per-pixel variance support and the reported errors a stated
+distinction, with their assumptions.
 
 Main ideas:
 
-1. When no variance map is supplied, solve the ordinary least-squares harmonic
-   system and estimate errors from residual scatter.
-2. When a variance map is supplied, bilinearly sample it at the same path
-   coordinates and solve
-
-   `(A^T W A)c = A^T W I`, with `W_ii = 1/sigma_i^2`.
-
-3. Use `(A^T W A)^-1` as the formal coefficient covariance. State that this is
-   calibrated when the variance model is correct and inter-sample correlations
-   are negligible; resampling correlations can make it optimistic.
-4. Explain how coefficient and radial-gradient uncertainties enter the reported
-   geometry and higher-harmonic errors, after the gradient-statistic mismatch is
-   resolved.
-5. Define accepted variance-map semantics: the input is variance, not inverse
-   variance; invalid or non-positive inverse-variance pixels should be converted
-   to negligible weight or included in the mask.
-6. Point to the real Legacy Survey OLS/WLS comparison in Figure 3, framed as an
-   example rather than population calibration.
-
-Pre-drafting requirement: correct or explicitly document the current treatment
-of non-positive variance and reconcile the gradient statistic with its
-uncertainty.
+1. Without a variance map: ordinary least squares; the coefficient covariance is
+   `(AᵀA)⁻¹` times the residual variance (`N − 5` degrees of freedom) [E1].
+2. With a variance map (variance, not inverse variance; same shape as the image): it is
+   read at the same positions and the fit is weighted, `(AᵀWA)c = AᵀWy` with
+   `W_ii = 1/σ_i²`; `(AᵀWA)⁻¹` is used as the covariance without rescaling. Calibrated only
+   when the variances are right and the samples independent [V1].
+3. Variance entries that are not finite and positive are marked invalid, with a warning;
+   the samples that touch them are dropped [V2]. A uniform variance map does not give the
+   same fit as no map, because the gradient error, and through it the step damping and the
+   gradient test, is computed differently [V3].
+4. Geometry errors propagate the coefficient covariance and the gradient's own error
+   through the update relations [E1].
+5. Two intensity errors (1.6.0):
+   - `intens_err`, the photutils form `rms/√N` (or the weighted-mean error with a map):
+     it treats samples as independent and the ellipse as known, so it reads well below the
+     actual scatter of the intensity [I2];
+   - `intens_err_with_geometry`: adds the covariance of samples that share pixels through
+     the interpolation kernel and the response of the average to the geometry refit;
+     on mocks it reads 1.02-1.19 times the actual scatter (isoster 1.6.0; current) [I3].
+   Say which one the paper's error bars show (drafting gate 3) and state the limits:
+   correlated pixel noise is not modelled; without a map, unresolved structure counts as
+   noise.
+6. `sigma_bg`, optional: a floor on the per-sample scatter in the convergence test and,
+   without a map, in the intensity and geometry errors (and in-loop ISOFIT harmonic
+   errors); the default higher-harmonic errors are not floored [E2].
+7. Point to the Legacy Survey OLS/WLS comparison of Figure 3, as an example, not a
+   population calibration.
 
 #### 2.5 Higher-order structure and eccentric-anomaly mode
 
-Purpose: describe the non-elliptical shape measurement and the
-eccentric-anomaly geometry path with its original Jedrzejewski basis made
-explicit.
+Purpose: the non-elliptical shape measurement, and the eccentric-anomaly path with its
+Jedrzejewski basis made explicit.
 
 Main ideas:
 
-1. Default mode fits geometry with orders 1--2 and estimates requested higher
-   orders after convergence.
-2. `simultaneous_harmonics` enlarges the design matrix so geometry and higher
-   orders can be estimated jointly. Distinguish:
-   - in-loop joint fitting;
-   - classical geometry iteration followed by one joint higher-order refit.
-3. If the extended matrix has too few valid points, fall back to the
-   five-parameter geometry fit and record a warning.
-4. Eccentric-anomaly mode samples uniformly in `psi` and evaluates the harmonic
-   basis in `psi`. Following Ciambur (2015), describe this as uniform angular
-   sampling on the auxiliary circle, which redistributes samples toward the
-   major-axis ends. Do not call it exactly uniform in physical arc length.
-5. Explain why this representation is intended for strongly flattened systems,
-   citing ISOFIT, but defer claims of improved recovery to the planted mock in
-   the Validation section.
+1. Default: after the ring settles, each requested order (3 and 4) is fitted on its own on
+   the reported iteration's samples, `c + a_n sin nθ + b_n cos nθ` [HH1].
+2. The normalizing gradient is not the fit's one-sided gradient. It is a centred difference
+   between rings at `a/(1 + astep)` and `a(1 + astep)` on the reported ellipse, clipped
+   and averaged like the ring itself (1.4.0) [G6]. A ring stores harmonics only when it
+   ended with code 0 or 2, its reported iteration passed the gradient test, and this
+   gradient is measurable; otherwise zeros [HH4]. Consequence to state: isoster's
+   amplitudes are smaller than photutils' by the ratio of the two gradients, while signs
+   and significances agree [HH5].
+3. `simultaneous_harmonics` (ISOFIT, Ciambur 2015) has two forms; keep them apart:
+   - in-loop: the extended model (five terms plus the higher orders) is fitted every
+     iteration; with too few samples or a singular solve that iteration falls back to the
+     five terms, with a warning for too few samples [HH2];
+   - original: the five-term iteration, then one joint fit of an intercept and the higher
+     orders only, on the reported samples [HH3].
+4. Eccentric-anomaly mode samples uniformly in ψ (`tan φ = (1 − ε) tan ψ`) and fits in ψ.
+   This moves samples toward the major-axis ends: on a ring at ε = 0.9 and `a = 10`,
+   66 % of the samples lie on the outer half of the major axis against 9 % for polar
+   sampling (edge-on record, section 3.5) [S1, S2]. It is off by default.
+5. The ψ-basis low-order coefficients enter the Jedrzejewski corrections directly, with no
+   conversion to a φ series: the corrections are derived for an eccentric-anomaly
+   parametrisation of the trial ellipse [H9]. Remove any wording that implies a
+   conversion.
+6. Motivation: strongly flattened systems. On eight real edge-on disks the median
+   `|ε − catalogue|` is 0.096 with polar sampling and 0.025 with eccentric anomaly
+   (isoster 1.6.0, edge-on record; current) [HH7]; defer any recovery claim to the
+   Section 3.1 recovery map.
 
-Add a short footnote at the first use of “uniform eccentric-anomaly sampling”:
+Footnote at the first use of "uniform eccentric-anomaly sampling" [HH6]:
 
-> Ciambur (2015) described this transformation as defining equal arc lengths
-> on an ellipse. More precisely, equal increments in eccentric anomaly are
-> equal angular increments on the auxiliary circle; physical arc length along
-> the ellipse varies as
-> `ds/dpsi = sqrt(a^2 sin^2(psi) + b^2 cos^2(psi))`.
+> Ciambur (2015) described this transformation as defining equal arc lengths on an
+> ellipse. More precisely, equal increments in eccentric anomaly are equal angular
+> increments on the auxiliary circle; physical arc length along the ellipse varies as
+> `ds/dψ = sqrt(a² sin²ψ + b² cos²ψ)`.
 
-The footnote should be factual and neutral. It should immediately return to the
-paper's valid physical motivation: improved representation of major-axis
+Keep it factual, then return to the physical motivation: better coverage of major-axis
 structure and an ellipse-adapted harmonic basis.
 
-Decision gate:
+Settled since 2026-08 (no longer gates): the OLS error scaling in eccentric-anomaly mode
+uses the fitted model and angle [H9]; the direct ψ-coefficient update is correct.
 
-- The direct use of `psi`-basis low-order coefficients follows the
-  Jedrzejewski (1987) correction equations and does not require conversion to a
-  `phi`-basis Fourier series. Remove the earlier draft claim that such a
-  conversion occurs.
-- Before drafting, correct the OLS parameter-error residual scaling so it uses
-  the same angular basis and fitted model as the coefficient covariance.
-- Retain the focused geometry-recovery test to validate sign conventions,
-  recovery accuracy, and uncertainty coverage across ellipticity.
+#### 2.6 Flat galaxies and low-surface-brightness outskirts
 
-#### 2.6 Stabilization in low-surface-brightness outskirts
+Purpose: present the safeguards as optional, transparent assumptions, from least to most
+restrictive.
 
-Purpose: present Isoster's distinctive outer-profile controls as transparent,
-optional assumptions.
+1. **Always on: damped, capped steps.** Each step is scaled by 0.7, reduced further when the
+   gradient's signal-to-noise is below 3, and capped per iteration (centre 5 px, PA
+   0.5 rad, ε 0.1); ε stays at or below 0.95 [H5].
+2. **On by default: first-ring rescue for flat galaxies.** The moment rescue of Section 2.2
+   (off with `max_retry_first_isophote=0`, together with the first-ring retries),
+   with the reason the first ring fails: without a variance map, the gradient error comes
+   from the samples' own scatter, and on a round trial ring across a flat galaxy that
+   scatter is the galaxy [D3, G3]. Pair with the thin-ring flag: where the minor axis is
+   below one pixel, ε is biased low and the row is flagged [O3].
+3. **Option: geometry-stability convergence.** Stop when the geometry has stopped moving
+   for three iterations, for noisy rings whose harmonic never falls below the threshold
+   [H7].
+4. **Option: outer regularization (1.3.0 rule).** On outward rings each step is multiplied
+   by `1/(1 + λ s²)`, with `s` the parameter's own 1σ uncertainty on that ring divided by a
+   tolerance (centre 0.05a, ε 0.05, PA 0.1 rad) and `λ = 3`, optionally ramped up with
+   radius. A well-measured step passes nearly whole; a noise-dominated one is damped. It
+   does not depend on the image's flux units, and it does not pull toward any reference
+   geometry [L2, L3]. Write this one equation.
+5. **Option: automatic lock.** After two consecutive outward rings with an unreliable
+   gradient (code −1, gradient ≥ 0, or relative error above 0.3), freeze centre, ε and PA
+   at the ring before that streak, switch to the median, and keep measuring intensity
+   outward [L1]. Locked rings still run the gradient test and often carry code −1 [C4].
+6. **Option: cubic-to-bilinear switch.** After two consecutive noise-dominated rings, read
+   bilinearly from there on (less noise per sample); forced photometry honours the switch
+   radius [L6].
 
-Organize the safeguards from least to most restrictive:
+Framing:
 
-1. **Damped and bounded iteration.** Apply a global geometry damping factor,
-   reduce it further when the gradient S/N is low, and clip single-iteration
-   changes in center, ellipticity, and PA.
-2. **Alternative convergence information.** Allow consecutive small geometry
-   changes to terminate an otherwise noisy harmonic iteration. If a measured
-   background RMS is supplied, include its configured sample-count-scaled floor
-   in the convergence scale; call this a heuristic.
-3. **Soft outer regularization.** Build a flux-weighted inner reference geometry
-   and gradually shrink or pull outer updates toward it with a logistic radial
-   weight. Write the shrinkage/pull equation and define per-axis weights.
-4. **Hard automatic lock.** After a debounced sequence of unreliable gradients,
-   freeze center, ellipticity, and PA at the last pre-trigger geometry and
-   continue measuring intensity outward.
+- These trade freedom for stability and can suppress real outer asymmetry if pushed.
+- Options 3-6 are off by default and must be judged against the science goal.
+- The existing HSC example shows suppressed centroid drift, not unbiased halo photometry.
+- The outer regularization is skipped under `simultaneous_harmonics` (with a warning); do
+  not claim the options combine freely [L4].
 
-Scientific framing:
-
-- These mechanisms exchange freedom for stability and can suppress genuine
-  outer asymmetry if used too strongly.
-- They are disabled by default and must be evaluated against the science goal.
-- The existing HSC BCG example demonstrates suppression of catastrophic
-  centroid drift, not unbiased halo recovery.
-- Solver-level outer regularization is incompatible with simultaneous-harmonic
-  updates in the current code; state this rather than claiming universal
-  composability.
-
-Figure 3 should show the free and stabilized fits on the same real BCG, plus a
-planted-halo bias/recovery panel once available.
+Figure 3 should show free and stabilized fits of the same galaxy, plus a planted-halo panel
+once it exists.
 
 #### 2.7 Multi-band joint fitting
 
-Purpose: describe the extension in proportion to its current maturity, which
-is higher than this outline originally assumed.
+Purpose: describe the extension in proportion to its maturity.
 
-Do not label the interface experimental wholesale — that is now wrong. The
-default configuration (shared validity, joint per-band intercepts, the
-geometry-parameterised solve, `independent` higher harmonics, OLS or WLS) is
-**supported**. What remains qualified is narrower and should be stated as
-such: the `simultaneous_*` higher-harmonic modes are experimental and warn
-when selected; `loose_validity=True` is supported but non-default and does
-not warn; and the CLI arguments and Schema-1 output layout may still change.
+Status to state: the default configuration (shared sample validity, joint per-band
+intercepts, the geometry-parameterised solve, `independent` higher harmonics, OLS or WLS)
+is supported; `loose_validity=True` is supported and non-default; the two
+`simultaneous_*` higher-harmonic modes are experimental and warn; the CLI arguments and the
+output layout may still change [MB3, MB4].
 
 Main ideas:
 
-1. Define the three scientifically distinct workflows:
-   - forced photometry: reference-band-defined common apertures;
-   - independent fits: each band's natural fitted geometry;
-   - joint fit: a single geometry informed by all included bands, with per-band
-     intensities.
-2. For `B` bands with a common set of `N` valid samples, show the block design
-   matrix with `B` intercepts and shared `(A_1, B_1, A_2, B_2)`, having shape
-   `(B*N) x (B+4)`.
-3. Explain per-band weights and strict versus loose sample validity.
-4. Summarize the four higher-harmonic modes in a compact table; do not explain
-   every configuration switch in prose.
-5. State that a one-band call delegates to the single-band implementation.
-6. Disclose the current raw-versus-normalized higher-harmonic storage difference
-   across modes if it has not been unified before publication.
+1. Three workflows with three different estimands: forced photometry (apertures from a
+   reference band), independent fits (each band's own geometry), joint fit (one geometry
+   from all bands, per-band intensities) [MB12, MB1].
+2. For `B` bands sharing `N` good samples: one least-squares system of shape
+   `(B·N) × (B + 4)`, `B` intercepts and four shared geometry columns [MB1].
+3. The geometry-parameterised solve scales each band's shared columns by its gradient, so
+   the shared unknowns are geometry steps and each band weighs in by its own
+   signal-to-noise of the gradient; warn about the amplitude form at large flux ratios
+   [MB2].
+4. Errors (1.6.0): the sandwich covariance of the solve, with each band's own noise; one
+   band reproduces single-band [MB7].
+5. Reported intensity: the joint intercept by default. On a partial ring this is the
+   constant term of the joint fit, so it differs from the single-band intensity of
+   Section 2.1; with centre, ε and PA all fixed each band reports exactly what a
+   single-band fit would [MB5, MB6].
+6. Higher harmonics: per-band centred gradients [MB8]. A compact table of the four modes
+   and how each stores its harmonics (`independent` normalized; `shared` raw and
+   band-distinct; `simultaneous_*` raw and identical across bands) [MB10].
+7. A one-band call delegates to the single-band fit [MB11].
+8. Limits: bands must be PSF-matched; variance maps all or none; no
+   `intens_err_with_geometry` per band [MB9, MB13].
 
-Do not call forced photometry biased or joint fitting unbiased. Figure 4
-should compare all three estimands on a planted color-gradient mock.
+Do not call forced photometry biased or the joint fit unbiased. Figure 4 compares the
+three estimands on a planted color-gradient mock.
 
-A real five-band example is **deferred, not required**. The asteris cutouts
-are not available on the development machine, so the existing B=5 numbers are
-historical and not reproducible; treat their absence as a stated evidence
-limitation ("real-data validation at B=5 is outstanding") rather than a
-publication blocker. The planted mock carries the estimand argument on its
-own.
-
-If the paper must be shorter, move this subsection and Figure 4 to an appendix
-or defer it to a dedicated multi-band paper. The single-band method remains a
-complete publication without it.
+A real five-band example is deferred, not required: the asteris cutouts are not on the
+development machine and the existing B = 5 numbers are historical. State it as an evidence
+limitation. If space is short, move this subsection and Figure 4 to an appendix or a later
+paper; the single-band method stands alone.
 
 #### 2.8 Outputs, diagnostics, and reproducibility
 
-Purpose: show how scientific users can audit a fit, in one short subsection.
+Purpose: how a user audits a fit, in one short subsection.
 
-Main ideas:
+1. Each row: geometry and errors, `intens` and its two errors, `usable_fraction`,
+   iteration count, stop code, higher harmonics and their errors, flags
+   (`minor_axis_below_one_pixel`; with the curve of growth, `flag_cog_interpolated`)
+   [O2, O3].
+2. Stop codes in Table 2, separating "converged" from "kept but not converged" rows. Say
+   what a failed row reports: a code-3 or code −1 ring still carries the intensity of its
+   best iteration, and these rows are poor [C1-C3]. Say which codes the paper's profiles
+   keep, and that the curve of growth uses every row [P1].
+3. The standard QA figure (`docs/06-qa-functions.md`) puts the image with isophotes, the
+   model, the residual, and the profiles of intensity, centre, ε, PA, harmonics and curve
+   of growth side by side.
+4. FITS output: four extensions, Primary, `ISOPHOTES`, `CONFIG`, `META`; the metadata
+   records the first-ring retries, the moment rescue, the lock state and the read switch
+   radius [O1].
+5. Reproducing a fit needs those products plus the image, mask, variance map, software
+   version and environment [O4].
 
-1. Every ellipse records geometry, intensity, uncertainty, iteration count,
-   stop code, and optional diagnostic/harmonic quantities.
-2. Define the five stop codes in a compact table, carefully distinguishing
-   successful convergence from retained non-converged or fallback estimates.
-3. The standard QA product juxtaposes image/isophotes, model, residual,
-   intensity, centroid, ellipticity, PA, harmonics, and curve of growth.
-4. FITS output has four HDUs: Primary, `ISOPHOTES`, `CONFIG`, and `META`.
-5. Reproducibility requires those products plus the input image, mask, variance
-   map, and recorded software environment.
-
-Keep ASDF, Astropy conversion routines, command-line syntax, and the exhaustive
-column schema in documentation or an appendix.
+ASDF, the Astropy conversion, CLI syntax and the full column list stay in the documentation.
 
 ### 3. Validation and demonstrations
 
-Although not part of the requested Methods prose, the method claims need a
-separate validation section. The figures below are designed so the Methods
-section can point to evidence rather than carry benchmark results itself.
+Not part of the Method prose, but each method claim needs one. Every number here comes
+from session B on the frozen publication commit, archived with version, commit, date and
+machine.
 
 #### 3.1 Geometry and harmonic recovery
 
-- Controlled Sérsic and edge-on mocks with planted center, ellipticity, PA, and
-  selected higher-order coefficients.
-- Grid in ellipticity, S/N, masked fraction, and optional contaminating source.
-- Compare polar-angle/post-hoc, eccentric-anomaly/post-hoc, and
-  eccentric-anomaly/joint modes.
-- Report median bias, robust scatter, failure fraction, radial completeness, and
-  coverage of formal uncertainties.
-- Use this experiment to resolve the eccentric-anomaly update question.
+- Sérsic and edge-on mocks with planted centre, ε, PA and selected higher orders
+  (`benchmarks/utils/mockgal_adapter.py`, libprofit engine).
+- A grid in ε, signal-to-noise, masked fraction and a contaminating source.
+- Compare polar/post-hoc, eccentric/post-hoc and eccentric/in-loop fits.
+- Report median bias, robust scatter, failure fraction, radial completeness, and the
+  coverage of the errors, including `intens_err` against `intens_err_with_geometry`.
+- Existing inputs: the round-2 mock campaigns (headline arm `samp_cubic_ea`, which uses
+  eccentric anomaly, not the default; fits by 1.0.0, rescored with the 1.2.2 renderer) and
+  the 1.6.0 edge-on study (current). Both are re-run in session B.
 
 #### 3.2 Runtime and fidelity
 
-- Rerun Isoster and photutils on the same simulated and real cutouts at the
-  frozen publication commit.
-- Include a grid of image sizes, galaxy sizes, ellipticities, masks, and profile
-  depths; warm each implementation and repeat timings.
-- Report wall time distributions and profile/geometry agreement, not only a
-  speed ratio.
-- Ablate lazy-gradient and Numba separately. For lazy gradient, report sampling
-  calls and profile differences together.
-- Record CPU, thread controls, dependency versions, and run order.
+- isoster and photutils on the same synthetic and real cutouts at the frozen commit.
+- Grid of image sizes, galaxy sizes, ellipticities, masks and depths; warm-up, repeated
+  timings, interleaved order (the `benchmarks/draft_timings` protocol, not the
+  single-timing sweep of `benchmarks/performance`).
+- Report wall-time distributions and profile and geometry agreement, not only a ratio.
+- Ablate the lazy gradient (report gradient evaluations and profile changes together) and
+  numba (the compiled path against the reference path) separately.
+- Record CPU, thread settings, dependency versions and run order.
+- Current archived numbers are older code: the photutils sweep (isoster 1.1.0,
+  2026-10-11) and the three-way timing (isoster 1.0.0, 2026-08-26/27); 1.4.1 halved the fit
+  time since [T1-T4].
 
-#### 3.3 Survey-noise and faint-outskirt demonstrations
+#### 3.3 Survey noise and faint outskirts
 
-- OLS versus WLS on the existing Legacy Survey galaxy, with the variance-map
-  provenance stated.
-- Free versus stabilized geometry on the existing HSC BCG example.
-- Add a planted faint halo to measure how regularization/locking changes profile
-  bias and radial recovery. A real-image stability plot alone cannot establish
-  accuracy.
+- OLS against WLS on the Legacy Survey galaxy, with the variance-map provenance; the
+  existing run is pre-1.1.0 and must be redone.
+- Free against stabilized geometry on the HSC example, with the 1.3.0 outer regularization
+  and the lock; the existing lock table predates 1.3.0.
+- A planted faint halo to measure how regularization or locking changes the profile. A
+  real-image stability plot alone cannot establish accuracy.
 
 #### 3.4 Multi-band feasibility, if retained
 
-- Planted color-gradient mock separating the forced, independent, and joint
-  estimands. This carries the subsection on its own.
-- A real HSC five-band example is **deferred, not required** (see §2.7): the
-  asteris cutouts are not on the development machine, so the existing B=5
-  numbers are historical and cannot be reproduced. Include one only if the
-  data becomes available; otherwise state the gap as an evidence limitation.
-- Report geometry recovery, per-band profile bias/scatter, valid radial extent,
-  failure rate, and runtime.
+- The planted color-gradient mock separating forced, independent and joint estimands
+  (`examples/example_color_gradient/run_color_gradient_demo.py`; the existing figure
+  predates 1.1.0 and its numbers were not archived).
+- Error calibration of the joint fit (1.6.0, current) [MB7].
+- Real five-band data: deferred (see Section 2.7).
+- Report geometry recovery, per-band bias and scatter, radial extent, failure rate and
+  run time.
 
 ## Required visual material
 
-### Figure 1 — Algorithm flow and per-isophote loop (required)
+### Figure 1: algorithm flow and per-ring loop (required)
 
 One two-part vector figure:
 
-- **Left:** image-level flow from inputs to central/anchor fit, inward growth,
-  outer-reference construction, outward growth, optional lock transition, and
-  final profile/QA/FITS products.
-- **Right:** per-isophote loop from coordinate generation through vectorized
-  sampling, mask/variance selection, harmonic solve, gradient evaluation,
-  convergence test, bounded geometry update, and retained result.
-- Use color only to distinguish data operations, estimator operations, and
-  optional safeguards. Dashed borders should denote optional paths.
+- **Left, image level:** inputs and their preparation → first ring with retries, probes
+  and the moment rescue → inward growth → central pixel → outward growth with the optional
+  read switch and lock transition → sorted profile, flags, curve of growth, FITS and QA
+  products. Forced photometry as a short side branch.
+- **Right, per ring:** coordinates → read (cubic or bilinear) and drop bad samples → clip →
+  stop-code checks (1, 3) → five-term fit (OLS or WLS) → gradient (cached or measured) and
+  its test → best iteration so far → convergence test → damped, capped step (optional outer
+  regularization) → geometry-stability test → reported ring (average, errors, usable
+  fraction, higher harmonics).
+- Colour only distinguishes data operations, estimator operations and optional safeguards;
+  dashed borders mark options.
 
-This figure replaces several paragraphs of implementation narration.
+### Figure 2: recovery and performance (required)
 
-### Figure 2 — Recovery and performance validation (required)
+Four panels:
 
-Recommended four panels:
+1. geometry and harmonic recovery bias against ε for the sampling modes;
+2. recovered planted `a_4`, or edge-on structure, against truth;
+3. wall time against total sampled points for isoster and photutils;
+4. profile-fidelity distribution, with the lazy-gradient ablation as an inset.
 
-1. geometry/harmonic recovery bias versus ellipticity for the angular modes;
-2. recovered planted `a_4` or edge-on harmonic structure versus truth;
-3. wall time versus total sampled path points for Isoster and photutils;
-4. profile-fidelity distribution, with lazy-gradient ablation as an inset or
-   point style.
+Build from session B, not from cached headline ratios.
 
-Do not construct this from cached headline ratios alone. Regenerate from the
-publication commit.
+### Figure 3: feature demonstrations (required)
 
-### Figure 3 — Scientific feature demonstrations (required)
+Three columns:
 
-Recommended three columns:
+1. Legacy Survey image with OLS against WLS intensity errors (and
+   `intens_err_with_geometry`);
+2. HSC galaxy, free against stabilized centre, ε, PA and profile;
+3. planted faint halo, the stability-bias trade-off.
 
-1. Legacy Survey image plus OLS/WLS outer intensity uncertainties;
-2. HSC BCG free versus stabilized centroid, ellipticity, PA, and profile;
-3. planted faint-halo recovery showing the stability/bias trade-off.
-
-Reuse the existing real-image artifacts as starting points, but redraw a compact
-publication figure from persisted fit tables rather than embedding full QA
+A fourth column is possible for the edge-on rescue (a flat galaxy that failed before 1.6.0
+and fits now, with the thin-ring rows marked). Redraw from saved fit tables, not QA
 screenshots.
 
-### Figure 4 — Multi-band estimator comparison (conditional)
-
-Recommended panels:
+### Figure 4: multi-band estimators (conditional)
 
 1. schematic of the block design matrix;
-2. planted color-gradient mock with true band-dependent structure;
-3. forced, independent, and joint profile/geometry recovery.
+2. planted color-gradient mock with a known band-dependent structure;
+3. forced, independent and joint recovery of profile and geometry.
 
-Panel 4 was to be a real five-band HSC feasibility example with residual
-thumbnails. That is deferred with the rest of the B=5 real-data validation;
-the figure stands without it.
+Only if multi-band stays in the main paper.
 
-Include only if multi-band fitting remains in the main paper.
+### Table 1: method modes and their purpose
 
-### Table 1 — Method modes and scientific purpose
+Columns: capability, choice, intended use, main assumption, default. Rows: OLS or WLS;
+polar or eccentric-anomaly sampling; post-hoc, ISOFIT-original or in-loop harmonics;
+cubic or bilinear read (and the switch); mean, median or adaptive statistic; free,
+regularized or locked outer geometry; first-ring retries and moment rescue; forced or free
+(and, if kept, joint multi-band) geometry. Not a competitor feature matrix.
 
-A compact table with columns: capability, estimator choice, intended use,
-principal assumption, and default state. Suggested rows are OLS/WLS, polar/EA
-angle, post-hoc/joint harmonics, free/soft/locked outer geometry, forced/free
-multi-band geometry, and mean/median/adaptive ring statistic.
+### Table 2: stop codes (small, optional)
 
-This is not a competitor feature matrix.
-
-### Table 2 — Stop codes (small; optional)
-
-Five rows defining `-1, 0, 1, 2, 3`, whether an isophote may be retained, and
-what a pipeline should inspect. It may be folded into prose if space is tight.
+Rows `0, 1, 2, 3, −1`: meaning, whether the ring seeds the next one (0-2 do), what the row
+reports (the best iteration, also for 3 and −1), and what a pipeline should check (code 3
+rows are poor [C3]; locked rings often carry −1 [C4]). Can be folded into prose.
 
 ## Compact pseudocode for Figure 1 or an appendix
 
+Matches `isoster/driver.py: fit_image` and `isoster/fitting.py: fit_isophote` in 1.6.0.
+Brackets give the audit IDs.
+
 ```text
-function fit_image(image, mask, variance, initial_geometry, options):
-    validate inputs and resolve configuration
-    fit central sample
-    anchor = fit_isophote(initial_radius, initial_geometry)
-    if anchor is unusable:
-        retry bounded smaller radii and constrained geometries
+function fit_image(image, mask, variance, start, options):
+    prepare inputs: 2-D float image (±inf -> NaN), boolean mask,
+        invalid variance entries -> NaN                                         [K2, V2]
+    if a template is given: return forced_photometry(template)                  [F1-F3]
+    centre <- start.centre, or the middle of the pixel grid ((w-1)/2, (h-1)/2)  [D1]
+    a_max  <- options.maxsma, or max(h, w)/2
+    flag non-finite pixels as bad; compute cubic-spline coefficients once       [S3]
 
-    inner_profile = grow inward from anchor
-    outer_reference = summarize inner geometry if regularization is enabled
+    # first ring                                                                [D2, D3]
+    anchor <- fit_ring(sma0, centre, eps0, pa0)
+    if anchor's stop code is not 0, 1 or 2:
+        try the first max_retry entries of a fixed schedule of (radius, eps, pa)
+            at the same centre; keep the first acceptable ring
+        then probe the next (fail_count - 1) growth steps from the original start
+        then, if retries are enabled: refit at sma0, then 2 sma0, from the eps and PA
+            of the second moments of the bright region around the centre
+    if no acceptable anchor:
+        warn FIRST_FEW_ISOPHOTE_FAILURE; skip both growth loops (the result holds
+            at most the central pixel row)
 
-    geometry = anchor.geometry
-    for radius in outward_radius_sequence:
-        result = fit_isophote(radius, geometry, outer_reference)
-        retain result if it satisfies the propagation rule
-        if debounced low-S/N trigger fires:
-            geometry = last_pretrigger_geometry
-            fix center, ellipticity, and position angle for later radii
-        else:
-            geometry = result.geometry
+    # inward growth                                                             [D4]
+    seed <- anchor
+    for a in sma0/(1+astep), sma0/(1+astep)^2, ... while a >= max(minsma, 0.5):
+        ring <- fit_ring(a, seed.geometry, gradient test off); keep ring
+        if ring's code is 0, 1 or 2 (any code if permissive): seed <- ring
 
-    combine and sort central, inward, anchor, and outward results
-    optionally compute curve of growth
-    return profile, resolved configuration, and diagnostic metadata
+    if minsma <= 0: central row <- pixel at the centre of the last seed (innermost accepted ring)   [D5]
 
-function fit_isophote(radius, starting_geometry, outer_reference):
-    geometry = starting_geometry
-    for iteration in 1..maximum_iterations:
-        coordinates, fit_angle = ellipse_path(radius, geometry)
-        intensity, mask_state, variance = vectorized_sample(coordinates)
-        select valid samples and apply configured clipping
-        coefficients, covariance = solve_harmonic_system(fit_angle, intensity, variance)
-        evaluate or reuse radial_gradient
-        if harmonic or geometry convergence criterion is satisfied:
-            return measured_isophote
-        correction = map_low_order_harmonics_to_geometry(coefficients, radial_gradient)
-        correction = apply_damping_clipping_and_optional_outer_regularization(correction)
-        geometry = geometry + correction
-    return best_retained_or_fallback_isophote_with_stop_code
+    # outward growth                                                            [D6, L1, L6]
+    seed <- anchor; settings <- options
+    for a in sma0(1+astep), sma0(1+astep)^2, ... while a <= a_max:
+        ring <- fit_ring(a, seed.geometry, settings); keep ring, whatever its code
+        if ring's code is 0, 1 or 2 (any code if permissive): seed <- ring
+        if the read switch is on and two consecutive rings are noise-dominated:
+            read bilinearly from here on; record the switch radius
+        if the LSB lock is on and not yet engaged:
+            count consecutive trigger rings (code -1, gradient >= 0, or
+                relative gradient error > 0.3); reset the count otherwise
+            if the count reaches 2:
+                frozen <- the ring just before the streak
+                settings <- options with centre, eps, PA fixed at frozen, median statistic
+                seed <- frozen
+
+    rows <- [central row] + inward rings (ascending a) + outward rings
+    flag rows with a(1 - eps) < 1 pixel                                         [O3]
+    if requested: add the curve of growth                                       [P1]
+    return rows, the resolved configuration, metadata (retries, rescue, lock, switch)
+
+function fit_ring(a, start_geometry, settings):
+    geometry <- start_geometry; best <- none
+    for i = 0 .. maxit-1:
+        read N = max(64, int(2 pi a)) samples on the ellipse, cubic or bilinear;
+            drop masked, off-image, non-finite and invalid-variance samples     [S1-S7]
+        sigma-clip about the ring mean
+        if too large a share of the unmasked samples was clipped (fflag):
+            stop code 1; leave the loop                                         [C2]
+        if fewer than 6 samples remain: stop code 3; leave the loop             [C1]
+        fit I0 + A1 sin t + B1 cos t + A2 sin 2t + B2 cos 2t (OLS, or WLS with 1/sigma^2);
+            if singular: stop code 3; leave the loop                            [H1-H3]
+        rms <- scatter of the samples about the fit
+        gradient <- the cached one-sided gradient, or measure it now (rings at a and
+            a(1+astep), both clipped; a second baseline if the first is poor)   [G1-G5]
+        outward only: gradient test; second failure -> stop code -1; leave the loop
+        if this iteration's largest geometry harmonic is the smallest so far:
+            best <- this iteration                                              [H8]
+        if i >= minit and |largest harmonic| < conver * scale * max(rms, sigma_bg):
+            stop code 0; leave the loop                                         [H6]
+        step <- Jedrzejewski correction of the parameter of the largest harmonic [H4]
+        step <- step * damping (0.7, less at low gradient S/N)
+        outward, if enabled: step <- step / (1 + lambda s^2)                    [L2]
+        cap the step; keep 0 < eps <= 0.95; PA modulo pi                        [H5]
+        if geometry convergence is on, i >= minit and the geometry has been
+            stable for 3 iterations: stop code 0; leave the loop                [H7]
+    if the loop ran out: stop code 2
+    report the best iteration:                                                  [I1-I4, E1]
+        intensity = average of its clipped samples (mean, weighted mean or median)
+        intens_err, intens_err_with_geometry, usable_fraction, geometry errors
+        higher harmonics: fitted per order on its samples, divided by a |grad_harmonic|
+            (centred, on the reported ellipse), or zeros if the ring does not qualify   [HH1-HH4]
 ```
 
-The published pseudocode should use scientific nouns rather than literal
-internal function names, and should show the forced-photometry path as a short
-side branch rather than duplicating the full loop.
+The published version uses scientific nouns, not internal function names, and shows forced
+photometry as a short side branch.
 
-## Material to move out of the main Methods section
+## Material to move out of the main Method section
 
-- complete module tree and public API inventory;
-- all configuration defaults and validation rules;
-- installation, dependency, JIT-compilation, and command-line instructions;
-- detailed FITS column schema and ASDF examples;
-- benchmark campaign orchestration internals;
-- long competitor feature matrix;
+- module tree and public API inventory;
+- all configuration fields and their defaults (65 single-band, 72 multi-band) and the
+  validation rules;
+- installation, dependencies, JIT compilation (numba) and command-line use;
+- the FITS column list and ASDF examples;
+- benchmark campaign machinery;
+- a long competitor feature matrix;
 - roadmap promises;
 - full synthetic-demo scripts.
 
-These can be cited as online documentation, placed in appendices, or archived
-with the reproducibility package.
+Cite these as online documentation, put them in appendices, or archive them with the
+reproducibility package.
 
 ## Drafting gates
 
-The full Methods prose should begin only after the author chooses:
+Settled since the 2026-08 version: the eccentric-anomaly OLS error scaling (fitted model
+and angle); the gradient's value and error from one ring statistic; invalid variance
+entries dropped rather than clamped. The pre-drafting review's code items were fixed in
+1.6.0 (`docs/archive/review-pre-drafting-2026-12-03.md`).
 
-1. correction of the EA+OLS parameter-error scaling and validation of geometry
-   recovery and uncertainty coverage before the paper freeze;
-2. whether multi-band fitting is central, appendix material, or deferred;
-3. which LSB mode is the paper's demonstrated reference configuration;
-4. the frozen benchmark sample and hardware environment;
-5. whether the variance-gradient consistency issue is fixed in code or stated
-   as a limitation.
+The Method prose begins after these are settled:
+
+1. **Session B.** Re-measure every stale number (speed against photutils with the
+   controlled protocol, the three-way timing, the lazy-gradient ablation, the mock and SGA
+   campaigns, the harmonic amplitude ratio, multi-band speed) on the merged 1.6.0 code from
+   a frozen publication commit, and archive each with version, commit, date and machine.
+2. **Reference configuration.** Which configuration the paper calls "isoster" in each
+   figure. The round-2 headline arm uses eccentric anomaly; the default does not.
+3. **Error bars.** Which intensity error the profiles show (recommended:
+   `intens_err_with_geometry`; `intens_err` only beside photutils), and which stop codes
+   the profiles keep.
+4. **Multi-band.** Main text, appendix, or a later paper.
+5. **LSB reference configuration.** Outer regularization, lock, or neither, with evidence
+   on 1.6.0 and a planted-halo test.
+6. **Eccentric-anomaly recovery map** (Section 3.1), still missing.
+7. **Documents.** Fix the canonical documents listed in the audit's "Documents that disagree
+   with the code" and the technical-chapter items of the pre-drafting review before
+   reusing chapter text.

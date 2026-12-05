@@ -1,6 +1,7 @@
 """Check the speedup figures quoted in the repo against the archived sweep.
 
-The README, ``CLAUDE.md`` and ``CITATION.cff`` all quote a photutils speedup.
+The README, ``CLAUDE.md``, ``CITATION.cff`` and the documentation home page
+(``docs/index.md``) all quote a photutils speedup.
 Those numbers are transcribed by hand from
 ``benchmarks/performance/reference_speedup.json``, and a transcription that
 drifts is worse than no number at all -- it still looks measured. This rebuilds
@@ -85,6 +86,14 @@ def build_checks(archive: dict) -> list[tuple[str, str, str]]:
             "CITATION.cff",
             f"median {median}x over the {completed}\n  of {attempted} synthetic Sersic "
             "configurations photutils could fit",
+        ),
+        (
+            "docs home page: median, IQR, slowest and coverage",
+            "docs/index.md",
+            f"it runs a median of {median} times faster than `photutils.isophote` "
+            f"(interquartile range {round(speed['q1'])} to {round(speed['q3'])} times, "
+            f"slowest case {round(speed['min'])} times; {completed} of {attempted} configurations, "
+            f"the {failed} that photutils could not fit are excluded",
         ),
         (
             "consistency audit: median, IQR and slowest",

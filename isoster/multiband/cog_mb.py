@@ -22,7 +22,7 @@ from typing import Dict, List, Sequence
 import numpy as np
 from numpy.typing import NDArray
 
-from ..cog import compute_ellipse_area, detect_crossing
+from ..cog import compute_ellipse_area, detect_crossing, fill_unmeasured_intensities
 
 
 def compute_cog_mb(
@@ -72,6 +72,9 @@ def compute_cog_mb(
           - ``cog_<b>``: per-band cumulative flux array (length N) for
             each band.
           - ``cog_annulus_<b>``: per-band annular flux array.
+          - ``flag_cog_interpolated_<b>``: per-band boolean array, True where
+            the band's intensity was missing and interpolated for the curve
+            (:func:`isoster.cog.fill_unmeasured_intensities`).
     """
     n_iso = len(isophotes)
     if n_iso == 0:
@@ -86,6 +89,7 @@ def compute_cog_mb(
         for b in bands:
             out[f"cog_{b}"] = empty
             out[f"cog_annulus_{b}"] = empty
+            out[f"flag_cog_interpolated_{b}"] = np.array([], dtype=bool)
         return out
 
     # --- Shared geometry block (single-band CoG semantics) ---
@@ -135,15 +139,17 @@ def compute_cog_mb(
         if sky_b != 0.0:
             intens_col = intens_col - sky_b
 
+        # A ring where this band has no intensity (a masked central pixel, a
+        # band dropped under loose validity, a stop-code-3 ring) is filled by
+        # interpolation in sma inside the band's last measured ring, as in
+        # single band, so one gap does not make the rest of the curve NaN.
+        # Rings beyond the last measured one stay NaN.
+        intens_col, flag_interpolated = fill_unmeasured_intensities(sma, intens_col)
+
         # Trapezoidal annulus integration: average of inner+outer per-band
         # intensities. First annulus uses the band's own intensity (no
-        # inner). NaNs in intens_<b> propagate — the band-drop case
-        # under loose validity intentionally yields NaN cog at that
-        # isophote.
+        # inner).
         intens_inner = np.concatenate([[intens_col[0]], intens_col[:-1]])
-        # An unmeasured central pixel (sma = 0, no area) must not turn the whole curve NaN.
-        after_centre = np.concatenate([[False], sma[:-1] == 0])
-        intens_inner = np.where(after_centre & ~np.isfinite(intens_inner), intens_col, intens_inner)
         intens_avg = 0.5 * (intens_inner + intens_col)
         intens_avg[0] = intens_col[0]
 
@@ -152,6 +158,7 @@ def compute_cog_mb(
 
         out_dict[f"cog_{b}"] = cog_b
         out_dict[f"cog_annulus_{b}"] = cog_annulus_b
+        out_dict[f"flag_cog_interpolated_{b}"] = flag_interpolated
 
     return out_dict
 
@@ -185,6 +192,11 @@ def add_cog_mb_to_isophotes(
     cog_ann_per_band: Dict[str, NDArray[np.float64]] = {
         b: np.asarray(cog_results[f"cog_annulus_{b}"], dtype=np.float64) for b in bands
     }
+    interpolated_per_band: Dict[str, NDArray[np.bool_]] = {
+        b: np.asarray(cog_results[f"flag_cog_interpolated_{b}"], dtype=bool)
+        for b in bands
+        if f"flag_cog_interpolated_{b}" in cog_results
+    }
     for i, iso in enumerate(isophotes):
         iso["area_annulus"] = float(area_annulus[i])
         iso["flag_cross"] = bool(flag_cross[i])
@@ -192,3 +204,5 @@ def add_cog_mb_to_isophotes(
         for b in bands:
             iso[f"cog_{b}"] = float(cog_per_band[b][i])
             iso[f"cog_annulus_{b}"] = float(cog_ann_per_band[b][i])
+            if b in interpolated_per_band:
+                iso[f"flag_cog_interpolated_{b}"] = bool(interpolated_per_band[b][i])

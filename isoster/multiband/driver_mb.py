@@ -28,7 +28,13 @@ from typing import Dict, List, Optional, Sequence, Union
 import numpy as np
 from numpy.typing import NDArray
 
-from ..config import IsosterConfig
+from .._shared import (
+    _first_isophote_moment_rescue,
+    _flag_minor_axis_below_one_pixel,
+    _prepare_input_image,
+    _prepare_input_mask,
+)
+from ..config import IsosterConfig, revalidate_config
 from ..driver import fit_image
 from .config_mb import IsosterConfigMB
 from .fitting_mb import (
@@ -37,6 +43,7 @@ from .fitting_mb import (
     compute_harmonic_gradient_mb,
     extract_forced_photometry_mb,
     fit_isophote_mb,
+    forced_short_band_indices,
 )
 from .sampling_mb import prepare_inputs, prepare_sampling_stack, ring_sampling_stack
 
@@ -132,25 +139,30 @@ def _build_locked_cfg_mb(
        what the user originally set.
     2. Disable the outer regularization on the clone — there is no
        geometry step left to damp once geometry is hard-locked.
+
+    Built with ``model_copy(update=...)`` rather than one assignment per
+    field: the config validates each assignment, and the intermediate states
+    (fix_center=True while lsb_auto_lock is still True) are invalid on their own.
     """
-    locked = cfg.model_copy(deep=True)
-    locked.x0 = float(anchor_iso["x0"])  # type: ignore[arg-type]
-    locked.y0 = float(anchor_iso["y0"])  # type: ignore[arg-type]
-    locked.eps = float(anchor_iso["eps"])  # type: ignore[arg-type]
-    locked.pa = float(anchor_iso["pa"])  # type: ignore[arg-type]
-    locked.fix_center = True
-    locked.fix_pa = True
-    locked.fix_eps = True
-    locked.integrator = locked_integrator  # type: ignore[assignment]
+    update: Dict[str, object] = {
+        "x0": float(anchor_iso["x0"]),  # type: ignore[arg-type]
+        "y0": float(anchor_iso["y0"]),  # type: ignore[arg-type]
+        "eps": float(anchor_iso["eps"]),  # type: ignore[arg-type]
+        "pa": float(anchor_iso["pa"]),  # type: ignore[arg-type]
+        "fix_center": True,
+        "fix_pa": True,
+        "fix_eps": True,
+        "integrator": locked_integrator,
+        # The auto-lock has already committed; the clone should not try to
+        # re-detect on its own isophotes.
+        "lsb_auto_lock": False,
+        # The outer regularization is meaningless once geometry is frozen.
+        "use_outer_center_regularization": False,
+    }
     if locked_integrator == "median":
         # Median requires the decoupled intercept mode (Stage A S1).
-        locked.fit_per_band_intens_jointly = False
-    # The auto-lock has already committed; the clone should not try to
-    # re-detect on its own isophotes.
-    locked.lsb_auto_lock = False
-    # The outer regularization is meaningless once geometry is frozen.
-    locked.use_outer_center_regularization = False
-    return locked
+        update["fit_per_band_intens_jointly"] = False
+    return cfg.model_copy(deep=True, update=update)
 
 
 def _resolve_template_mb(template: object) -> List[Dict[str, object]]:
@@ -212,6 +224,63 @@ def _resolve_template_mb(template: object) -> List[Dict[str, object]]:
             )
 
     return sorted(iso_list, key=lambda x: float(x["sma"]))
+
+
+def _prepare_band_images(images: Sequence[object]) -> tuple:
+    """Normalize every band image once at entry; return ``(images, masked_pixels)``.
+
+    Each image goes through :func:`isoster._shared._prepare_input_image`: a list
+    becomes an array, a non-2-D image is an error, integer pixels become float64,
+    infinite pixels NaN, and a masked array hands over its mask. ``masked_pixels``
+    is a per-band list of those masks (``None`` where the image was not a masked
+    array). Images that need no conversion are passed on as the same objects, so
+    the fit of an ordinary float image does not change.
+    """
+    try:
+        band_images = list(images)
+    except TypeError as exc:
+        raise TypeError(f"images must be a sequence of 2-D arrays; got {type(images).__name__}") from exc
+    prepared = [_prepare_input_image(image, label=f"images[{index}]") for index, image in enumerate(band_images)]
+    return [image for image, _ in prepared], [masked for _, masked in prepared]
+
+
+def _prepare_band_masks(
+    masks: object,
+    n_bands: int,
+    image_shape: tuple,
+    masked_pixels: Sequence[Optional[NDArray[np.bool_]]],
+) -> object:
+    """Normalize the masks of a multi-band fit once at entry, keeping their layout.
+
+    ``None``, one array for every band, or one entry per band stay what they
+    were; each array becomes boolean with every non-zero value bad
+    (:func:`isoster._shared._prepare_input_mask`) and must match the image
+    shape. A boolean array passes through as the same object, and an array given
+    for several bands is converted once, so the compiled reads still see it as
+    one mask. The mask of a masked-array image is merged into that band's mask,
+    which turns a single shared mask into a per-band list only when needed.
+    """
+    converted: Dict[int, NDArray[np.bool_]] = {}
+
+    def convert(mask: object, label: str) -> Optional[NDArray[np.bool_]]:
+        if mask is None:
+            return None
+        key = id(mask)
+        if key not in converted:
+            converted[key] = _prepare_input_mask(mask, image_shape, label=label)
+        return converted[key]
+
+    if masks is None or isinstance(masks, np.ndarray):
+        shared = convert(masks, "masks")
+        if not any(extra is not None and extra.any() for extra in masked_pixels):
+            return shared
+        per_band: List[Optional[NDArray[np.bool_]]] = [shared] * n_bands
+    else:
+        per_band = [convert(mask, f"masks[{index}]") for index, mask in enumerate(masks)]
+    return [
+        _prepare_input_mask(mask, image_shape, extra) if extra is not None else mask
+        for mask, extra in zip(per_band, masked_pixels)
+    ]
 
 
 def _validate_inputs(
@@ -362,8 +431,10 @@ def _first_isophote_perturbations(
     eps: float,
     pa: float,
     max_retries: int,
+    fix_eps: bool = False,
+    fix_pa: bool = False,
 ) -> List[tuple]:
-    """Mirror :func:`isoster.driver._first_isophote_perturbations`."""
+    """Mirror :func:`isoster.driver._first_isophote_perturbations` (fixed eps / pa held)."""
     schedule = [
         (0.8, eps, pa),
         (1.3, eps, pa),
@@ -380,7 +451,8 @@ def _first_isophote_perturbations(
     for i in range(min(max_retries, len(schedule))):
         sma_factor, eps_new, pa_new = schedule[i]
         sma_new = max(1.0, sma0 * sma_factor)
-        eps_new = min(max(0.0, eps_new), 0.99)
+        eps_new = eps if fix_eps else min(max(0.0, eps_new), 0.99)
+        pa_new = pa if fix_pa else pa_new
         out.append((sma_new, eps_new, pa_new))
     return out
 
@@ -404,6 +476,38 @@ def _validate_non_negative_error_fields(isophotes: Sequence[Dict[str, object]]) 
 # ---------------------------------------------------------------------------
 # Central pixel (multi-band)
 # ---------------------------------------------------------------------------
+
+
+# Flux ratio between bands above which the opt-in amplitude solve
+# (geometry_parameterized_solve=False) is warned about. Measured on a two-band Sersic mock
+# with a quarter masked (outputs/benchmark_prepaper_fixes/u3/d_flux_ratio.log): the faint
+# band's median intensity error over the default solve's is +7 % at a ratio of 30, +21 %
+# at 100, x2.3 at 1e3 and x19 at 1e4.
+AMPLITUDE_SOLVE_FLUX_RATIO_WARNING = 30.0
+
+
+def _warn_amplitude_solve_flux_ratio(anchor_iso: Dict[str, object], config: IsosterConfigMB) -> None:
+    """Warn when the amplitude solve meets bands whose intensities differ by more than the threshold.
+
+    The shared harmonic amplitude of ``geometry_parameterized_solve=False`` is in raw
+    flux units, set by the brightest band; on a partial ring the sin/cos columns are no
+    longer orthogonal to the intercepts and a faint band's intercept absorbs the
+    bright band's harmonics. The bands' flux scales are their intensities at the first
+    accepted ring.
+    """
+    levels = [abs(float(anchor_iso[f"intens_{b}"])) for b in config.bands]  # type: ignore[arg-type]
+    levels = [level for level in levels if np.isfinite(level) and level > 0.0]
+    if len(levels) >= 2 and max(levels) > AMPLITUDE_SOLVE_FLUX_RATIO_WARNING * min(levels):
+        warnings.warn(
+            f"geometry_parameterized_solve=False with band intensities differing by a factor of "
+            f"{max(levels) / min(levels):.3g} at sma={float(anchor_iso['sma']):.2f} "  # type: ignore[arg-type]
+            f"(more than {AMPLITUDE_SOLVE_FLUX_RATIO_WARNING:g}): the shared amplitude is in raw flux "
+            f"units, so the bright band's harmonics leak into the faint band's intensity on partial "
+            f"rings. Use the default geometry_parameterized_solve=True, or bring the bands to "
+            f"similar flux units.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _fit_central_pixel_mb(
@@ -501,6 +605,15 @@ def _fit_central_pixel_mb(
         # is a single point, not a ring, so a value of 1 (or 0 if masked)
         # is the most honest report.
         row[f"n_valid_{b}"] = 1 if valid_b else 0
+        row[f"usable_fraction_{b}"] = 1.0 if valid_b else 0.0  # one pixel, not a ring
+        if config.full_photometry:
+            # The ring rows carry per-band aperture totals; an aperture of sma 0 has
+            # none, as the shared tflux_e / npix_e above (a column missing on one row is
+            # masked in FITS).
+            row[f"tflux_e_{b}"] = float("nan")
+            row[f"tflux_c_{b}"] = float("nan")
+            row[f"npix_e_{b}"] = 0
+            row[f"npix_c_{b}"] = 0
     return row
 
 
@@ -691,13 +804,12 @@ def _fit_image_template_forced_mb(
                 float(iso["sma"]),  # type: ignore[arg-type]
                 per_band_grad,
                 harmonic_orders=config.harmonic_orders,
-                # A band without samples on this ring (loose validity) keeps its NaN marker.
-                dropped_band_indices={
-                    b_idx for b_idx, band_intens in enumerate(harmonic_intens) if len(band_intens) == 0
-                },
+                # A band with fewer than MIN_RING_SAMPLES samples keeps its NaN marker.
+                dropped_band_indices=forced_short_band_indices(harmonic_intens),
             )
 
     _validate_non_negative_error_fields(isophotes)
+    _flag_minor_axis_below_one_pixel(isophotes)
 
     # Stage-3 Stage-D: per-band CoG composes with forced extraction.
     if config.compute_cog and isophotes:
@@ -806,8 +918,11 @@ def fit_image_multiband(
         ``'harmonics_shared'`` (False when
         ``multiband_higher_harmonics='independent'``, and always in forced mode).
         Conditional keys: ``'first_isophote_failure'`` when the anchor
-        and all retry/probe attempts fail, ``'first_isophote_retry_log'``
-        when first-isophote retries were attempted, and
+        and all retry/probe/rescue attempts fail,
+        ``'first_isophote_moment_rescue'`` when the second-moment rescue
+        (moments of the reference band) supplied the first ring,
+        ``'first_isophote_retry_log'`` when first-isophote retries were
+        attempted, and
         ``'lsb_auto_lock'`` / ``'lsb_auto_lock_sma'`` /
         ``'lsb_auto_lock_anchor_sma'`` / ``'lsb_auto_lock_count'`` when
         ``config.lsb_auto_lock`` is enabled.
@@ -823,7 +938,13 @@ def fit_image_multiband(
     """
     if config is None:
         raise ValueError("config is required (IsosterConfigMB with bands and reference_band)")
+    # A config changed through model_copy(update=...) has skipped validation.
+    config = revalidate_config(config)
+    # One float image and one boolean mask per band for every read path, in free and
+    # forced mode alike (see _prepare_band_images / _prepare_band_masks).
+    images, masked_pixels = _prepare_band_images(images)
     _validate_inputs(images, masks, variance_maps, config)
+    masks = _prepare_band_masks(masks, len(config.bands), images[0].shape, masked_pixels)
 
     # B=1 fallback (decision D14).
     if len(config.bands) == 1:
@@ -867,23 +988,14 @@ def fit_image_multiband(
     sampling_stack, interpolation_order = prepare_sampling_stack(image_stack, config.sampling_interpolation)
 
     h, w = np.asarray(images[0]).shape
-    x0 = config.x0 if config.x0 is not None else w / 2.0
-    y0 = config.y0 if config.y0 is not None else h / 2.0
+    # Default centre: the middle of the pixel grid, (w - 1) / 2 (w / 2 until 1.6.0).
+    x0 = config.x0 if config.x0 is not None else (w - 1) / 2.0
+    y0 = config.y0 if config.y0 is not None else (h - 1) / 2.0
     sma0 = config.sma0
     minsma = config.minsma
     maxsma = config.maxsma if config.maxsma is not None else float(np.hypot(h, w) / 2.0)
     astep = config.astep
     linear_growth = config.linear_growth
-
-    # Central-pixel record (when minsma <= 0).
-    central_result = _fit_central_pixel_mb(
-        images,
-        masks,
-        x0,
-        y0,
-        config,
-        variance_maps=variance_maps,
-    )
 
     # First isophote at sma0.
     start_geometry = {"x0": x0, "y0": y0, "eps": config.eps, "pa": config.pa}
@@ -908,6 +1020,8 @@ def fit_image_multiband(
             config.eps,
             config.pa,
             config.max_retry_first_isophote,
+            fix_eps=config.fix_eps,
+            fix_pa=config.fix_pa,
         )
         for attempt_idx, (sma0_try, eps_try, pa_try) in enumerate(perturbations, start=1):
             retry_geom = {"x0": x0, "y0": y0, "eps": eps_try, "pa": pa_try}
@@ -940,6 +1054,7 @@ def fit_image_multiband(
 
     anchor_iso: Optional[Dict[str, object]] = None
     first_isophote_failure = False
+    moment_rescue = False
     if _is_acceptable(first_iso):
         anchor_iso = first_iso
     else:
@@ -968,17 +1083,77 @@ def fit_image_multiband(
                 anchor_iso = probe_iso
                 sma0 = probe_sma
                 break
+        # Last resort for very flat galaxies (1.6.0), as in single-band: a first ring
+        # started from the second moments of the reference band, at sma0 and 2 * sma0.
+        if anchor_iso is None and config.max_retry_first_isophote > 0:
+            reference_index = list(config.bands).index(config.reference_band)
+
+            def fit_rescue_ring(sma_try: float, geometry: Dict[str, float]) -> Dict[str, object]:
+                return fit_isophote_mb(
+                    images,
+                    masks,
+                    sma_try,
+                    geometry,
+                    config,
+                    variance_maps=variance_maps,
+                    image_stack=image_stack,
+                    masks_resolved=masks_resolved,
+                    var_stack=var_stack,
+                    sampling_stack=sampling_stack,
+                    interpolation_order=interpolation_order,
+                )
+
+            rescue = _first_isophote_moment_rescue(
+                image_stack[reference_index],
+                masks_resolved[reference_index],
+                x0,
+                y0,
+                config.sma0,
+                maxsma,
+                fit_rescue_ring,
+                _is_acceptable,
+                retry_log,
+                fixed_eps=config.eps if config.fix_eps else None,
+                fixed_pa=config.pa if config.fix_pa else None,
+            )
+            if rescue is not None:
+                anchor_iso, sma0, rescue_eps, rescue_pa = rescue
+                moment_rescue = True
+                warnings.warn(
+                    f"FIRST_ISOPHOTE_MOMENT_RESCUE (multiband): the first isophote failed "
+                    f"from the configured start (eps={config.eps:.3f}, pa={config.pa:.3f}) and "
+                    f"from every retry; it was fitted at sma={sma0:.2f} from the second "
+                    f"moments of the reference band {config.reference_band!r} "
+                    f"(eps={rescue_eps:.3f}, pa={rescue_pa:.3f}). Variance maps or a starting "
+                    f"geometry closer to the galaxy's usually avoid the rescue.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+
         if anchor_iso is None:
             first_isophote_failure = True
             stop_codes = [iso["stop_code"] for iso in failed_initial]
+            if config.max_retry_first_isophote > 0:
+                advice = (
+                    f"The {len(retry_log)} retries in result['first_isophote_retry_log'] "
+                    f"failed too. Consider variance maps or a starting sma0, eps and pa "
+                    f"closer to the galaxy's."
+                )
+            else:
+                advice = (
+                    "Consider adjusting sma0 or the initial geometry, or setting "
+                    "max_retry_first_isophote > 0 (retries and the moment rescue)."
+                )
             warnings.warn(
                 f"FIRST_FEW_ISOPHOTE_FAILURE (multiband): the first {len(failed_initial)} "
                 f"isophotes (starting sma0={config.sma0:.2f}) all failed with stop "
-                f"codes {stop_codes}. Consider adjusting sma0, initial geometry, or "
-                f"max_retry_first_isophote.",
+                f"codes {stop_codes}. {advice}",
                 RuntimeWarning,
                 stacklevel=2,
             )
+
+    if anchor_iso is not None and not config.geometry_parameterized_solve:
+        _warn_amplitude_solve_flux_ratio(anchor_iso, config)
 
     # Inward growth.
     inwards_results: List[Dict[str, object]] = []
@@ -1015,6 +1190,22 @@ def fit_image_multiband(
             inwards_results.append(next_iso)
             if _is_acceptable(next_iso) or config.permissive_geometry:
                 current_iso = next_iso
+
+    # Central-pixel record (when minsma <= 0), read at the centre of the innermost
+    # fitted ring, as single-band does (1.6.0; the starting centre before). With
+    # fix_center, or without a usable ring, the starting centre.
+    central_x0, central_y0 = x0, y0
+    if not config.fix_center and anchor_iso is not None:
+        innermost = current_iso if inwards_results else anchor_iso
+        central_x0, central_y0 = float(innermost["x0"]), float(innermost["y0"])  # type: ignore[arg-type]
+    central_result = _fit_central_pixel_mb(
+        images,
+        masks,
+        central_x0,
+        central_y0,
+        config,
+        variance_maps=variance_maps,
+    )
 
     # Outward growth.
     outwards_results: List[Dict[str, object]] = []
@@ -1122,6 +1313,8 @@ def fit_image_multiband(
             iso.setdefault("lsb_auto_lock_anchor", False)
 
     _validate_non_negative_error_fields(final_list)
+    # One shared column: the geometry, and so the minor axis, is common to every band.
+    _flag_minor_axis_below_one_pixel(final_list)
 
     # Stage-3 Stage-D: per-band curve-of-growth photometry. Runs once
     # over the assembled isophote list (ascending sma) and stamps
@@ -1162,6 +1355,8 @@ def fit_image_multiband(
     }
     if first_isophote_failure:
         result["first_isophote_failure"] = True
+    if moment_rescue:
+        result["first_isophote_moment_rescue"] = True
     if retry_log:
         result["first_isophote_retry_log"] = retry_log
     # Stage-3 Stage-C: surface lsb_auto_lock metadata when enabled.

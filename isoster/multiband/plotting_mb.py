@@ -43,7 +43,7 @@ from numpy.typing import NDArray
 
 from .._shared import _normalize_harmonic_for_plot
 from ..model import build_isoster_model
-from ..plotting import configure_qa_plot_style
+from ..plotting import _validate_sb_inputs, configure_qa_plot_style
 
 logger = logging.getLogger(__name__)
 
@@ -690,7 +690,15 @@ def plot_qa_summary_mb(
         function automatically picks up ``result['sky_offsets']`` if it
         was stamped there by ``subtract_outermost_sky_offset``. Pass an
         empty dict to suppress the annotation entirely.
+
+    Raises
+    ------
+    ValueError
+        When only one of ``sb_zeropoint`` and ``pixel_scale_arcsec`` is
+        given: surface brightness needs both, passed separately, as in the
+        single-band plotters.
     """
+    _validate_sb_inputs(sb_zeropoint, pixel_scale_arcsec)
     if matplotlib.get_backend().lower() == "agg":
         logger.debug("rendering multi-band QA on the Agg backend")
     plt.rcParams["text.usetex"] = False

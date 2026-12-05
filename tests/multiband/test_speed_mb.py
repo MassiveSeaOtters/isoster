@@ -5,10 +5,14 @@
 - The output row is built once per ring, from the best iteration.
 - The compiled iteration (``numba_kernels_mb.joint_ring_iteration``) agrees with
   the separate functions to rounding, and only the settings it supports use it.
+- The compiled error step (``numba_kernels_mb.joint_error_covariance``, 1.6.0) agrees
+  with its NumPy form to rounding (the variance-map shortcut bit for bit), runs once
+  per ring, and moves only the error columns of a fit.
 """
 
 from __future__ import annotations
 
+import sys
 import warnings
 
 import numpy as np
@@ -119,6 +123,31 @@ def test_compiled_read_returns_the_arrays_of_the_separate_calls(
         _assert_same_ring(a, b)
     assert compiled[1].valid_count < compiled[1].n_samples  # the dead column is on this ring
     assert 0 < compiled[2].valid_count < compiled[2].n_samples  # and this one leaves the image
+
+
+@pytest.mark.parametrize("loose_validity", [False, True])
+def test_a_direct_read_keeps_no_sample_whose_nearest_pixel_is_masked(loose_validity):
+    """``extract_isophote_data_multi`` does not blank masked pixels, as the fit does since 1.6.0.
+
+    On that path the read's own mask test is what drops a masked sample, so it must look
+    at the nearest pixel (not the truncated one) and at each band's own mask.
+    """
+    from isoster.multiband.sampling_mb import extract_isophote_data_multi
+    from isoster.numba_kernels import compute_ellipse_coords
+
+    yy, xx = np.mgrid[:80, :80]
+    mask = (xx + 2 * yy) % 5 == 0  # dense, so the nearest and the truncated pixel often differ
+    rng = np.random.default_rng(3)
+    images = [rng.normal(100.0, 1.0, mask.shape) for _ in range(2)]
+    for sma in (12.0, 21.0, 30.0):
+        data = extract_isophote_data_multi(
+            images, [mask, None], 40.0, 40.0, sma, 0.3, 0.5, loose_validity=loose_validity
+        )
+        x, y, _, phi = compute_ellipse_coords(data.n_samples, sma, 0.3, 0.5, 40.0, 40.0, False)
+        kept_phi = data.phi_per_band[0] if loose_validity else data.phi
+        kept = np.isin(phi, kept_phi)
+        assert 0 < kept.sum() < data.n_samples
+        assert not mask[(y[kept] + 0.5).astype(int), (x[kept] + 0.5).astype(int)].any()
 
 
 @needs_numba
@@ -365,7 +394,9 @@ def test_compiled_iteration_clips_each_band_and_keeps_the_common_samples(bands):
 def test_compiled_iteration_does_not_fit_a_ring_with_too_few_samples(bands):
     images, _, variances = bands
     mask = np.ones(SHAPE, dtype=bool)
-    mask[96:101, 112:125] = False  # leaves 7 of the 64 samples of this ring: one short of 6 + 2 bands
+    # Leaves 7 of the 64 samples of this ring, one short of 6 + 2 bands (1.6.0: a sample
+    # whose 2 x 2 neighbours touch the mask is dropped, so the window is a row wider).
+    mask[95:101, 112:125] = False
     image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, variances)
     stacks = (image_stack, masks_resolved, var_stack, *prepare_sampling_stack(image_stack, "cubic"))
     angles, intens, _, n_valid, coeffs, covariance, rms, weighted_rms = _compiled_iteration(
@@ -507,6 +538,10 @@ def test_compiled_iteration_follows_the_separate_functions_on_a_failed_gradient(
         gradient, error, per_band, per_band_errors = original(
             image_stack, masks_resolved, var_stack, geometry, *args, **kwargs
         )
+        if "pooling_weights" not in kwargs:
+            # The seed of iteration 0 (1.6.0), measured before any solve: left intact,
+            # so the calls counted below are those of the iterations, as before.
+            return gradient, error, per_band, per_band_errors
         call = calls_per_ring[geometry["sma"]] = calls_per_ring.get(geometry["sma"], 0) + 1
         if damage == "band without a gradient" and call == 1 and per_band:
             per_band = [float("nan"), *per_band[1:]]
@@ -517,8 +552,22 @@ def test_compiled_iteration_follows_the_separate_functions_on_a_failed_gradient(
     monkeypatch.setattr(fitting_mb, "compute_joint_gradient", failing)
     settings = dict(use_lazy_gradient=False, maxit=2, minit=1)
     calls = _count_compiled_iterations(monkeypatch)
+    counted = fitting_mb.joint_ring_iteration
+    raised = []
+
+    def recording(*args):
+        try:
+            return counted(*args)
+        except np.linalg.LinAlgError:
+            raised.append(1)
+            raise
+
+    monkeypatch.setattr(fitting_mb, "joint_ring_iteration", recording)
     compiled = _fit(images, mask, variances, **settings)
-    assert calls
+    # A NaN gradient handed to the compiled call makes it singular, and the separate
+    # functions would then give the same rows: only the absence of a raise shows
+    # that the band got zero weight in the compiled solve.
+    assert calls and not raised
     calls_per_ring.clear()
     monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
     separate = _fit(images, mask, variances, **settings)
@@ -588,8 +637,10 @@ def test_output_row_is_that_of_the_best_iteration(bands, monkeypatch, compiled):
     monkeypatch.setattr(fitting_mb, "_best_iteration_row", watching_row)
     monkeypatch.setattr(driver_mb, "fit_isophote_mb", watching_ring_fit)
     # Noisy enough that on several rings the harmonic of the last iteration is not the smallest.
-    images = [_sersic(1.0, 1, noise=20.0), _sersic(1.6, 2, noise=20.0)]
-    variances = [np.full(SHAPE, 400.0)] * 2
+    # (Noise 20 gave at least 3 such rings until iteration 0 was solved in geometry steps
+    # (1.6.0), 2 since; noise 30 gives 6 of 38.)
+    images = [_sersic(1.0, 1, noise=30.0), _sersic(1.6, 2, noise=30.0)]
+    variances = [np.full(SHAPE, 900.0)] * 2
     isophotes = _fit(images, mask, variances)
     assert len(isophotes) > 20
     if not compiled:
@@ -671,7 +722,7 @@ def test_ring_statistics_are_those_of_the_separate_calls(bands, interpolation, u
             assert scatters[band] == np.std(intens[band])
     # Two samples left: no clipping pass runs on fewer than three, however tight the limits.
     few_mask = np.ones(SHAPE, dtype=bool)
-    few_mask[99:101, 112:125] = False
+    few_mask[98:101, 112:125] = False  # 1.6.0: samples touching the mask are dropped
     few_stack, few_masks, few_var = prepare_inputs(images, few_mask, variances if use_variance else None)
     few_arguments = compiled_read_arguments(
         few_stack, few_masks, few_var, *prepare_sampling_stack(few_stack, interpolation)
@@ -689,7 +740,8 @@ def test_gradients_use_the_compiled_ring_means_only_with_the_mean(bands, monkeyp
     original = fitting_mb.ring_statistics
 
     def counting(*args):
-        calls.append(args[-1])  # nclip: 0 for the pooled gradient
+        # Which gradient called, and its nclip: both clip as the fit does (1.6.0).
+        calls.append((sys._getframe(1).f_code.co_name, args[-1]))
         return original(*args)
 
     monkeypatch.setattr(fitting_mb, "ring_statistics", counting)
@@ -698,7 +750,9 @@ def test_gradients_use_the_compiled_ring_means_only_with_the_mean(bands, monkeyp
     if settings:
         assert not calls
     else:
-        assert 0 in calls and 1 in calls  # both gradients
+        callers = {caller for caller, _ in calls}
+        assert callers == {"_compiled_ring_means", "compute_harmonic_gradient_mb"}  # both gradients
+        assert {nclip for _, nclip in calls} == {1}
 
 
 @needs_numba
@@ -1355,6 +1409,10 @@ def test_compiled_loose_iteration_follows_the_separate_functions_on_a_failed_gra
         gradient, error, per_band, per_band_errors = original(
             image_stack, masks_resolved, var_stack, geometry, *args, **kwargs
         )
+        if "pooling_weights" not in kwargs:
+            # The seed of iteration 0 (1.6.0), measured before any solve: left intact,
+            # so the calls counted below are those of the iterations, as before.
+            return gradient, error, per_band, per_band_errors
         call = calls_per_ring[geometry["sma"]] = calls_per_ring.get(geometry["sma"], 0) + 1
         if damage == "band without a gradient" and call == 1 and per_band:
             per_band = [float("nan"), *per_band[1:]]
@@ -1470,3 +1528,295 @@ def test_per_band_harmonics_hand_short_arcs_tiny_rings_and_dropped_bands_to_the_
         else:
             name, _, band = key.rpartition("_")
             assert abs(compiled[key] - separate[key]) <= 1e-7 * separate[f"{name}_err_{band}"], key
+
+
+# ---------------------------------------------------------------------------
+# The compiled error step (numba_kernels_mb.joint_error_covariance)
+# ---------------------------------------------------------------------------
+
+
+def _error_step_inputs(bands, layout, use_variance, weights, coupled, orders, scale):
+    """A real ring, its joint solve, and the arguments of the error step for that solve.
+
+    ``rectangular``: two bands on shared angles (shared validity). ``jagged``: three
+    bands with their own samples (loose validity); band 1 has none and band 2 keeps
+    the first 60 % of the ring (a partial arc), so the solve holds bands 0 and 2,
+    whose ``(A^T W A)^-1`` is written at their places of the full layout.
+    """
+    images, mask, variances = bands
+    image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, variances)
+    data = extract_isophote_data_multi_prepared(image_stack, masks_resolved, var_stack, 112.3, 98.7, 35.0, 0.3, 0.6)
+    angles, intens, ring_variances = data.angles, data.intens, data.variances
+    weights = np.array(weights)
+    gradients = None if scale is None else np.array(scale)
+    if layout == "rectangular":
+        solve_variances = ring_variances if use_variance else None
+        if orders:
+            _, bread, _ = fitting_mb.fit_simultaneous_joint(
+                angles,
+                intens,
+                weights,
+                orders,
+                solve_variances,
+                fit_per_band_intens_jointly=coupled,
+                per_band_gradients=gradients,
+            )
+        else:
+            _, bread, _ = fitting_mb.fit_first_and_second_harmonics_joint(
+                angles,
+                intens,
+                weights,
+                solve_variances,
+                fit_per_band_intens_jointly=coupled,
+                per_band_gradients=gradients,
+            )
+        return bread, (angles, intens, solve_variances), weights, dict(n_bands=2, band_scale=gradients)
+
+    # Jagged: bands 0 and 2 of three; band 2 is band r of the ring, on a partial arc.
+    arc = int(0.6 * angles.size)
+    solve = [(angles, intens[0], ring_variances[0]), (angles[:arc], 1.3 * intens[1][:arc], ring_variances[1][:arc])]
+    weights = np.array([weights[0], 0.8, weights[1]])
+    solve_weights = weights[[0, 2]]
+    solve_gradients = None if gradients is None else gradients
+    phi_list, intens_list = [s[0] for s in solve], [s[1] for s in solve]
+    vars_list = [s[2] for s in solve] if use_variance else None
+    kwargs = dict(fit_per_band_intens_jointly=coupled, per_band_gradients=solve_gradients)
+    if orders:
+        _, bread_solve, _ = fitting_mb.fit_simultaneous_joint_loose(
+            phi_list, intens_list, solve_weights, orders, vars_list, **kwargs
+        )
+    else:
+        _, bread_solve, _ = fitting_mb.fit_first_and_second_harmonics_joint_loose(
+            phi_list, intens_list, solve_weights, vars_list, **kwargs
+        )
+    n_shared = 4 + 2 * len(orders or [])
+    bread = np.zeros((3 + n_shared, 3 + n_shared))
+    places = np.array([0, 2, *range(3, 3 + n_shared)])
+    bread[np.ix_(places, places)] = bread_solve
+    empty = np.empty(0)
+    samples = (
+        [phi_list[0], empty, phi_list[1]],
+        [intens_list[0], empty, intens_list[1]],
+        None if vars_list is None else [vars_list[0], empty, vars_list[1]],
+    )
+    band_scale = None if gradients is None else np.array([gradients[0], 1.0, gradients[1]])
+    return bread, samples, weights, dict(n_bands=3, band_indices=[0, 1, 2], band_scale=band_scale)
+
+
+@pytest.mark.parametrize("layout", ["rectangular", "jagged"])
+@pytest.mark.parametrize("use_variance", [True, False])
+@pytest.mark.parametrize("weights", [(1.0, 1.0), (0.3, 2.0)], ids=["equal weights", "unequal weights"])
+@pytest.mark.parametrize("coupled", [True, False], ids=["intercepts in the solve", "intercepts apart"])
+@pytest.mark.parametrize("orders", [None, [3, 4]], ids=["orders 1-2", "orders 1-4"])
+def test_compiled_error_step_agrees_with_the_numpy_form(
+    bands, monkeypatch, layout, use_variance, weights, coupled, orders
+):
+    """Every setting of the error step, on a real ring and its solve: equal to rounding.
+
+    Runs the compiled function with numba and its Python source without it, so the
+    arithmetic is checked either way. The variance-map shortcut (equal weights, no
+    count normalization) is the same multiplication in both and must be bit for bit.
+    """
+    from isoster.multiband import numba_kernels_mb
+
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", numba_kernels_mb._joint_error_covariance_numba)
+    n_settings = 0
+    for scale in (None, (-3.0, -5.5)):
+        bread, samples, band_weights, keywords = _error_step_inputs(
+            bands, layout, use_variance, weights, coupled, orders, scale
+        )
+        for normalize in [False, True] if layout == "jagged" else [False]:
+            for floor in (None, 0.04, 1e4):
+                for recount in (False, True):
+                    settings = dict(
+                        keywords,
+                        coupled=coupled,
+                        harmonic_orders=orders,
+                        normalize=normalize,
+                        floor=floor,
+                        intercept_rms_convention=recount,
+                    )
+                    compiled = fitting_mb._joint_coefficient_covariance(bread, *samples, band_weights, **settings)
+                    numpy_form = fitting_mb._joint_coefficient_covariance_numpy(
+                        bread, *samples, band_weights, **settings
+                    )
+                    assert compiled.shape == numpy_form.shape == bread.shape
+                    if use_variance and not normalize and weights[0] == weights[1]:
+                        assert np.array_equal(compiled, numpy_form)  # the shortcut: w (A^T W A)^-1
+                    else:
+                        diagonal = np.sqrt(np.abs(np.diagonal(numpy_form)))
+                        assert np.all(np.abs(compiled - numpy_form) <= 1e-10 * np.outer(diagonal, diagonal)), settings
+                        assert np.all(compiled[numpy_form == 0.0] == 0.0)  # entries outside the solve
+                    assert np.diagonal(numpy_form)[-1] > 0.0
+                    n_settings += 1
+    assert n_settings == (24 if layout == "jagged" else 12)
+
+
+def test_compiled_error_step_with_too_few_samples_for_an_own_fit():
+    """Fewer samples than own-fit terms: no noise estimate, so the floor (or zero), as in the NumPy form."""
+    from isoster.multiband import numba_kernels_mb
+
+    angles = np.linspace(0.0, 2.0 * np.pi, 5, endpoint=False)
+    intens = np.vstack([np.linspace(100.0, 101.0, 5), np.linspace(70.0, 71.0, 5)])
+    for floor in (None, 16.0):
+        settings = dict(n_bands=2, harmonic_orders=[3, 4], floor=floor, intercept_rms_convention=True)
+        numpy_form = fitting_mb._joint_coefficient_covariance_numpy(
+            np.eye(10), angles, intens, None, np.ones(2), **settings
+        )
+        compiled = numba_kernels_mb._joint_error_covariance_numba(
+            np.eye(10),
+            angles.reshape(1, 5),
+            intens,
+            np.empty((0, 0)),
+            np.full(2, 5, dtype=np.int64),
+            np.arange(2, dtype=np.int64),
+            np.ones(2),
+            np.ones(2),
+            np.array([3, 4], dtype=np.int64),
+            False,
+            True,
+            False,
+            np.nan if floor is None else floor,
+            True,
+        )
+        diagonal = np.sqrt(np.abs(np.diagonal(numpy_form)))
+        assert np.all(np.abs(compiled - numpy_form) <= 1e-12 * np.outer(diagonal, diagonal))
+        assert compiled.any() == (floor is not None)
+
+
+def test_variance_map_default_returns_the_shortcut_without_the_compiled_call(monkeypatch):
+    """Variance maps, equal weights, every band in the solve: ``w (A^T W A)^-1`` at once, bit for bit."""
+    random = np.random.default_rng(8)
+    angles = np.linspace(0.0, 2.0 * np.pi, 90, endpoint=False)
+    intens = 50.0 + random.normal(0.0, 1.0, (2, 90))
+    variances = random.uniform(0.5, 2.0, (2, 90))
+    bread = np.eye(6) + 0.1
+
+    def not_expected(*args):
+        raise AssertionError("the shortcut needs no compiled call")
+
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", not_expected)
+    rectangular = (angles, intens, variances)
+    jagged = ([angles, angles[:70]], [intens[0], intens[1][:70]], [variances[0], variances[1][:70]])
+    for samples, band_indices in ((rectangular, None), (jagged, None), (jagged, np.arange(2))):
+        settings = dict(n_bands=2, band_indices=band_indices, intercept_rms_convention=True)
+        covariance = fitting_mb._joint_coefficient_covariance(bread, *samples, np.full(2, 0.7), **settings)
+        numpy_form = fitting_mb._joint_coefficient_covariance_numpy(bread, *samples, np.full(2, 0.7), **settings)
+        assert np.array_equal(covariance, numpy_form)
+        assert np.array_equal(covariance, bread * 0.7)
+
+
+def test_singular_own_fit_falls_back_to_the_numpy_form(monkeypatch):
+    random = np.random.default_rng(4)
+    angles = np.linspace(0.0, 2.0 * np.pi, 80, endpoint=False)
+    intens = 50.0 + random.normal(0.0, 1.0, (2, 80))
+    bread = np.eye(6) + 0.1
+
+    def singular(*args):
+        raise np.linalg.LinAlgError("Matrix is singular to machine precision.")
+
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", singular)
+    fallback = fitting_mb._joint_coefficient_covariance(bread, angles, intens, None, np.ones(2), n_bands=2)
+    numpy_form = fitting_mb._joint_coefficient_covariance_numpy(bread, angles, intens, None, np.ones(2), n_bands=2)
+    assert np.array_equal(fallback, numpy_form)
+
+
+def _error_key(key):
+    """An error column: ``x0_err``, ``intens_err_g``, ``a3_err_g`` (``grad_error`` comes from the gradient)."""
+    return key.endswith("_err") or "_err_" in key
+
+
+@needs_numba
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"no_variance": True},
+        {"band_weights": {"g": 0.4, "r": 1.7}},
+        {"band_weights": {"g": 0.4, "r": 1.7}, "no_variance": True},
+        {"loose_validity": True},
+        {"loose_validity": True, "no_variance": True},
+        {"loose_validity": True, "loose_validity_band_normalization": "per_band_count", "no_variance": True},
+        {"multiband_higher_harmonics": "simultaneous_in_loop", "no_variance": True},
+        {"multiband_higher_harmonics": "simultaneous_original"},
+        {"fit_per_band_intens_jointly": False, "no_variance": True},
+        {"geometry_parameterized_solve": False, "sigma_bg": 0.3, "no_variance": True},
+    ],
+    ids=lambda overrides: ",".join(f"{key}={value}" for key, value in overrides.items()) or "default",
+)
+def test_fit_is_the_same_with_and_without_the_compiled_error_step(bands, monkeypatch, overrides):
+    """Only the error columns may move, and only at rounding; geometry and intensities are bit for bit.
+
+    Variance maps with equal band weights take the shortcut ``w (A^T W A)^-1`` before
+    the compiled call, so there nothing may move at all.
+    """
+    images, mask, variances = bands
+    overrides = dict(overrides)
+    if overrides.pop("no_variance", False):
+        variances = None
+    shortcut = (
+        variances is not None
+        and "band_weights" not in overrides
+        and overrides.get("loose_validity_band_normalization") != "per_band_count"
+    )
+    calls = []
+    original = fitting_mb.joint_error_covariance
+
+    def counting(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", counting)
+    compiled = _fit(images, mask, variances, **overrides)
+    assert bool(calls) != shortcut
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", None)
+    separate = _fit(images, mask, variances, **overrides)
+    assert len(compiled) == len(separate) > 20
+    n_errors = 0
+    for a, b in zip(compiled, separate):
+        assert a.keys() == b.keys()
+        for key in a:
+            if _error_key(key) and np.isfinite(b[key]) and b[key] != 0.0 and not shortcut:
+                assert a[key] == pytest.approx(b[key], rel=1e-9, abs=0.0), (a["sma"], key)
+                n_errors += 1
+            else:
+                assert np.array_equal(np.asarray(a[key]), np.asarray(b[key]), equal_nan=True), (a["sma"], key)
+    assert shortcut or n_errors > 100
+
+
+@needs_numba
+@pytest.mark.parametrize(
+    "overrides",
+    [{"use_outer_center_regularization": True}, {"use_central_regularization": True, "no_variance": True}],
+    ids=["outer regularization", "central regularization"],
+)
+def test_regularized_fit_agrees_with_and_without_the_compiled_error_step(bands, monkeypatch, overrides):
+    """The regularizations read the error step at every iteration, so the geometry can move, at rounding."""
+    images, mask, variances = bands
+    overrides = dict(overrides)
+    if overrides.pop("no_variance", False):
+        variances = None
+    compiled = _fit(images, mask, variances, **overrides)
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", None)
+    separate = _fit(images, mask, variances, **overrides)
+    assert len(compiled) == len(separate) > 20
+    _assert_same_fit(compiled, separate)
+
+
+@needs_numba
+@pytest.mark.parametrize("loose", [False, True])
+def test_error_step_runs_once_per_ring(bands, monkeypatch, loose):
+    """For the reported iteration only: once per ring, not once per iteration."""
+    images, mask, _ = bands
+    calls = []
+    original = fitting_mb.joint_error_covariance
+
+    def counting(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(fitting_mb, "joint_error_covariance", counting)
+    isophotes = _fit(images, mask, None, loose_validity=loose)
+    rings = [iso for iso in isophotes if iso["sma"] > 0]
+    assert sum(int(iso["niter"]) for iso in rings) > 3 * len(rings)  # several iterations per ring
+    assert 0 < len(calls) <= len(rings)
