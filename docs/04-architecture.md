@@ -939,6 +939,16 @@ b0d815f, the cubic data residual within 3 px of a mask is better on 4 of 9 galax
 worse on 5, by at most 0.155 sigma, and unchanged elsewhere except ESO364-032 (4.649 to
 3.756 sigma away from the mask) (`outputs/benchmark_prepaper_fixes/u7/sga_spot_check/`).
 
+Since 1.6.0 the fit itself sets masked pixels to NaN, so the `cubic_nan_masked` arm
+no longer tests a different treatment of the mask: it repeats by hand what the fit
+already does, and checks that the two agree. The only pixels it still blanks beyond the
+fit's own are pixels without coverage that the campaign mask misses (7,535 in IC2535,
+none in the other eleven). Re-run on 1.7.0 (2026-12-05), its rings equal plain cubic
+to the last bit on all 694 matched rings, and its data residual equals plain cubic's
+to three decimals in every region; the cubic read still beats bilinear inside a quarter
+of `MAJORAXIS` (median residual 0.845 against 0.894 sigma, 11 of 12 galaxies). Record:
+`docs/publication/reference/2026-12-05-session-b-quick-items-1-7-0.md`.
+
 ### Controlled three-way timing (`benchmarks/timing/`)
 
 The Part B timing study keeps scientific accuracy and timing eligibility as

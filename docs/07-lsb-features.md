@@ -340,56 +340,76 @@ deleted.
 ### 5.2 Automatic lock on the HSC edge cases
 
 The benchmark is
-`examples/example_hsc_edgecases/run_lsb_mode_sweep.py`. The table below
-keeps the two arms that do not involve the outer regularization —
+`examples/example_hsc_edgecases/run_lsb_mode_sweep.py`, run on isoster 1.7.0
+(2026-12-05) with `--arms baseline_std A_std A_ea A_isofit --no-qa --repeats 5`
+(record `docs/publication/reference/2026-12-05-session-b-quick-items-1-7-0.md`).
+It keeps the two arms that do not involve the outer regularization —
 `baseline` (free fit) and `A` (`lsb_auto_lock=True`) — in three
 sampling/harmonic modes (`std`, `ea`, `isofit`) over 6 HSC edge-case
-galaxies. These numbers predate 1.3.0; fits without the outer
-regularization are unchanged by 1.3.0.
+galaxies. The script's `B` arms use options removed in 1.3.0 and are not run.
+The tables that stood here before were measured before 1.3.0 and are replaced.
 
 #### Pre-lock combined drift (pixels)
 
-| galaxy     | baseline | A_std | A_ea | A_isofit |
-|------------|---------:|------:|-----:|---------:|
-| 10140088   |     2.53 |  2.53 | 3.69 |     3.18 |
-| 10140002   |     5.52 |  5.52 | 6.72 |    15.23 |
-| 10140006   |     7.62 |  7.62 | 6.36 |     4.41 |
-| 10140009   |     8.13 |  7.78 | 7.66 |     5.24 |
-| 10140056   |     1.71 |  1.71 | 0.88 |     1.49 |
-| 10140093   |     4.96 |  2.04 | 1.74 |     4.35 |
+The largest centre offset, `sqrt(max|dx|² + max|dy|²)`, of the outward rings
+from the ring at `sma0`, counted for the `A` arms on the rings inside the lock
+radius (in brackets, pixels). The free fit has no lock, so its column counts all
+outward rings.
+
+| galaxy     | baseline | A_std         | A_ea           | A_isofit       |
+|------------|---------:|--------------:|---------------:|---------------:|
+| 10140088   |    12.77 |  3.27 [232.3] |   4.55 [255.5] |   4.90 [281.0] |
+| 10140002   |    16.62 |  8.82 [281.0] |   4.36 [211.1] |  40.55 [309.1] |
+| 10140006   |    39.48 |  7.84 [191.9] |  16.46 [255.5] |   6.72 [232.3] |
+| 10140009   |    12.52 | 12.52 [211.1] |  10.91 [174.5] |  23.82 [211.1] |
+| 10140056   |     6.82 |  1.63 [119.2] |   2.88 [108.3] |   4.97 [131.1] |
+| 10140093   |     8.02 |  1.78 [144.2] |   1.60 [108.3] |   0.91 [119.2] |
 
 Observations:
 
-- **A alone does not meaningfully reduce pre-lock drift** — that's expected,
-  because A is a hard post-lock and the pre-lock region is still free.
-- `A_isofit` on `10140002` is the dramatic regression case: pre-lock drift
-  *triples* (5.52 → 15.23 px) when the joint fit of the higher harmonics
-  amplifies noisy geometry updates in the LSB regime. The outer
+- **The lock does not change the fit before it.** Inside the lock radius the
+  `A_std` rings equal the free fit's to the last bit on all six galaxies, so the
+  `A_std` column is the free fit's drift up to the lock radius. The gap between
+  the two columns is how far the free fit wanders beyond it: on five of the six
+  galaxies the free fit's largest offset lies beyond the lock radius (for example
+  39.48 px over all rings against 7.84 px inside the lock radius on `10140006`),
+  and the lock removes it by freezing the geometry. On `10140009` the largest
+  offset is inside the lock radius, where the lock cannot help.
+- **In-loop ISOFIT is the regression case.** On `10140002` the drift before the
+  lock is 40.55 px under `A_isofit` against 8.82 px under `A_std` (on code before
+  1.3.0: 15.23 against 5.52 px); on `10140009` 23.82 against 12.52 px. The outer
   regularization cannot help here, because it is skipped under
   `simultaneous_harmonics=True`.
+- Each mode locks at its own radius, so the windows of the three `A` columns
+  differ.
 
-#### Runtime (seconds per galaxy, total over 6 galaxies)
+#### Runtime (seconds, sum over the 6 galaxies)
 
-| arm          |  total (s) | per galaxy |
-|--------------|-----------:|-----------:|
-| baseline_std |        2.0 |       0.33 |
-| A_std        |        2.1 |       0.35 |
-| A_ea         |        2.2 |       0.37 |
-| A_isofit     |        2.3 |       0.38 |
+Each galaxy's time is the median of 5 fits after one untimed fit per arm, on a
+shared machine (load average about 12 on 20 cores).
 
-Observations (code older than 1.3.0, exact version not recorded; the
-timings are not archived, so they have no source to check against):
+| arm          | total (s) | per galaxy (s) | / baseline_std | / A_std |
+|--------------|----------:|---------------:|---------------:|--------:|
+| baseline_std |     1.260 |          0.210 |           1.00 |    1.13 |
+| A_std        |     1.116 |          0.186 |           0.89 |    1.00 |
+| A_ea         |     1.526 |          0.254 |           1.21 |    1.37 |
+| A_isofit     |     1.874 |          0.312 |           1.49 |    1.68 |
 
-- `lsb_auto_lock` itself adds ~5% runtime.
-- `use_eccentric_anomaly=True` adds ~5-10%.
-- `simultaneous_harmonics=True` adds ~10-20%.
+Observations:
 
-These overheads predate the compiled ring iteration of 1.4.1, which
-speeds up the default polar-angle fit but not eccentric-anomaly sampling
-or in-loop ISOFIT. The ratios to the default on isoster 1.7.0 are in
-`docs/technical/1.4.1-eccentric-anomaly-isofit.md` ("Compute overhead"), checked against
-`benchmarks/draft_timings/reference_timings.json`; on isoster 1.1.0 they were 1.02
-(eccentric anomaly) and 1.31 (in-loop ISOFIT), archive at git `a8063d7`.
+- With the lock the fit takes 0.89 of the free fit's time: the rings beyond the
+  lock radius are measured on one frozen ellipse, without geometry updates.
+- On top of the lock, eccentric-anomaly sampling costs 1.37 times and in-loop
+  ISOFIT 1.68 times the default sampling. Both forgo the compiled ring iteration
+  of 1.4.1. The ratios of a bare fit on the timing fixture of the technical
+  chapter are in `docs/technical/1.4.1-eccentric-anomaly-isofit.md` ("Compute
+  overhead"), checked against `benchmarks/draft_timings/reference_timings.json`.
+
+On code before 1.3.0 (version not recorded, timings not archived) this table
+gave 2.0, 2.1, 2.2 and 2.3 s, and the lock, eccentric anomaly and ISOFIT were
+said to add about 5 %, 5-10 % and 10-20 %; on isoster 1.1.0 the bare-fit ratios
+of the technical chapter were 1.02 (eccentric anomaly) and 1.31 (in-loop
+ISOFIT), archive at git `a8063d7`.
 
 ## 6. Implementation, file by file
 
