@@ -18,7 +18,7 @@ from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.ndimage import distance_transform_edt, map_coordinates, spline_filter
+from scipy.ndimage import distance_transform_cdt, map_coordinates, spline_filter
 
 from .._shared import _prepare_mask_float
 from ..numba_kernels import compute_ellipse_coords
@@ -107,7 +107,7 @@ def prepare_sampling_stack(
     if non_finite.any() and (non_finite == non_finite[0]).all():
         # One pattern of bad pixels in every band (one mask, since masked pixels are
         # NaN): one nearest-pixel search instead of one per band, same values.
-        nearest = distance_transform_edt(non_finite[0], return_distances=False, return_indices=True)
+        nearest = distance_transform_cdt(non_finite[0], metric="taxicab", return_distances=False, return_indices=True)
         filled = image_stack[:, nearest[0], nearest[1]]
     else:
         filled = [fill_non_finite_pixels(band) for band in image_stack]

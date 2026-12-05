@@ -30,6 +30,7 @@ import warnings
 import numpy as np
 import pytest
 
+from isoster._shared import _blank_masked_pixels
 from isoster.config import IsosterConfig
 from isoster.fitting import fit_isophote
 from isoster.multiband.config_mb import IsosterConfigMB
@@ -113,6 +114,8 @@ def fit_joint(images, masks, variances, **config):
 def fit_single(image, mask, variance, **config):
     """The single-band fit of one band, prepared as the single-band driver does."""
     cfg = IsosterConfig(nclip=0, **config)
+    # The driver reads a masked pixel as NaN (1.6.0); so does the joint fit.
+    image = _blank_masked_pixels(image, mask)
     sampling_image, order = prepare_sampling_image(image, cfg.sampling_interpolation)
     return fit_isophote(
         image,
