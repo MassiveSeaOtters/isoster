@@ -187,8 +187,10 @@ outside the public docs tree.
     misspecified whenever the bands' gradients differ. The effective
     per-band weight becomes ``w_b*grad_b**2/var_b`` (minimum-variance)
     instead of ``w_b/var_b``. Threaded through all four solvers via
-    ``per_band_gradients=``; the first iteration of each isophote falls
-    back to the amplitude form for lack of a previous gradient.
+    ``per_band_gradients=``. Since 1.6.0 the first iteration of each
+    isophote uses gradients measured on its starting ellipse before the
+    loop (before, it fell back to the amplitude form, which leaked a bright
+    band's harmonics into a faint band's intercept on clipped rings).
     **Invariant:** the fitted block is rescaled by the pooled
     ``grad_joint`` so downstream consumers keep their units, but band
     ``b``'s fitted amplitude is ``delta*grad_b``, so every site that
@@ -392,7 +394,9 @@ ring by `sampling_mb.compiled_read_arguments` (shared validity) or
 band): the array to read, the pixels, the order, the masks, the variances.
 
 - **`read_ring_stack`** reads a ring in every band (cubic or bilinear), reads the variances,
-  looks the masks up at the nearest pixel and drops a sample from all bands when it is off
+  looks the masks up at the nearest pixel (since 1.6.0 masked pixels are also `NaN` in the
+  image stack, so a sample whose 2 x 2 footprint touches one is dropped as `NaN`, the
+  single-band rule) and drops a sample from all bands when it is off
   the image, flagged by any band's mask, NaN in any band or without a finite positive
   variance in any band. The arithmetic is that of the separate kernels term for term, so the
   arrays it returns are bit for bit those of the separate calls.
@@ -542,6 +546,13 @@ passes a raw, unvalidated variance map straight to them. Setting it to `True` is
 that unusable entries are already non-finite; it is an optimisation, not a behaviour switch.
 On a direct call the check costs at most about 0.11 ms per ring (3141 samples on a 1133×1133
 image).
+
+**Entries under the mask (1.6.0).** No read uses a masked pixel (masked image pixels are
+`NaN` and every sample whose footprint touches one is dropped), so the variance entries
+under the mask are set to `NaN` without a warning and without being counted as invalid.
+The one place a variance is read away from a kept sample, the outer taps of a cubic
+read in `intens_err_with_geometry`, uses the ring's mean variance for a tap on an unusable
+pixel. Multi-band does the same per band (`_mark_invalid_variance(..., mask=...)`).
 
 **Multi-band follows the same rule**, through
 `multiband.sampling_mb._mark_invalid_variance`. There is one structural difference worth
@@ -887,7 +898,12 @@ campaign settings, and compares them ring by ring and through the campaign's
 data residual (image minus rendered model, in noise units). It reads the data
 folders only and writes to `outputs/benchmark_sga2020/`. The 2026-10-12 record in
 `docs/publication/reference/` is what cleared the cubic default for real data and
-decided against filling masked pixels before the prefilter.
+decided against filling masked pixels before the prefilter. 1.6.0 reverses that second
+decision on grounds of correctness, not residuals: values under the mask must not change a
+fit (65535 under a star mask moved a ring by 658 error bars). Re-run on 1.6.0 against
+b0d815f, the cubic data residual within 3 px of a mask is better on 4 of 9 galaxies and
+worse on 5, by at most 0.155 sigma, and unchanged elsewhere except ESO364-032 (4.649 to
+3.756 sigma away from the mask) (`outputs/benchmark_prepaper_fixes/u7/sga_spot_check/`).
 
 ### Controlled three-way timing (`benchmarks/timing/`)
 

@@ -1,5 +1,9 @@
 # Cubic ring read on SGA-2020 cutouts: real-data spot check
 
+> The decision against filling masked pixels is reversed in 1.6.0 (masked pixels are `NaN`
+> before every read; see `docs/04-architecture.md`, "SGA-2020 real-data spot check", for
+> the reason and the re-run on 1.6.0). The cubic-default decision stands.
+
 **Date:** 2026-10-12. **Branch:** `feature/sga2020-cubic-spot-check-20261011`.
 **Script:** `benchmarks/sga2020/cubic_spot_check.py`. **Outputs:**
 `outputs/benchmark_sga2020/cubic_spot_check/` (per-galaxy ring CSVs, `summary.json`,

@@ -20,6 +20,10 @@ Since 1.6.0 the checks are stricter, in `IsosterConfig` and `IsosterConfigMB` al
 - Assignment after construction is validated as construction is, couplings included:
   `config.use_outer_center_regularization = True` turns on `geometry_convergence` with
   the same warning as passing it to the constructor.
+- `fit_image` and `fit_image_multiband` check the configuration again when the fit starts.
+  `config.model_copy(update=...)` is a Pydantic method that skips every check, so an invalid
+  value set that way (`maxsma=inf`, `minit > maxit`, ...) used to reach the fit; it is now
+  refused with the constructor's error, and couplings apply as they would there.
 - `x0`, `y0`, `pa`, `minsma` and `maxsma` must be finite (`maxsma=inf` never ended).
 - `harmonic_orders` may not repeat an order.
 

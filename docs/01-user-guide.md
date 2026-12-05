@@ -22,8 +22,16 @@ needs a boolean mask (or none); since 1.6.0 `fit_image` converts an integer or f
 (non-zero = bad), so only a direct call of `fit_isophote` needs `mask.astype(bool)`. With
 `sampling_interpolation="bilinear"` it also needs a float64 image in the machine's own byte
 order (`image.astype(np.float64)` for float32 data or an array read straight from a FITS file);
-the default cubic read takes any image. Results with and without numba agree to rounding (about 1e-13 of the reported errors on
-settled rings), not bit for bit; set `NUMBA_DISABLE_JIT=1` to reproduce the no-numba numbers.
+the default cubic read takes any image. With and without numba the fit keeps the same samples and
+clips them by the same rule, but solves the ring's linear fit in a different order, so the two
+agree to rounding (about 1e-13 of the reported errors) on rings that converge, not bit for bit.
+A ring that never converges (stop code 2, or a gradient failure) amplifies that difference: it
+can report a quite different value with and without numba, and so can the rings fitted after
+it from its geometry. On a half-masked test image the first such ring (sma 4.24, stop code 2
+after 50 iterations) read 486.34 with numba and 485.28 without, and a ring at sma 1.35 read
+696.5680 with numba, 696.5295 without, and 696.5436 with numba on the image multiplied by
+1 + 1e-13 (`outputs/benchmark_prepaper_fixes/u7/fix8/`). Set `NUMBA_DISABLE_JIT=1` to reproduce the
+no-numba numbers.
 
 The multi-band fit has the same kind of compiled iteration since 1.5.1; a joint fit of two or
 three bands is now faster than fitting the bands separately (about half the time for g, r, z
@@ -75,19 +83,42 @@ section that gives the details.
   [Fitting control](02-configuration-reference.md#3-fitting-control).
 - **Stricter configuration.** An unknown option name is an error (a misspelt option used to be
   dropped without a word), and setting a field after construction is checked like passing it
-  to the constructor. Files written by older versions still load. See
+  to the constructor. The fit checks its configuration again when it starts, so a value set
+  through `model_copy(update=...)`, which skips every check, is refused like any other. Files
+  written by older versions still load; a saved configuration that no longer validates loads
+  as `config=None` with a `UserWarning` (it was only logged). See
   [Configuration overview](02-configuration-reference.md#overview).
 - **Input checks.** `+inf` and `-inf` pixels are treated as bad pixels like `NaN`; integer
-  images are fitted as float64; any non-zero mask value marks a bad pixel (a float mask of 0.3
-  used to count as good); a NumPy masked array brings its own mask. See
+  images are fitted as float64; a boolean image is refused (it is a mask); any non-zero mask
+  value marks a bad pixel (a float mask of 0.3 used to count as good); a NumPy masked array
+  brings its own mask. See [Basic fit workflow](#basic-fit-workflow).
+- **Masked pixels.** The values under the mask no longer enter the fit: a masked pixel is read
+  as a `NaN` pixel, and a sample is dropped when any pixel of its 2 x 2 bilinear footprint is
+  masked (single-band tested the nearest pixel only). Before, a cubic read was built over the
+  masked values, so a saturated star under the mask still pulled nearby rings. Every fit with
+  a mask changes slightly near the mask edges; fits without a mask are unchanged. A fit with
+  a mask takes longer: 24–26 % on 12 masked SGA-2020 cutouts with the default cubic read and
+  5 % with bilinear reads, mostly the fill under the mask (median of five alternating runs,
+  `outputs/benchmark_prepaper_fixes/u7/timing_fix6c_fix7_summary.out`). See
   [Basic fit workflow](#basic-fit-workflow).
 - **Forced photometry.** A ring needs at least 6 usable samples (stop code 3 and
-  `valid=False` otherwise), reports the same average as a free fit, and
-  `integrator='adaptive'` now warns that it is treated as the mean. See
+  `valid=False` otherwise), reports the same average as a free fit, clips with `sclip_low` and
+  `sclip_high` like a free fit, and `integrator='adaptive'` now warns that it is treated as
+  the mean. In multi-band forced photometry a band with fewer than 6 samples on a ring is
+  `NaN` there while the other bands are measured. See
   [Template-based forced photometry](#template-based-forced-photometry).
 - **Moment rescue.** When every start of the first ring has failed, the fit tries once more
   from the shape of the image's second moments. It rescues very flat galaxies; a fit that
-  succeeds without it is unchanged. See [First isophote robustness](#first-isophote-robustness).
+  succeeds without it is unchanged. Like the retries, it keeps a fixed ellipticity or position
+  angle (before 1.6.0 the retries perturbed them). See
+  [First isophote robustness](#first-isophote-robustness).
+- **Multi-band first iteration.** The first iteration of every ring now solves for geometry
+  steps, as the later ones do. It solved for one harmonic amplitude in raw flux units shared
+  by all bands, which on a clipped ring leaked a bright band's harmonics into a much fainter
+  band's intensity whenever that iteration was the one reported (394 times the truth at a
+  flux ratio of 10^6 in the review's test). On a 57-ring two-band fit it costs 1.6 % without
+  variance maps and 10.2 % with them (one extra gradient measurement per ring). See
+  [Geometry-parameterised solve](10-multiband.md#geometry-parameterised-solve-default-since-2026-08-15).
 
 ## Basic Fit Workflow
 
@@ -117,6 +148,18 @@ What `fit_image` and `fit_image_multiband` accept (1.6.0):
 - The mask must have the image's shape. Any non-zero value is a bad pixel, in boolean,
   integer and float masks alike (a float mask of 0.3 used to count as good).
 - A NumPy masked array brings its mask: it is merged with `mask`.
+- A boolean image is refused with a `TypeError`: it is almost always a mask passed in the
+  image's place. Use `.astype(float)` if 0/1 pixel values are really meant.
+- Pixel values under the mask enter no part of the fit (1.6.0). A masked pixel is read as a
+  `NaN` pixel: the cubic read is built with it replaced by its nearest unmasked neighbour,
+  and a sample is dropped when any of the 2 x 2 pixels a bilinear read would blend at its
+  position is masked, in single-band and multi-band alike. Before, a cubic read was built
+  over the masked values themselves (a saturated star under the mask moved a nearby ring by
+  658 error bars in the review's test) and a bilinear read blended them into samples whose
+  nearest pixel was good; a masked array's default fill value of 1e20 made the fit fail.
+  Variance-map values under the mask are not read either: they are set to `NaN` without a
+  check, so a negative or `NaN` variance there no longer triggers the invalid-variance
+  warning.
 
 ### Command Line
 
@@ -175,10 +218,15 @@ results = fit_image(image, mask=mask, config=config, template=template)
 ```
 
 Forced mode treats `integrator='adaptive'` as `'mean'` (with a warning since 1.6.0) and
-ignores `sclip_low`/`sclip_high` and `fflag`. It reports the same average of the clipped
-samples as a free fit (1.6.0; before, with a variance map, the inverse-variance weighted
-mean whatever the integrator), and a ring with fewer than 6 samples gets stop code 3 and
-`valid=False`.
+ignores `fflag`. It clips the samples as a free fit does, `sclip_low`/`sclip_high`
+included (1.6.0; before, forced mode applied the symmetric `sclip` to both sides, so with
+asymmetric thresholds forced and free fits of the same ellipse differed), counts the clipped
+samples in the debug column `nflag` (it was always 0), and reports the same average of the
+clipped samples as a free fit (1.6.0; before, with a variance map, the inverse-variance
+weighted mean whatever the integrator). A ring with fewer than 6 samples gets stop code 3
+and `valid=False`. In multi-band forced photometry a band with fewer than 6 samples on a
+ring is reported as `NaN` on that ring while the other bands are measured; when every band
+is short the ring gets stop code 3 (see `docs/10-multiband.md`).
 
 #### Higher harmonics in forced mode
 
@@ -395,7 +443,8 @@ pixel, with a `FIRST_FEW_ISOPHOTE_FAILURE` `RuntimeWarning`. Three steps make th
 in this order:
 
 - `max_retry_first_isophote` (default `3`; `0` disables; at most 10 are used): number of retry attempts with
-  perturbed `sma0` and initial geometry (`eps`, `pa`). Each attempt tries a different
+  perturbed `sma0` and initial geometry (`eps`, `pa`; a fixed one is left at its value since
+  1.6.0, it was perturbed and then held at the perturbed value). Each attempt tries a different
   combination from a fixed schedule to find an acceptable starting isophote. Because
   retries only run when the first isophote fails, the default adds near-zero overhead
   when it already succeeds. Set to `5` for robust batch processing.
@@ -407,9 +456,18 @@ in this order:
   `2 * sma0` (not beyond `maxsma`). It recovers very flat galaxies, whose first ring fails
   from a round start (next section). It runs only after every other attempt has failed, so a
   fit that succeeds without it is unchanged, bit for bit. It is part of the retries:
-  `max_retry_first_isophote = 0` turns it off too. When it supplies the first ring, a
+  `max_retry_first_isophote = 0` turns it off too. Like the retries, it keeps a fixed
+  ellipticity or position angle (`fix_eps`, `fix_pa`) at its configured value and takes only
+  the free one from the moments; with both fixed it does not run. When it supplies the first ring, a
   `FIRST_ISOPHOTE_MOMENT_RESCUE` `RuntimeWarning` gives the shape it started from, and
   `result["first_isophote_moment_rescue"]` is `True`.
+
+  The rescue does not check that the source is a galaxy: it fits whatever elongated light
+  sits at the starting centre. On images with no galaxy it fitted a satellite trail through
+  the centre (45 good rings, median eps 0.950) and a cosmic-ray track (43 good rings, eps
+  0.949); pure noise, a flat image and a sky gradient still fail, and so do a half-masked
+  thin galaxy and a start 8 px off its centre. In batch runs, inspect or reject every fit with
+  `first_isophote_moment_rescue = True` (`outputs/benchmark_prepaper_fixes/u7/item9/rescue_attack.log`).
 
 The result dict records what happened:
 - `result["first_isophote_failure"]` = `True` when every attempt failed
@@ -615,6 +673,15 @@ The central pixel is the image value at the pixel nearest the centre of the inne
 - The two differ most on masked rings, where the fitted centre is poorly constrained.
 
 Without a variance map the noise level comes from the ring's own residuals, so unresolved structure (a steep core, bars, arms) counts as noise: the error is then too large, not too small. Correlated pixel noise, as in resampled coadds, is not modelled and makes both columns too small.
+
+Where `intens_err_with_geometry` is too large (60 noise draws per case, 1.6.0; `outputs/benchmark_prepaper_fixes/u7/item9/`):
+
+- **Rings inside about 3 px.** The geometry part assumes a converged, well-constrained ellipse, which a ring of a few pixels is not. Without a variance map it reads up to 8.09 times the actual scatter with cubic reads (sma 1.5) and 61.4 times with bilinear reads (sma 0.5); the median over rings below 3 px is 43 times on a 201-px Sersic mock, and 17 times with half the image masked and the median integrator.
+- **Edge-cut rings.** On a galaxy cut by the image edge, the ratio grows outward from 1.10–1.15 at sma 21–26 to 4.43 and 10.2 at sma 38 and 42 with in-loop ISOFIT harmonics, and to 1.66 at sma 42 with the default fit.
+- **Thin galaxies in eccentric anomaly** (eps 0.8): 3.98 times at the median over sma 3–30.
+- **Median integrator with half the image masked**: 1.65 times beyond sma 30.
+
+In all these cases the column errs on the large side (conservative), not the small side.
 
 ### Per-Isophote Fields: Higher-Order Harmonics
 

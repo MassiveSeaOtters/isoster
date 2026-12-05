@@ -258,8 +258,9 @@ pre-merge review pass.
     a 300 px image, measured on an idle machine: B=2 fits 115 → 121 ms and B=5
     195 → 204 ms (5 %), against 53 → 59 ms single-band; the numba cubic read is
     2.6 to 4.4 times the bilinear one per ring (1.7–13 µs). Variance maps are
-    still read bilinearly and masks at the nearest pixel, non-finite pixels are
-    excluded exactly as under bilinear reads, and the two self-contained
+    still read bilinearly; masked pixels are `NaN` in the image stack since
+    1.6.0, so a sample whose 2 x 2 footprint touches one is dropped, as in
+    single-band; non-finite pixels are excluded exactly as under bilinear reads, and the two self-contained
     outward switch triggers (`sampling_cubic_max_relative_rms`,
     `sampling_cubic_min_snr`) remain single-band only.
 
@@ -285,6 +286,26 @@ pre-merge review pass.
     `numba_kernels_mb.joint_ring_iteration`. Rings whose shape is fully fixed
     and forced multi-band rows would need only the per-band fixed-geometry part.
     Recorded as future work.
+
+    The missing term is worst for a quiet band fitted without variance maps
+    next to a noisy one, because the shared geometry then follows the noisy
+    band. Band g with noise 0.05 and band r with noise 2.0, 40 noise draws, one
+    ring at sma 20 (1.6.0, `outputs/benchmark_prepaper_fixes/u7/item9/t04_*.log`):
+
+    | fit | scatter of `intens_g` | median `intens_err_g` |
+    |---|---|---|
+    | joint, no variance maps | 1.3299e-01 | 4.0990e-03 |
+    | joint, geometry fixed at the truth | 4.4959e-03 | 3.7234e-03 |
+    | g alone, no variance map | 7.8513e-03 | 3.7123e-03 |
+    | joint, each band's variance map | 8.0675e-03 | 4.4721e-03 |
+    | g alone, its variance map | 7.8513e-03 | 4.4721e-03 |
+
+    Without maps the joint fit makes band g 17 times noisier than a fit of g
+    alone and reports an error 32 times too small. With each band's variance
+    map the noisy band's weight falls with its noise, band g scatters as when
+    fitted alone, and the error is too small only by the geometry term that
+    single-band `intens_err` also leaves out. Give variance maps when the
+    bands' noise levels differ widely.
 
 16. **Very flat galaxies: the moment rescue (1.6.0).** Without variance maps
     the joint first ring of a very flat galaxy fails from the default start
@@ -433,6 +454,23 @@ with a NumPy fallback (``isoster/multiband/numba_kernels_mb.py``);
 (2) the driver pre-resolves image / mask / variance arrays once per
 fit and threads them through every per-iteration sampler call instead
 of re-allocating per call. See decision D19 in the plan doc.
+
+### Cost of the 1.6.0 mask and first-iteration changes
+
+Median of five alternating runs of frozen copies on one machine
+(`outputs/benchmark_prepaper_fixes/u7/timing_fix6c_fix7_summary.out`):
+
+| set | before (ms) | masked values blanked (ms) | + first-iteration gradient (ms) |
+|---|---|---|---|
+| planted g + r, 57 rings, no mask, no maps | 31.7 | 31.4 | 32.2 (+1.6 %) |
+| the same with variance maps | 32.3 | 32.2 | 35.6 (+10.2 %) |
+| 12 SGA-2020 galaxies, g + r, masks and maps | 503.8 | 639.7 | 678.3 (+34.6 %) |
+
+Blanking the masked pixels costs nothing without a mask; with one, most of
+it is the nearest-pixel fill under the mask before the cubic prefilter (one
+distance transform per fit when the bands share their invalid pixels). The
+gradient on the starting ellipse replaces the first iteration's own without
+variance maps and is one extra measurement per ring with them.
 
 ### Joint fit against separate single-band fits (2026-12-03, 1.5.2)
 
@@ -833,10 +871,23 @@ intensity. Consequences:
   therefore no geometry information — correct, not a special case.
 
 The scaling uses the **previous iteration's** per-band gradients (slowly
-varying nuisance scale factors); the first iteration of each isophote
-falls back to the amplitude form because it has no previous gradients yet.
-The parameterisation is threaded into every solve path — shared and loose
-validity, joint and decoupled intercepts, plain and simultaneous higher
+varying nuisance scale factors). Since 1.6.0 the first iteration of each
+isophote uses gradients measured on its own starting ellipse before the
+iteration loop starts, so every iteration of a ring solves for geometry
+steps and the best iteration is chosen among estimates of the same kind.
+Until then the first iteration fell back to the amplitude form, with the
+consequence described in the next paragraph whenever it was the reported
+one: with bands at flux 10⁻³, 1 and 10³ (one Sersic galaxy, the same S/N
+in each band), 16 of the rings of 50 fits (five flux ratios, ten noise
+draws) were reported from such an iteration, and the faintest band's
+intensity reached 394 times the truth at sma 74; since, no ring is, and
+that band reads 0.931 of the truth there
+(`outputs/benchmark_prepaper_fixes/u7/fix7_*.log`). Without a variance map
+and with every band in the solve, this first gradient is bit for bit the one
+the first iteration measured after its solve, and replaces it; with
+variance maps or loose validity it is one extra gradient measurement per
+ring (the cost is in "Performance"). The parameterisation is threaded into
+every solve path — shared and loose validity, joint and decoupled intercepts, plain and simultaneous higher
 harmonics — so it does not depend on which other options are set. Set
 `False` to reproduce pre-2026-08-15 results or to compare the two forms.
 
