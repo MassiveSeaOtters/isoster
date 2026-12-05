@@ -382,6 +382,14 @@ def build_checks(results: Dict[str, object]) -> List[Check]:
                 f"{lazy['classical']['gradient_evaluations']}**",
             )
         )
+        evaluation_factor = lazy["classical"]["gradient_evaluations"] / lazy["lazy"]["gradient_evaluations"]
+        checks.append(
+            (
+                "lazy-gradient evaluation factor",
+                SPEED,
+                f"for the classical path — a factor of ${evaluation_factor:.1f}$",
+            )
+        )
         if "total_iterations" in lazy["lazy"]:
             checks.append(
                 (
