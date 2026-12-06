@@ -1,6 +1,9 @@
 # Session B: re-measure the paper's evidence on 1.7.0 (branch `session-b-evidence`)
 
-Status: agreed with the user on 2026-12-05; work in progress. Source: items N1-N9 of the
+Status: agreed with the user on 2026-12-05. Implemented on 2026-12-06 (units B1-B6 and B8;
+records `docs/publication/reference/2026-12-05-*.md`), except B7, the three-way timing
+(prepared, pending its launch on a quiet machine: launch note
+`docs/agent/b7-three-way-timing-launch.md`), and B9, the independent check. Source: items N1-N9 of the
 pre-drafting review (`docs/archive/review-pre-drafting-2026-12-03.md`, rows N1-N9), the status
 table in `docs/publication/README.md`, and the session B inventory (journal
 `docs/agent/journal/2026-12-05-session-b-evidence.md`). Session A (1.6.0, `1ccde25`) and the
