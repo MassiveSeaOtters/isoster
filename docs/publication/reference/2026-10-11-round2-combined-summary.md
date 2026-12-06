@@ -3,7 +3,14 @@
 > Rescored on 2026-10-22 under isoster 1.2.1, with the log-linear harmonics-on renderer added:
 > [Round-2 rescore](2026-10-22-round2-rescore-log-on.md). The numbers below are the original
 > scoring; where they differ, the rescore holds.
-> Rescored again on 2026-11-29 under isoster 1.2.2 (model pixel radii solved to 1e-4 px): [Round-2 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md), which holds the current numbers.
+> Rescored again on 2026-11-29 under isoster 1.2.2 (model pixel radii solved to 1e-4 px): [Round-2 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md).
+>
+> **Superseded on 2026-12-05** by
+> [Round-2 mock accuracy on isoster 1.7.0](2026-12-05-round2-mock-accuracy-1-7-0.md), which
+> re-fits the isoster arms with isoster 1.7.0, re-runs this summary's script on the new fits
+> and holds the current numbers. Everything below describes the isoster 1.0.0 fits of
+> 2026-10-10/11, whose `ref_default` arm read the image bilinearly. The speed paragraph was
+> measured on isoster 1.0.0 and was not re-measured; the 1.7.0 speed records are listed there.
 
 This is the main publication record of the round-2 benchmark. It puts the two full
 campaigns side by side and covers every metric the campaign produces, so the paper's
@@ -45,9 +52,13 @@ failed 349 times, almost all its median-mode arms on noiseless images (a NaN in 
 estimator) plus 900 s timeouts. AutoProf returned an error 134 times on 20 galaxies, 19 of
 which fail in at least three of its four arms; the `deep` arm fails on 3 inputs in all.
 
-**Speed.** Isoster fits a galaxy in 0.065 s at the median on both samples. Cubic sampling
-costs 1 to 3 % of that, the kernel switch 1 to 4 %, the median integrator 5 to 17 %.
-Photutils is 100 to 137 times slower, AutoProf 116 to 152 times.
+**Speed (measured with isoster 1.0.0 in the 2026-10-10/11 campaigns, eight galaxies in
+parallel; not re-measured).** Isoster fits a galaxy in 0.065 s at the median on both samples.
+Cubic sampling costs 1 to 3 % of that, the kernel switch 1 to 4 %, the median integrator 5 to
+17 %. Photutils is 100 to 137 times slower, AutoProf 116 to 152 times. For isoster 1.7.0 see
+the [speed against photutils](2026-12-05-speed-vs-photutils-1-7-0.md) and
+[technical-chapter timing](2026-12-05-technical-chapter-timings-1-7-0.md) records; the
+three-way timing with AutoProf is to be re-measured separately.
 
 | arm | median [s], Huang2013 | median [s], S4G | relative to Isoster default |
 |---|---:|---:|---:|
