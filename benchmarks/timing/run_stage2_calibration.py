@@ -10,6 +10,8 @@ remain separate throughout.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
+import importlib.util
 import json
 import math
 import os
@@ -71,6 +73,12 @@ from benchmarks.timing.stage1_fixtures import (  # noqa: E402
     fixed_aperture_radii,
     render_stage1_fixture,
     stage1_fixtures,
+)
+from benchmarks.timing.stage3_parameters import (  # noqa: E402
+    AUGUST_ISOSTER_CONFIG_BY_TOOL,
+    AUGUST_TOOLS,
+    isoster_config_by_tool,
+    plan_tools,
 )
 from benchmarks.utils.sersic_model import (  # noqa: E402
     analytic_truth_on_aperture,
@@ -149,6 +157,21 @@ class AutoprofClient:
         self.log_handle.close()
 
 
+def isoster_provenance_without_import() -> dict:
+    """Version and source file of the isoster this interpreter would import, without importing it.
+
+    A session must not import isoster up front: in August its import fell inside the
+    first timed isoster call of each session, and moving it out would change that call.
+    ``isoster.__version__`` is read from the same installed metadata.
+    """
+    spec = importlib.util.find_spec("isoster")
+    try:
+        version = importlib.metadata.version("isoster")
+    except importlib.metadata.PackageNotFoundError:
+        version = None
+    return {"isoster_version": version, "isoster_file": spec.origin if spec else None}
+
+
 def _ring_request(fixture: str) -> list[dict]:
     spec = stage1_fixtures()[fixture]
     center = spec["galaxy"]["center"]
@@ -173,12 +196,14 @@ def _fixed_rows(
     client,
     workspace,
     request_id,
+    isoster_config: dict | None = None,
 ):
+    """Measure the fixture's fixed rings with one tool; ``isoster_config`` holds an isoster arm's config overrides."""
     request = _ring_request(fixture)
     orders = ORDERS if harmonics_enabled else ()
     start = time.perf_counter()
-    if tool == "isoster":
-        rows = measure_isoster_fixed(image, request, orders)
+    if tool.startswith("isoster"):
+        rows = measure_isoster_fixed(image, request, orders, config_overrides=isoster_config)
         fit_plus_harness_s = time.perf_counter() - start
         fit_only_s = fit_plus_harness_s
     elif tool == "photutils":
@@ -261,7 +286,7 @@ def _fixed_rows(
     return normalized, fit_only_s, fit_plus_harness_s
 
 
-def _isoster_end_to_end(image, spec, harmonics_enabled, output_path):
+def _isoster_end_to_end(image, spec, harmonics_enabled, output_path, config_overrides=None):
     from isoster import fit_image
     from isoster.config import IsosterConfig
 
@@ -276,6 +301,7 @@ def _isoster_end_to_end(image, spec, harmonics_enabled, output_path):
         harmonic_orders=list(ORDERS),
         use_eccentric_anomaly=False,
         debug=harmonics_enabled,
+        **(config_overrides or {}),
     )
     start = time.perf_counter()
     isophotes = fit_image(image, config=config)["isophotes"]
@@ -353,12 +379,14 @@ def _photutils_end_to_end(image, spec, harmonics_enabled, output_path):
     return rows, time.perf_counter() - start
 
 
-def _end_to_end_rows(tool, image, fixture, harmonics_enabled, client, workspace, request_id):
+def _end_to_end_rows(tool, image, fixture, harmonics_enabled, client, workspace, request_id, isoster_config=None):
     spec = stage1_fixtures()[fixture]
     output_dir = workspace / request_id
     output_dir.mkdir(parents=True, exist_ok=True)
-    if tool == "isoster":
-        rows, elapsed = _isoster_end_to_end(image, spec, harmonics_enabled, output_dir / "profile.json")
+    if tool.startswith("isoster"):
+        rows, elapsed = _isoster_end_to_end(
+            image, spec, harmonics_enabled, output_dir / "profile.json", config_overrides=isoster_config
+        )
         return rows, elapsed, elapsed
     if tool == "photutils":
         rows, elapsed = _photutils_end_to_end(image, spec, harmonics_enabled, output_dir / "profile.json")
@@ -456,7 +484,7 @@ def _accuracy_inputs(fixture, rows, scope, harmonics_enabled, truth_meta):
 
 
 def _base_record(scope, tool, fixture, noise_arm, harmonics_enabled, session_index, realization_index):
-    settings = {
+    settings_by_tool = {
         "isoster": {
             "use_eccentric_anomaly": False,
             "sigma_clipping": "IsosterConfig defaults",
@@ -472,7 +500,10 @@ def _base_record(scope, tool, fixture, noise_arm, harmonics_enabled, session_ind
             "ap_isoband_fixed": True,
             "ap_isoband_width": 0.1,
         },
-    }[tool]
+    }
+    # Every isoster arm (the default read and the bilinear one) shares the isoster settings;
+    # the session runner adds the read method each record actually used.
+    settings = settings_by_tool["isoster" if tool.startswith("isoster") else tool]
     return {
         "scope": scope,
         "tool": tool,
@@ -518,7 +549,12 @@ def _run_session(
     stage: str = "calibration",
     calls_per_batch_by_arm: dict[str, int] | None = None,
     tool_order_seed: int = 20260824,
+    tools: tuple[str, ...] = AUGUST_TOOLS,
+    isoster_configs: dict[str, dict] | None = None,
 ):
+    """Run one session; ``tools`` and ``isoster_configs`` (overrides per isoster tool) come from the Stage 3 plan."""
+    isoster_configs = dict(isoster_configs or AUGUST_ISOSTER_CONFIG_BY_TOOL)
+    isoster_provenance = isoster_provenance_without_import()
     workspace = output_path.parent / f"session_{session_index:02d}_work"
     client = AutoprofClient(workspace / "autoprof_worker", autoprof_python)
     records = []
@@ -538,9 +574,11 @@ def _run_session(
                                 stage=stage,
                                 realization_index=0 if noise_arm == "noiseless" else realization_index,
                             )
-                            tools = ["isoster", "photutils", "autoprof"]
-                            random.Random(tool_order_seed + session_index * 1000 + realization_index).shuffle(tools)
-                            for tool in tools:
+                            tool_order = list(tools)
+                            random.Random(tool_order_seed + session_index * 1000 + realization_index).shuffle(
+                                tool_order
+                            )
+                            for tool in tool_order:
                                 record = _base_record(
                                     scope,
                                     tool,
@@ -550,6 +588,12 @@ def _run_session(
                                     session_index,
                                     realization_index,
                                 )
+                                isoster_config = isoster_configs[tool] if tool.startswith("isoster") else None
+                                if isoster_config is not None:
+                                    record["settings"]["interpolation"] = isoster_config.get(
+                                        "sampling_interpolation", "isoster default"
+                                    )
+                                    record["settings"]["isoster_config_overrides"] = dict(isoster_config)
                                 record.update(
                                     {
                                         "fixture_stage": stage,
@@ -583,6 +627,7 @@ def _run_session(
                                                 client,
                                                 workspace,
                                                 call_request_id,
+                                                isoster_config,
                                             )
                                         else:
                                             rows, fit_only_s, total_s = _end_to_end_rows(
@@ -593,6 +638,7 @@ def _run_session(
                                                 client,
                                                 workspace,
                                                 call_request_id,
+                                                isoster_config,
                                             )
                                         fit_only_batch_s += fit_only_s
                                         total_batch_s += total_s
@@ -644,6 +690,9 @@ def _run_session(
                                             "session_index": session_index,
                                             "stage": stage,
                                             "tool_order_seed": tool_order_seed,
+                                            "tools": list(tools),
+                                            "isoster_config_by_tool": isoster_configs,
+                                            **isoster_provenance,
                                             "thread_limits": {name: os.environ.get(name) for name in THREAD_LIMITS},
                                             "autoprof_startup_s": client.startup_s,
                                             "autoprof_environment": client.environment,
@@ -1007,9 +1056,13 @@ def main():
             timing_parameters = load_stage3_parameters(args.timing_parameters)
             calls_per_batch_by_arm = timing_parameters["calls_per_batch_by_arm"]
             tool_order_seed = int(timing_parameters["tool_order_seed"])
+            tools = plan_tools(timing_parameters)
+            isoster_configs = isoster_config_by_tool(timing_parameters)
         else:
             calls_per_batch_by_arm = None
             tool_order_seed = 20260824
+            tools = AUGUST_TOOLS
+            isoster_configs = AUGUST_ISOSTER_CONFIG_BY_TOOL
         _run_session(
             args.session_index,
             args.repetitions,
@@ -1019,6 +1072,8 @@ def main():
             args.stage,
             calls_per_batch_by_arm,
             tool_order_seed,
+            tools,
+            isoster_configs,
         )
         return
     _run_parent(args)

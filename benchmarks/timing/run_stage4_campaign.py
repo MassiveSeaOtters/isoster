@@ -1,13 +1,22 @@
 #!/usr/bin/env python
-"""Run the frozen Part B Stage 4 three-way timing campaign."""
+"""Run the frozen Part B Stage 4 three-way timing campaign.
+
+The plan defaults to the amended Stage 3 parameters (``frozen_stage3_parameters_v2.json``,
+isoster timed with its cubic default and with the bilinear read); ``--parameters`` with
+``frozen_stage3_parameters.json`` reproduces the August plan. ``--dry-run`` only prints the
+plan. The session B launch wrapper is ``launch_stage4_session_b.sh``.
+"""
 
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
+import platform
 import statistics
+import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +33,7 @@ from benchmarks.timing.preflight import (  # noqa: E402
 )
 from benchmarks.timing.run_stage2_calibration import (  # noqa: E402
     MAX_RETRIES,
+    THREAD_LIMITS,
     _arm_label,
     _indicator_sample,
     _interpreter_calibration,
@@ -33,11 +43,17 @@ from benchmarks.timing.run_stage2_calibration import (  # noqa: E402
     _set_accuracy_outcomes,
     _summary,
     _wait_for_clean_retry,
+    isoster_provenance_without_import,
 )
 from benchmarks.timing.stage3_parameters import (  # noqa: E402
     FROZEN_STAGE3_PARAMETERS,
+    isoster_config_by_tool,
     load_stage3_parameters,
+    plan_tools,
 )
+
+#: Packages whose versions the summary embeds (the August record had to reconstruct them).
+PROVENANCE_PACKAGES = ("isoster", "numpy", "scipy", "astropy", "photutils", "numba", "llvmlite")
 
 
 def _timing_summaries(records):
@@ -75,6 +91,77 @@ def _set_timing_eligibility(records):
         )
 
 
+def _source_commit():
+    """Commit of the code this runner was started from.
+
+    A frozen ``git archive`` export carries it in ``SOURCE_COMMIT`` (written by the launch
+    wrapper); a git checkout answers ``git rev-parse``, flagged when the tree is not clean.
+    """
+    stamp = REPO_ROOT / "SOURCE_COMMIT"
+    if stamp.is_file():
+        return {"commit": stamp.read_text().strip(), "source": "SOURCE_COMMIT of a git archive export"}
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        dirty = subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=REPO_ROOT).returncode != 0
+    except (OSError, subprocess.CalledProcessError):
+        return {"commit": None, "source": "unknown: neither SOURCE_COMMIT nor a git checkout"}
+    return {"commit": commit, "source": "git checkout with uncommitted changes" if dirty else "clean git checkout"}
+
+
+def _project_provenance():
+    """Interpreter, package versions and source commit, recorded before any session runs."""
+    from isoster.config import IsosterConfig  # the parent is never timed; sessions import isoster themselves
+
+    packages = {}
+    for name in PROVENANCE_PACKAGES:
+        try:
+            packages[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            packages[name] = None
+    return {
+        "python_executable": sys.executable,
+        "python_version": platform.python_version(),
+        "packages": packages,
+        **isoster_provenance_without_import(),
+        "isoster_default_sampling_interpolation": IsosterConfig().sampling_interpolation,
+        "runner_root": str(REPO_ROOT),
+        "source": _source_commit(),
+        "session_thread_limits": THREAD_LIMITS,
+    }
+
+
+def _print_plan(parameters, path):
+    batches = parameters["calls_per_batch_by_arm"]
+    sessions_times_repetitions = parameters["sessions"] * parameters["repetitions_per_session"]
+    expected_records = len(batches) * sessions_times_repetitions
+    expected_calls = sum(batches.values()) * sessions_times_repetitions
+    print(f"[stage4] plan: {path} (fingerprint {parameters['fingerprint']}, frozen {parameters['frozen_on']})")
+    if "amends" in parameters:
+        amends = parameters["amends"]
+        print(f"[stage4] amends {amends['file']} (fingerprint {amends['fingerprint']}); see its 'amendment' field")
+    print(f"[stage4] isoster configuration by tool: {json.dumps(isoster_config_by_tool(parameters), sort_keys=True)}")
+    arms_by_tool = Counter()
+    calls_by_tool = Counter()
+    for label, count in batches.items():
+        scope, tool = label.split("|")[:2]
+        arms_by_tool[(scope, tool)] += 1
+        calls_by_tool[(scope, tool)] += count * sessions_times_repetitions
+    for scope in ("fixed_aperture", "end_to_end"):
+        for tool in plan_tools(parameters):
+            print(
+                f"[stage4]   {scope:14s} {tool:16s} {arms_by_tool[(scope, tool)]:3d} arms, "
+                f"{arms_by_tool[(scope, tool)] * sessions_times_repetitions:5d} records, "
+                f"{calls_by_tool[(scope, tool)]:6d} timed calls"
+            )
+    print(
+        f"[stage4] frozen plan: {len(batches)} arms, {expected_records} records, {expected_calls} timed calls",
+        flush=True,
+    )
+    return expected_records
+
+
 def _preflight(output):
     sample_count = int(CONTAMINATION["baseline_samples"])
     interval_s = float(CONTAMINATION["baseline_interval_s"])
@@ -94,19 +181,7 @@ def _preflight(output):
 
 def _run(args):
     parameters = load_stage3_parameters(args.parameters)
-    expected_records = (
-        len(parameters["calls_per_batch_by_arm"]) * parameters["sessions"] * parameters["repetitions_per_session"]
-    )
-    expected_calls = (
-        sum(parameters["calls_per_batch_by_arm"].values())
-        * parameters["sessions"]
-        * parameters["repetitions_per_session"]
-    )
-    print(
-        f"[stage4] frozen plan: {len(parameters['calls_per_batch_by_arm'])} arms, "
-        f"{expected_records} records, {expected_calls} timed calls",
-        flush=True,
-    )
+    expected_records = _print_plan(parameters, args.parameters)
     if args.dry_run:
         return
     if args.output.exists():
@@ -114,8 +189,18 @@ def _run(args):
     host_problems = benchmark_host_mismatches(observed_benchmark_host())
     if host_problems:
         raise SystemExit("Stage 4 host does not match the frozen contract: " + "; ".join(host_problems))
-    if _indicator_sample()["contaminated"]:
-        raise SystemExit("Stage 4 preflight found a thermal warning or competing process")
+    first_sample = _indicator_sample()
+    if first_sample["contaminated"]:
+        raise SystemExit(
+            "Stage 4 preflight found a thermal warning or competing process: "
+            f"processes {first_sample['processes'] or 'none'}; thermal {first_sample['thermal']}"
+        )
+    provenance = _project_provenance()
+    print(
+        f"[stage4] isoster {provenance['isoster_version']} from {provenance['isoster_file']}; "
+        f"source {provenance['source']['commit']} ({provenance['source']['source']})",
+        flush=True,
+    )
     args.output.mkdir(parents=True)
     preflight = _preflight(args.output)
 
@@ -185,6 +270,8 @@ def _run(args):
         "stage": "Part B Stage 4 three-way timing campaign",
         "note": "It is not a survey; accuracy is descriptive and remains separate from timing eligibility.",
         "parameters": parameters,
+        "parameters_path": str(args.parameters),
+        "provenance": provenance,
         "host": observed_benchmark_host(),
         "baseline": preflight,
         "attempts": attempts,
