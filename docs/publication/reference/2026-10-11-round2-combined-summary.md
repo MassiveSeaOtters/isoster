@@ -57,8 +57,9 @@ parallel; not re-measured).** Isoster fits a galaxy in 0.065 s at the median on 
 Cubic sampling costs 1 to 3 % of that, the kernel switch 1 to 4 %, the median integrator 5 to
 17 %. Photutils is 100 to 137 times slower, AutoProf 116 to 152 times. For isoster 1.7.0 see
 the [speed against photutils](2026-12-05-speed-vs-photutils-1-7-0.md) and
-[technical-chapter timing](2026-12-05-technical-chapter-timings-1-7-0.md) records; the
-three-way timing with AutoProf is to be re-measured separately.
+[technical-chapter timing](2026-12-05-technical-chapter-timings-1-7-0.md) records; a re-run
+of the three-way timing with AutoProf on isoster 1.7.0 is prepared but not run (session B,
+unit B7).
 
 | arm | median [s], Huang2013 | median [s], S4G | relative to Isoster default |
 |---|---:|---:|---:|

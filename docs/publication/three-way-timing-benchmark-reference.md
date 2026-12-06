@@ -1,5 +1,15 @@
 # Three-way timing benchmark reference
 
+> **Every number in this record is isoster 1.0.0 (campaign of August 2026).** isoster
+> 1.0.0 read the image bilinearly; since 1.1.0 the default read is cubic. Quote these
+> numbers only with that label. A re-run on isoster 1.7.0 is prepared but not run
+> (2026-12-06, session B unit B7): the amended plan
+> `benchmarks/timing/frozen_stage3_parameters_v2.json` (fingerprint `6147537532ef61fe`)
+> times isoster with its cubic default and with the bilinear read, and the runner now
+> uses it by default (pass `--parameters benchmarks/timing/frozen_stage3_parameters.json`
+> to repeat this plan). Launch note: `docs/agent/b7-three-way-timing-launch.md` (untracked,
+> on the development machine).
+
 Date of campaign: 2026-08-26 to 2026-08-27 (Asia/Shanghai)  
 Date of this record: 2026-08-27  
 Branch: `benchmarks/three-way-comparison`  
