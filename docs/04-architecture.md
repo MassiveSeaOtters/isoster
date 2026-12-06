@@ -956,7 +956,13 @@ separate records. `run_stage2_calibration.py` supplies the shared per-session
 measurement path for isoster, photutils and the persistent AutoProf worker.
 `frozen_stage3_parameters.json` binds the measured per-arm batch sizes, three
 sessions, 25 repetitions and the independent campaign seed block with a
-fingerprint checked by `stage3_parameters.py`.
+fingerprint checked by `stage3_parameters.py`. Since 2026-12-06 the runner
+defaults to the amended plan `frozen_stage3_parameters_v2.json`, which names the
+plan it amends and that plan's fingerprint, carries its tool list and the
+isoster configuration per tool, and times isoster twice: `isoster` at its
+defaults (cubic read) and `isoster_bilinear` (the read of isoster 1.0.0); the
+August plan still loads with `--parameters`. `launch_stage4_session_b.sh`
+starts a run from a `git archive` export of the scripts.
 
 `run_stage4_campaign.py` is the full-campaign entry point. It performs the idle
 preflight, starts fresh monitored session interpreters, records fit-only and

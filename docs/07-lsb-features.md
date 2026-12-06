@@ -87,11 +87,13 @@ displaced.
 
 The outer regularization fills part of this gap: it slows noise-driven
 wander ring by ring as the fit walks outward, with no threshold to
-cross. On 200 SGA-2020 galaxies the lock alone reduced the median outer
-wander of the centre from 6.47 to 4.95 px; the regularization at its
-default strength reduced it to 4.67 px, and at strength 10 to 3.48 px
-(`docs/08-outer-regularization.md`, section 6.4). The two used together
-were not measured in that study.
+cross. On 200 SGA-2020 galaxies (isoster 1.7.0) the lock alone reduced the
+median outer wander of the centre from 5.76 to 4.62 px; the regularization at
+its default strength reduced it about as much, to 4.66 px, and at strength 10
+to 3.35 px (`docs/08-outer-regularization.md`, section 6.4). The
+regularization's larger gain is in the ellipticity and position angle (wander
+0.056 and 5.67 deg at the default strength against 0.066 and 7.05 deg with the
+lock). The two used together were not measured in that study.
 
 ## 2. Algorithmic considerations
 

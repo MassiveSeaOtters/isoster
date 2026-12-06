@@ -144,9 +144,12 @@ working path. Changes to this contract require an explicit re-freeze and spec
 amendment before any later-stage timing is run.
 
 Stage 4 timing parameters are separately frozen in
-`benchmarks/timing/frozen_stage3_parameters.json`. The campaign loader verifies
-its fingerprint, exact 132-arm batch table, session and repetition counts, and
-the independent Stage 4 seed block before timing. Run
+`benchmarks/timing/frozen_stage3_parameters.json` (August 2026, 132 arms) and,
+for the re-run on isoster 1.7.0, in the amended plan
+`benchmarks/timing/frozen_stage3_parameters_v2.json` (176 arms; isoster timed
+with the cubic and the bilinear read), which the runner uses by default. The
+campaign loader verifies the plan's fingerprint, exact batch table, session and
+repetition counts, and the independent Stage 4 seed block before timing. Run
 `benchmarks/timing/run_stage4_campaign.py --dry-run` after editing the file; a
 full run must use a new output directory and must be launched with agent
 sessions and other competing work closed.
