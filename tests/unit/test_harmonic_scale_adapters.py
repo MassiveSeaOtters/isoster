@@ -121,6 +121,40 @@ class TestAdaptersRecoverThePlantedSignal:
             assert row["a4_bender"] == pytest.approx(row["s4_raw"] / factor, rel=1e-9, abs=1e-15)
 
 
+class TestIsosterWithoutHarmonics:
+    """The three-way timing's harmonics-off fixed-ring arms request no orders.
+
+    Since 1.4.0 the harmonic gradient column (``grad_harmonic``) is NaN when no
+    orders are requested. Reading it unconditionally turned every such ring into
+    a ``gradient_unavailable`` row with a NaN intensity.
+    """
+
+    def test_every_ring_is_measured_with_a_finite_intensity(self, fixture_image):
+        image, _ = fixture_image
+        rows = measure_isoster_fixed(image, _request(), orders=())
+        assert [row["status"] for row in rows] == ["measured"] * len(SMA_VALUES)
+        assert all(np.isfinite(row["mean_intensity"]) for row in rows)
+        assert all(np.isfinite(row["gradient"]) and row["gradient"] < 0.0 for row in rows)
+
+    def test_intensity_equals_the_harmonics_on_measurement_of_the_same_ring(self, fixture_image):
+        image, _ = fixture_image
+        off = measure_isoster_fixed(image, _request(), orders=())
+        on = measure_isoster_fixed(image, _request(), orders=ORDERS)
+        for row_off, row_on in zip(off, on):
+            assert row_off["mean_intensity"] == pytest.approx(row_on["mean_intensity"], rel=1e-12)
+
+
+def test_isoster_config_overrides_reach_the_forced_fit(fixture_image):
+    """The read method is chosen through the override: cubic and bilinear ring means differ."""
+    image, _ = fixture_image
+    cubic = measure_isoster_fixed(image, _request(), orders=(), config_overrides={"sampling_interpolation": "cubic"})
+    bilinear = measure_isoster_fixed(
+        image, _request(), orders=(), config_overrides={"sampling_interpolation": "bilinear"}
+    )
+    assert all(row["status"] == "measured" for row in cubic + bilinear)
+    assert any(a["mean_intensity"] != b["mean_intensity"] for a, b in zip(cubic, bilinear))
+
+
 class TestAdapterProvenance:
     @pytest.mark.parametrize("name", sorted(ADAPTERS))
     def test_every_row_reports_a_measurement_status(self, name, fixture_image):
