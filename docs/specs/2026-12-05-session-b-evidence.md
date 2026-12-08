@@ -2,8 +2,8 @@
 
 Status: agreed with the user on 2026-12-05. Implemented on 2026-12-06 (units B1-B6 and B8;
 records `docs/publication/reference/2026-12-05-*.md`), except B7, the three-way timing
-(prepared, pending its launch on a quiet machine: launch note
-`docs/agent/b7-three-way-timing-launch.md`), and B9, the independent check. Source: items N1-N9 of the
+(prepared, pending its launch: launch note `docs/agent/b7-three-way-timing-launch.md`; since
+2026-12-08 under the shared-machine rules below), and B9, the independent check. Source: items N1-N9 of the
 pre-drafting review (`docs/archive/review-pre-drafting-2026-12-03.md`, rows N1-N9), the status
 table in `docs/publication/README.md`, and the session B inventory (journal
 `docs/agent/journal/2026-12-05-session-b-evidence.md`). Session A (1.6.0, `1ccde25`) and the
@@ -54,6 +54,27 @@ table in `docs/publication/README.md`, and the session B inventory (journal
 | B4 | docs/08 (N8), decision 4: HSC script ported into `benchmarks/outer_regularization/`; mock tables, SGA fractions (with the `sga_isoster` script) and 5.0e-14 re-measured; old-rule rows labelled | Every docs/08 number has a printed source on 1.7.0 or a `31f5f82` label |
 | B5 | Round-2 mock accuracy (N2, N3): isoster arms only, new campaign names (`skip_existing` would keep the 1.0.0 profiles otherwise), photutils and AutoProf folders linked; time a small sample first; scoring (`round2_small_sample`, `round2_rescore_tables`), switch radius, combined summary; new records superseding the 2026-11-29 rescore and the 2026-10-11 summary | Records; both headline arms reported (`samp_cubic_ea` and the default configuration) |
 | B6 | SGA-2020 round 2 (N4), decision 3: re-fit into a new campaign folder, metrics re-rendered, Phase 4 scripts; the 1,333 / 1,523 mix in the old record resolved | Record superseding the first section of the 2026-10-13 record |
-| B7 | Three-way timing (N1b): `run_stage4_campaign.py` into a new folder when the machine is quiet; LaTeX `timing-benchmark.tex` and the record updated | Record; load stated |
+| B7 | Three-way timing (N1b): `run_stage4_campaign.py --shared-machine-policy` into a new folder (shared-machine rules, 2026-12-08); report with `summarize_stage4_three_way.py`; LaTeX `timing-benchmark.tex` and the record updated | Record; load range stated; spreads and settled ratios reported |
 | B8 | Documents: `docs/publication/README.md` table, superseded-record notes, the audit, the paper planning notes; Sphinx -E -W, `check_draft_numbers.py`, `check_speedup_claims.py` | Gates pass |
 | B9 | Independent review on a frozen export: re-derive a sample of the new numbers from the raw outputs; check every quoted number has a source; final report | No merge or push without the user's approval |
+
+## Amendment, 2026-12-08: B7 on a shared machine
+
+Decided by the user: a quiet machine cannot be had here, and users do not run isoster on one, so
+the run-to-run variation under ordinary load is part of the measurement. B7 runs with
+`benchmarks/timing/shared_machine_policy.json` (the August contract `frozen_stage1_contract.json`
+and its fingerprint are unchanged, and remain the runner's default):
+
+- start: median load of 30 readings over 5 minutes at or below 12 (August: 4), leaving at least
+  4 of the 16 performance cores free; agent sessions and other users' work are allowed;
+- during: every 10 s the load and the five busiest processes are recorded, and every record
+  carries its finish time; only a thermal warning stops a session (then retried, as in August);
+  our own heavy work is not run at the same time (a rule for us, not a check);
+- report (`benchmarks/timing/summarize_stage4_three_way.py`): each tool's median with its middle
+  half and 5-95 % range; each ratio as August defined it and per round (the tools run back to
+  back in shuffled order, so a round's ratio sees one load); the load over the run; the
+  photutils and AutoProf times against August's (both unchanged, so this is the shared machine's
+  slowdown); records finished above load 15 are counted;
+- a ratio is settled when its three session values and its values from the quieter and busier
+  half of the rounds agree within 10 % (largest / smallest - 1); one that is not is reported as
+  such, not as a single number.

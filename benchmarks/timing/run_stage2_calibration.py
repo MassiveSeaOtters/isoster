@@ -60,6 +60,7 @@ from benchmarks.timing.accuracy_thresholds import (  # noqa: E402
     ring_intensity_absolute_error_limit_on_aperture,
 )
 from benchmarks.timing.preflight import (  # noqa: E402
+    busiest_processes,
     competing_processes,
     load_average,
     observed_benchmark_host,
@@ -683,6 +684,8 @@ def _run_session(
                                 except Exception as error:  # noqa: BLE001
                                     record["error"] = f"{type(error).__name__}: {error}"
                                     record["failed_wall_s"] = time.perf_counter() - failed_attempt_start
+                                # Untimed; lets a report pair the record with the monitor's load trace.
+                                record["finished_unix_time"] = time.time()
                                 records.append(record)
                                 output_path.write_text(
                                     json.dumps(
@@ -854,9 +857,19 @@ def _interpreter_calibration(autoprof_python):
     return results
 
 
-def _indicator_sample():
+def _indicator_sample(shared_machine_policy=None):
+    """One monitor reading. Under the shared-machine policy only a thermal warning contaminates;
+    the busiest processes are recorded instead of named competitors being judged."""
     load = load_average()
     thermal = thermal_warnings()
+    if shared_machine_policy is not None:
+        return {
+            "time": time.time(),
+            "load": load,
+            "thermal": thermal,
+            "busiest_processes": busiest_processes(int(shared_machine_policy["busiest_processes_recorded"])),
+            "contaminated": bool(thermal["warnings_recorded"]),
+        }
     processes = competing_processes()
     return {
         "time": time.time(),
@@ -873,7 +886,8 @@ def _session_environment():
     return environment
 
 
-def _wait_for_clean_retry(trace):
+def _wait_for_clean_retry(trace, sampler=None):
+    sampler = sampler or _indicator_sample
     while trace[-1]["contaminated"]:
         print(
             f"[stage2] waiting for clean thermal/process indicators before retry; "
@@ -881,16 +895,17 @@ def _wait_for_clean_retry(trace):
             flush=True,
         )
         time.sleep(MONITOR_INTERVAL_S)
-        trace.append(_indicator_sample())
+        trace.append(sampler())
 
 
-def _run_monitored_session(command, trace):
+def _run_monitored_session(command, trace, sampler=None):
+    sampler = sampler or _indicator_sample
     process = subprocess.Popen(command, cwd=REPO_ROOT, start_new_session=True, env=_session_environment())
     next_sample = 0.0
     while process.poll() is None:
         now = time.monotonic()
         if now >= next_sample:
-            sample = _indicator_sample()
+            sample = sampler()
             trace.append(sample)
             if sample["contaminated"]:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -898,7 +913,7 @@ def _run_monitored_session(command, trace):
                 return "contaminated"
             next_sample = now + MONITOR_INTERVAL_S
         time.sleep(0.25)
-    sample = _indicator_sample()
+    sample = sampler()
     trace.append(sample)
     if sample["contaminated"]:
         return "contaminated"

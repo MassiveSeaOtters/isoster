@@ -12,16 +12,19 @@
 # The real run:
 #   1. refuses if the run folder exists, if isoster/ differs from the frozen package commit,
 #      if the scripts the run uses have uncommitted changes, if an interpreter is missing,
-#      if the disk is short of space, or if a one-reading machine probe finds an agent
-#      process (claude, codex), a busy pytest/uv, a thermal warning or load above 4;
+#      if the disk is short of space, or if a one-reading machine probe finds a thermal
+#      warning or a load above the shared-machine ceiling (12);
 #   2. exports the committed code with `git archive` into RUN_FOLDER/source, so later edits
 #      in the live folder cannot reach the running campaign;
 #   3. prints isoster.__version__ and isoster.__file__ from that export (refusing unless they
 #      are 1.7.0 and inside the export), the package versions and the plan's dry run;
 #   4. starts the campaign detached (nohup, with caffeinate against idle sleep), writing
 #      everything to RUN_FOLDER/launch.log and the campaign to RUN_FOLDER/campaign.
-# The campaign itself then takes its 5-minute idle baseline (median load at or below 4.0)
-# and checks for agent processes and thermal warnings every 10 s while it runs.
+# The campaign runs under the shared-machine rules (shared_machine_policy.json, decided
+# 2026-12-08): a 5-minute baseline with median load at or below 12; then every 10 s the load
+# and the five busiest processes are recorded, and only a thermal warning stops a session.
+# Agent sessions and other users' work are allowed; the report
+# (summarize_stage4_three_way.py) gives the load, the spreads and whether each ratio is settled.
 
 set -euo pipefail
 
@@ -38,8 +41,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The repository's uv environment: the same NumPy 2.3.5, SciPy 1.17.0, Astropy 7.2.0,
 # photutils 2.3.0 and Numba 0.63.1 as ~/.venvs/isoster (August), but with isoster 1.7.0
 # metadata; ~/.venvs/isoster still reports isoster.__version__ 1.0.0. Called directly, not
-# through `uv run`, because the campaign's process check disqualifies a busy `uv`.
+# through `uv run`, so that nothing re-syncs the environment while the campaign runs.
 PROJECT_INTERPRETER="$REPO/.venv/bin/python"
+MACHINE_POLICY=benchmarks/timing/shared_machine_policy.json
 
 say() { echo "[launch] $*"; }
 refuse() {
@@ -91,14 +95,14 @@ free_gigabytes="$(df -g "$RUN_PARENT" | awk 'NR == 2 {print $4}')"
 
 # One instantaneous reading; the campaign's own 5-minute baseline comes later. Refusing here
 # keeps a busy machine from using up the run folder name.
-if probe_output="$("$PROJECT_INTERPRETER" benchmarks/timing/preflight.py --probe 2>&1)"; then
+if probe_output="$("$PROJECT_INTERPRETER" benchmarks/timing/preflight.py --probe --shared-machine 2>&1)"; then
     probe_status=0
 else
     probe_status=$?
 fi
 if [ "$probe_status" != 0 ] && [ "$CHECK_ONLY" = 0 ]; then
     echo "$probe_output"
-    refuse "the machine is not quiet (lines above). Close Claude Code and Codex, wait for the load to fall, try again"
+    refuse "the machine is too busy or too hot (lines above). Wait for the load to fall below the ceiling and try again"
 fi
 
 # --- 2. run folder, frozen source export, log ---------------------------------------------
@@ -151,7 +155,8 @@ if isoster.__version__ != expected_version:
 if source not in Path(isoster.__file__).resolve().parents:
     raise SystemExit(f"[launch] REFUSING: isoster was imported from outside the export {source}")
 PYTHON
-"$PROJECT_INTERPRETER" "$SOURCE/benchmarks/timing/run_stage4_campaign.py" --output "$CAMPAIGN" --dry-run
+"$PROJECT_INTERPRETER" "$SOURCE/benchmarks/timing/run_stage4_campaign.py" --output "$CAMPAIGN" --dry-run \
+    --shared-machine-policy "$SOURCE/$MACHINE_POLICY"
 
 if [ "$CHECK_ONLY" = 1 ]; then
     if [ "$probe_status" != 0 ]; then
@@ -172,8 +177,9 @@ nohup caffeinate -i bash -c '
 ' launch_stage4_session_b \
     "$PROJECT_INTERPRETER" "$SOURCE/benchmarks/timing/run_stage4_campaign.py" \
     --output "$CAMPAIGN" --autoprof-python "$AUTOPROF_INTERPRETER" \
+    --shared-machine-policy "$SOURCE/$MACHINE_POLICY" \
     </dev/null >>"$LOG" 2>&1 &
 echo "$!" >"$RUN_FOLDER/launcher.pid"
 say "campaign started in the background (launcher pid $(cat "$RUN_FOLDER/launcher.pid"))"
 say "follow it with:  tail -f $LOG"
-say "do not open Claude Code or Codex until the log ends with 'runner exited with code'"
+say "other work may run; please start no heavy jobs of our own (fits, test suites, docs builds) until the log ends with 'runner exited with code'"
