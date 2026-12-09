@@ -52,6 +52,23 @@ the Stage 2 batch count required to reach at least 0.1 seconds, frozen in
 already-frozen independent seed block 60260822, never Stage 2's calibration
 block.
 
+**Read-method amendment (2026-12-06, session B unit B7, the user's decision).**
+The August run timed isoster 1.0.0, whose only image read was bilinear; since
+1.1.0 the default read is cubic. The re-run on isoster 1.7.0 therefore times
+every isoster arm twice: tool `isoster` at its defaults (cubic, what users run;
+the headline) and tool `isoster_bilinear` (`sampling_interpolation="bilinear"`,
+for continuity with August). The amended plan
+`benchmarks/timing/frozen_stage3_parameters_v2.json` (176 arms, fingerprint
+`6147537532ef61fe`) names the plan it amends and that plan's fingerprint
+`aa979185be5dbab4`; the August file is unchanged and still loads, and its
+`amendment` field says what changed and why. Batch counts were not
+re-calibrated (no timing was run for the amendment): each bilinear arm reuses
+the August isoster batch count. The tool order is shuffled over four labels
+with the same seed rule. Sessions, repetitions, seeds, the Stage 1 contract and
+the contamination rules are unchanged. New runs use the amended plan by
+default (`run_stage4_campaign.py`); `launch_stage4_session_b.sh` starts one
+from a `git archive` export.
+
 Closes the two items recorded as open in
 `docs/publication/method-code-consistency-audit.md`:
 

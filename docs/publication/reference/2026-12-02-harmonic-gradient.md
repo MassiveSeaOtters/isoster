@@ -1,5 +1,10 @@
 # Harmonic normalization by a centred gradient, and bare-fit speed-ups (isoster 1.4.0, 2026-12-02)
 
+> The factor `|grad_harmonic| / |grad|` on the 200 SGA-2020 galaxies was re-measured on
+> isoster 1.7.0 (2026-12-05, [session B quick items](2026-12-05-session-b-quick-items-1-7-0.md), N9): median 1.031 inside
+> 0.1 R_ref and 1.139 to 1.214 between 0.1 and 2 R_ref, against 1.031 and 1.148 to 1.256
+> in the "SGA-2020" table below (1.6.0 clips both rings of `grad`).
+
 Stored harmonics `a_n`, `b_n` are the raw sine and cosine amplitudes along a ring divided
 by `sma * |dI/da|`. Up to 1.3.0 the `dI/da` was the fit's own gradient. isoster 1.4.0
 measures a separate gradient for this division. This record holds the measurements behind

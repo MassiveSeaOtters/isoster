@@ -1,5 +1,10 @@
 # Multi-band harmonics (2026-12-03, isoster 1.5.0)
 
+> Mock numbers re-run on isoster 1.7.0 (2026-12-05, [session B quick items](2026-12-05-session-b-quick-items-1-7-0.md), N9):
+> with noise, 10 to 47 judged ring-bands per mock store zeros (8 to 47 below); on the
+> noiseless grid only `shared` mode with two effective radii moved (up to 1.0 % below
+> slope 3 and 3.1 % for slopes 3 to 5), through the 1.7.0 noise normalization.
+
 Branch `fix/multiband-harmonic-gradient`, from main at `dce5a17` (1.4.1). Scripts are in
 `benchmarks/multiband_harmonics/`; every number below was printed by one of them, or by the
 measurement described under "Before", and the printed files are in

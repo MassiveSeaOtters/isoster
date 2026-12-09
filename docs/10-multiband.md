@@ -36,7 +36,7 @@ results quoted below (the Performance section and the Stage-1 performance bar)
 were measured on real five-band asteris cutouts in May 2026, with the code of
 that date. The cutouts are kept on the development machine, outside the
 repository (`~/Downloads/asteris/objs`, the scripts' default; the outer
-regularization demonstration was rerun on them under 1.3.0, see
+regularization demonstration was rerun on them under 1.7.0 on 2026-12-05, see
 `docs/08-outer-regularization.md`), but the May timings have not been
 re-measured since and are labelled as historical where they appear. Committed,
 reproducible B=5 coverage is synthetic only.
@@ -488,16 +488,24 @@ pre-merge review pass.
 14. **Ring reads use the same kernel as single-band.** `IsosterConfigMB` carries
     `sampling_interpolation` (default `"cubic"`, as in single-band since 1.1.0)
     with the same `sampling_cubic_min_sma` / `sampling_cubic_max_sma`
-    fallbacks. The driver prefilters every band once per fit (10 ms for two
-    500 px bands, 24 ms for five) and a numba kernel reads the coefficient
-    stack, matching scipy's cubic read to 1e-14; the forced-photometry path and
-    the B=1 delegation use the same field. Before this, the multi-band sampler
-    always read bilinearly, so a band fitted inside a stack differed from the
-    same band fitted alone by the whole bilinear read bias (1.0 % RMS, 2.5 %
-    worst, on a PSF-convolved n=2 Sersic); it now agrees to 0.05 % RMS. Cost on
-    a 300 px image, measured on an idle machine: B=2 fits 115 → 121 ms and B=5
-    195 → 204 ms (5 %), against 53 → 59 ms single-band; the numba cubic read is
-    2.6 to 4.4 times the bilinear one per ring (1.7–13 µs). Variance maps are
+    fallbacks. The driver prefilters every band once per fit (9.98 ms for two
+    500 px bands, 24.02 ms for five, isoster 1.7.0) and a numba kernel reads the
+    coefficient stack, matching scipy's cubic read to 1e-14; the forced-photometry
+    path and the B=1 delegation use the same field. Before 1.1.1 the multi-band
+    sampler always read bilinearly, so a band fitted inside a stack differed from
+    the same band fitted alone by the whole bilinear read bias: on the
+    PSF-convolved n=2 Sersic of `tests/multiband/test_sampling_interpolation_mb.py`,
+    1.009 % RMS and 2.549 % at worst (isoster 1.7.0 with the multi-band read set
+    back to bilinear). With the cubic read on both sides the two agree to
+    0.00008 % RMS (0.05 % when the cubic multi-band read was added). Cost of the
+    cubic read on that 300 px fixture, bilinear → cubic (isoster 1.7.0, medians
+    of 15 alternating rounds on a shared machine): single-band 26.1 → 31.0 ms
+    (1.19 times), B=2 33.6 → 39.4 ms (1.17), B=5 47.6 → 58.9 ms (1.26). The
+    share grew because the rest of the fit got faster: in 1.1.1 the same
+    comparison gave 5 % (B=2 115 → 121 ms). The numba cubic read of one ring
+    costs 2.68 to 4.44 times the bilinear one (1.64 to 26.11 µs; sma 10 to
+    120 px, 2 or 5 bands). Script `benchmarks/multiband_speed/cubic_read_cost.py`;
+    record `docs/publication/reference/2026-12-05-session-b-quick-items-1-7-0.md`. Variance maps are
     still read bilinearly; masked pixels are `NaN` in the image stack since
     1.6.0, so a sample whose 2 x 2 footprint touches one is dropped, as in
     single-band; non-finite pixels are excluded exactly as under bilinear reads, and the two self-contained
@@ -713,33 +721,42 @@ distance transform per fit when the bands share their invalid pixels). The
 gradient on the starting ellipse replaces the first iteration's own without
 variance maps and is one extra measurement per ring with them.
 
-### Joint fit against separate single-band fits (2026-12-03, 1.5.2)
+### Joint fit against separate single-band fits (2026-12-05, 1.7.0)
 
 Measured with `benchmarks/multiband_harmonics/timing_joint_vs_separate.py` on
 40 SGA-2020 cutouts (median side 297 px), variance maps on, default
-settings, fastest of three runs per galaxy. Each version was timed next to
-its predecessor, so the separate-fit column varies by a few per cent between
-rows:
+settings, fastest of three runs per galaxy. Each version up to 1.5.2 was timed
+next to its predecessor, so the separate-fit column varies by a few per cent
+between those rows:
 
 | Bands | Version | Joint fit, median | Separate single-band fits, median | Joint / separate |
 |---|---|---:|---:|---:|
 | g, r | 1.5.0 | 115.4 ms | 61.7 ms | 1.89 |
 | g, r | 1.5.1 | 46.7 ms | 63.0 ms | 0.76 |
 | g, r | 1.5.2 | 37.0 ms | 62.8 ms | 0.59 |
+| g, r | 1.7.0 | 46.0 ms | 78.9 ms | 0.59 |
 | g, r, z | 1.5.0 | 137.4 ms | 88.5 ms | 1.56 |
 | g, r, z | 1.5.1 | 57.3 ms | 87.5 ms | 0.65 |
 | g, r, z | 1.5.2 | 42.2 ms | 89.2 ms | 0.49 |
+| g, r, z | 1.7.0 | 52.8 ms | 117.2 ms | 0.45 |
 
 The 1.5.0 and 1.5.1 rows come from the first multi-band speed record
 (`docs/publication/reference/2026-12-03-multiband-speed.md`), timed before
 1.5.1's review-fix commits; the released 1.5.1, timed next to 1.5.2, gave
 46.8 / 61.2 ms (0.78) for g, r and 57.0 / 89.4 ms (0.64) for g, r, z (part 2
-record; pre-drafting review item N7). The 1.5.2 rows are from part 2. None is
-re-timed on 1.6.0.
+record; pre-drafting review item N7). The 1.5.2 rows are from part 2. The
+1.7.0 rows (2026-12-05, record
+`docs/publication/reference/2026-12-05-session-b-quick-items-1-7-0.md`) time the
+default joint fit, which divides each band by its noise scale; with
+`band_noise_normalization=False` (the 1.6.0 path) it took 44.2 ms (0.58) for
+g, r and 54.5 ms (0.45) for g, r, z. Both kinds of fit take about a quarter
+longer than in 1.5.2, and that is the code, not the machine: the released 1.5.2
+timed next to 1.7.0 gave 37.1 / 65.0 ms for g, r (1.7.0: 46.4 / 78.8 ms) and
+44.3 / 92.7 ms for g, r, z (1.7.0: 54.9 / 114.7 ms). The ratio did not change.
 
 Since 1.5.1 a joint fit is faster than fitting its bands one after the
-other. It needs fewer iterations (17,422 for g + r against 47,232 for the
-two separate fits), and each one is one compiled call
+other. It needs fewer iterations (on 1.7.0, 17,087 for g + r against 46,903
+for the two separate fits), and each one is one compiled call
 (`numba_kernels_mb.joint_ring_iteration`), as in single-band since 1.4.1.
 Since 1.5.2 the rings of the two gradients and the harmonics of all bands
 are compiled calls as well.
@@ -1270,7 +1287,13 @@ Measured with `benchmarks/multiband_harmonics/` (record:
   logarithmic slope is below 3 and 17 to 29 % for slopes 3 to 5. With the
   centred gradient it is within 0.9 % below slope 3 and within 2.4 % for
   slopes 3 to 5, in `independent` and `shared` mode, also when the two bands
-  have different effective radii. These are the single-band numbers.
+  have different effective radii. These are the single-band numbers. Re-run on
+  1.7.0 every case gives the same numbers except `shared` mode with two
+  effective radii: within 1.0 % below slope 3 and 3.1 % for slopes 3 to 5,
+  because the noise normalization reweights the bands in the shared shape (a
+  noise-free mock's noise scale is read from its profile's curvature); with
+  `band_noise_normalization=False` it gives the 1.5.0 numbers exactly (record
+  `docs/publication/reference/2026-12-05-session-b-quick-items-1-7-0.md`).
 - 96 SGA-2020 galaxies fitted jointly in g, r, z: the amplitude `|(a4, b4)|`
   of rings that keep their harmonics is unchanged inside 0.1 reference radii
   (median ratio 1.00 to 1.01) and smaller by a median factor 0.89 to 0.90

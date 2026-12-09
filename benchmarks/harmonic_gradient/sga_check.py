@@ -10,6 +10,7 @@ Run both from the sga_isoster root; the isoster under test is chosen with ``--wi
     export SGA_ISOSTER_ROOT=/Volumes/galaxy/isophote/sga2020 PYTHONPATH=scripts
     uv run --with-editable <isoster checkout> python <this file> fit 200 OUT_PREFIX
     uv run python <this file> compare OLD_PREFIX NEW_PREFIX
+    uv run python <this file> factor PREFIX     # |grad_harmonic| / |grad| of one run, per zone
 
 Win / loss thresholds are the Phase-4 null thresholds of 2026-11-30 (inner 4.3 %, mid
 3.2 %, outer 0.8 %), as in the 1.3.0 regularization check.
@@ -204,11 +205,46 @@ def run_compare(old_prefix, new_prefix):
     )
 
 
+def run_factor(prefix):
+    """The factor ``|grad_harmonic| / |grad|`` of one run, per zone (1.4.0 and later).
+
+    It is the factor by which a harmonic divided by the fit's one-sided gradient ``grad``
+    (isoster up to 1.3.0, photutils' convention) would exceed the stored one, which is
+    divided by the centred ``grad_harmonic``. ``compare`` of a 1.3.0 and a 1.4.0 run
+    measured it as before / after, possible because ``grad`` was the same in both; this
+    reads it from one run, so it applies to the version that made the run. Same ring
+    selection and zones as ``compare``: rings that store harmonics, relative gradient
+    error below 0.1.
+    """
+    import pandas as pd
+
+    rings = pd.read_csv(f"{prefix}_rings.csv")
+    stored = ((rings.a4 != 0) | (rings.b4 != 0)) & np.isfinite(rings.grad_harmonic) & np.isfinite(rings.grad)
+    ratio = (rings.grad_harmonic[stored].abs() / rings.grad[stored].abs()).values
+    zone_position = (rings.sma[stored] / rings.r_ref[stored]).values
+    clean = rings.grad_r_error[stored].values < 0.1
+    print(f"{prefix}: {rings.galaxy.nunique()} galaxies, {len(rings)} rings, {int(stored.sum())} store harmonics")
+    print("|grad_harmonic| / |grad| (one-sided over centred), rings with relative gradient error < 0.1")
+    print("zone (sma / R_ref)   rings    p16   median    p84   fraction > 1.10   > 1.20")
+    edges = [0, 0.1, 0.25, 0.5, 1.0, 2.0, np.inf]
+    for low, high in list(zip(edges[:-1], edges[1:])) + [(0, np.inf)]:
+        selected = ratio[clean & (zone_position >= low) & (zone_position < high)]
+        if len(selected) == 0:
+            continue
+        p16, p50, p84 = np.percentile(selected, [16, 50, 84])
+        print(
+            f"  {low:4.2f} - {high:4.2f}     {len(selected):6d}  {p16:6.3f}  {p50:6.3f}  {p84:6.3f}"
+            f"       {np.mean(selected > 1.10):.3f}       {np.mean(selected > 1.20):.3f}"
+        )
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "fit":
         sys.path.insert(0, "scripts")
         run_fit(int(sys.argv[2]), sys.argv[3])
     elif sys.argv[1] == "compare":
         run_compare(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "factor":
+        run_factor(sys.argv[2])
     else:
         sys.exit(__doc__)

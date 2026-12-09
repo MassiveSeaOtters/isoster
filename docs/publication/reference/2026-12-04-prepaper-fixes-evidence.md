@@ -1,5 +1,12 @@
 # Evidence for the numbers new in isoster 1.6.0
 
+> Every number here is an isoster 1.6.0 value. Session B (2026-12-05/06) did not re-measure
+> them, except item 49 (the SGA-2020 spot check), re-run on isoster 1.7.0 in the
+> [session B quick items](2026-12-05-session-b-quick-items-1-7-0.md) record (N5). isoster
+> 1.7.0 changes multi-band fits only (`docs/01-user-guide.md`, "What changes in 1.7.0"),
+> so the multi-band numbers here (U2, U2b, the multi-band rows of U5 and U7) describe the
+> 1.6.0 weighting of the bands.
+
 Date: 2026-12-04. Branch `prepaper-fixes`, work units U2 to U7 of
 `docs/specs/2026-12-04-prepaper-fixes.md`, plus the intensity-error research note that U4 is
 built on. This record lists, for each number that the 1.6.0 work measured and a public document

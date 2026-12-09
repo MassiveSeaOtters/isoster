@@ -1,6 +1,6 @@
 # Round-2 small-sample campaign: does cubic ring sampling close the gap?
 
-> Scored with the isoster renderer of 2026-10-10 (before the renderer changes of 1.1.1 to 1.2.2) and not rescored. For current full-sample numbers see the [2026-10-22 rescore](2026-10-22-round2-rescore-log-on.md) and the [2026-11-29 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md); where they differ, those records hold.
+> Scored with the isoster renderer of 2026-10-10 (before the renderer changes of 1.1.1 to 1.2.2) and not rescored. Full-sample numbers of the same isoster 1.0.0 fits are in the [2026-10-22 rescore](2026-10-22-round2-rescore-log-on.md) and the [2026-11-29 rescore under 1.2.2](2026-11-29-round2-rescore-1-2-2.md). The current numbers are those of the isoster 1.7.0 re-fit: [Round-2 mock accuracy on isoster 1.7.0](2026-12-05-round2-mock-accuracy-1-7-0.md) (2026-12-05).
 
 Three tools, 13 arms, 20 Huang2013 galaxies, all nine scenarios, on the PSF-convolved
 round-2 mocks. Branch `review/isoster-autoprof-gap-20261009`; campaign

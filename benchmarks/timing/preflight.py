@@ -15,6 +15,11 @@ Usage::
 
     uv run python benchmarks/timing/preflight.py            # full 30-sample baseline
     uv run python benchmarks/timing/preflight.py --probe    # single instantaneous read
+    uv run python benchmarks/timing/preflight.py --probe --shared-machine
+
+``--shared-machine`` applies ``shared_machine_policy.json`` (session B amendment): a
+higher load ceiling, and agent sessions or other users' work are recorded rather than
+disqualifying. Without it the August contract applies unchanged.
 """
 
 from __future__ import annotations
@@ -46,6 +51,12 @@ from benchmarks.timing.accuracy_thresholds import (  # noqa: E402
 #: session absent; it makes it briefly idle.
 DISQUALIFYING_AGENT_PROCESSES = ("claude", "codex")
 DISQUALIFYING_BUSY_PROCESSES = ("pytest", "uv")
+
+SHARED_MACHINE_POLICY = Path(__file__).with_name("shared_machine_policy.json")
+
+
+def load_machine_policy(path: Path = SHARED_MACHINE_POLICY) -> Dict[str, object]:
+    return json.loads(Path(path).read_text())
 
 
 def load_average() -> float:
@@ -85,6 +96,19 @@ def competing_processes() -> List[str]:
     return found
 
 
+def busiest_processes(count: int) -> List[str]:
+    """The ``count`` processes using the most CPU, as ``"command (share%)"``; recorded, never judged."""
+    output = subprocess.run(["ps", "-Ao", "pcpu,comm", "-r"], capture_output=True, text=True, check=True).stdout
+    found = []
+    for line in output.splitlines()[1:]:
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2:
+            found.append(f"{Path(parts[1]).name} ({parts[0]}%)")
+        if len(found) == count:
+            break
+    return found
+
+
 def observed_benchmark_host() -> Dict[str, object]:
     """Read the five host fields frozen by Stage 1."""
     model = subprocess.run(["sysctl", "-n", "hw.model"], capture_output=True, text=True, check=True).stdout.strip()
@@ -117,10 +141,12 @@ def evaluate(
     processes: List[str],
     thermal: Dict[str, object],
     host_problems: List[str] | None = None,
+    load_limit: float | None = None,
 ) -> List[str]:
+    """Every reason to refuse. ``load_limit`` defaults to the August contract's ceiling."""
     problems = []
     problems.extend(host_problems or [])
-    limit = float(CONTAMINATION["baseline_median_max"])
+    limit = float(CONTAMINATION["baseline_median_max"]) if load_limit is None else float(load_limit)
     if result["median"] > limit:
         problems.append(f"baseline median {result['median']:.2f} exceeds the frozen bound {limit}")
     if processes:
@@ -134,22 +160,31 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", action="store_true", help="One instantaneous reading instead of the baseline.")
     parser.add_argument("--json", type=Path, help="Write the reading to this path.")
+    parser.add_argument("--shared-machine", action="store_true", help="Apply shared_machine_policy.json.")
     args = parser.parse_args()
 
-    samples = 1 if args.probe else int(CONTAMINATION["baseline_samples"])
-    interval = 0.0 if args.probe else float(CONTAMINATION["baseline_interval_s"])
+    policy = load_machine_policy() if args.shared_machine else CONTAMINATION
+    samples = 1 if args.probe else int(policy["baseline_samples"])
+    interval = 0.0 if args.probe else float(policy["baseline_interval_s"])
     print(f"[preflight] {samples} sample(s) at {interval:g} s")
 
     result = baseline(samples, interval)
-    processes = competing_processes()
+    processes = [] if args.shared_machine else competing_processes()
     thermal = thermal_warnings()
     host = observed_benchmark_host()
     host_problems = benchmark_host_mismatches(host)
-    problems = evaluate(result, processes, thermal, host_problems)
+    problems = evaluate(result, processes, thermal, host_problems, load_limit=policy["baseline_median_max"])
 
     print(f"[preflight] load median {result['median']:.2f}  min {result['min']:.2f}  max {result['max']:.2f}")
+    print(
+        f"[preflight] load ceiling {float(policy['baseline_median_max']):g}"
+        f" ({'shared-machine policy' if args.shared_machine else 'August contract'})"
+    )
     print(f"[preflight] thermal warnings recorded: {thermal['warnings_recorded']}")
-    print(f"[preflight] competing work: {', '.join(processes) if processes else 'none'}")
+    if args.shared_machine:
+        print(f"[preflight] busiest processes (recorded only): {', '.join(busiest_processes(5))}")
+    else:
+        print(f"[preflight] competing work: {', '.join(processes) if processes else 'none'}")
     print(f"[preflight] host matches frozen contract: {not host_problems}")
 
     if args.json:
@@ -160,7 +195,8 @@ def main() -> None:
         print("\n[preflight] REFUSING to time on this machine:")
         for problem in problems:
             print(f"  - {problem}")
-        print("\nRun this with the agent session closed and the machine otherwise idle.")
+        if not args.shared_machine:
+            print("\nRun this with the agent session closed and the machine otherwise idle.")
         raise SystemExit(1)
     print("\n[preflight] machine is fit to time")
 

@@ -1,5 +1,15 @@
 # Three-way timing benchmark reference
 
+> **Superseded for current claims by
+> [the isoster 1.7.0 record of 2026-12-08](reference/2026-12-08-three-way-timing-1-7-0.md)**
+> (session B unit B7: isoster timed with its cubic default and with the bilinear read, on a
+> shared machine; full-fit medians 57.56 and 78.76, fixed-ring medians 3.66 and 38.69 with
+> the default read). **Every number in this record is isoster 1.0.0 (campaign of August
+> 2026)**, which read the image bilinearly; quote them only with that label. The design
+> sections below (fixtures, what was timed, timing fields, thread controls) still describe
+> the 1.7.0 run. To repeat this plan, pass
+> `--parameters benchmarks/timing/frozen_stage3_parameters.json` to the runner.
+
 Date of campaign: 2026-08-26 to 2026-08-27 (Asia/Shanghai)  
 Date of this record: 2026-08-27  
 Branch: `benchmarks/three-way-comparison`  

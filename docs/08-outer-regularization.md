@@ -62,11 +62,14 @@ the image. The product `lambda * w * c^2` therefore carried units of
 1 / flux². The same `outer_reg_strength` damped harder on an image
 stored in small flux units than on the same image stored in large ones.
 
-Measured consequences:
+Measured consequences (design study of 2026-12-01, run at experiment
+commit `31f5f82`, where the 1.2.4 rule was kept behind a switch; see
+the status note at the top of [section 6](#6-evidence)):
 
 - **Mock image.** On an exponential mock, multiplying the image by 1000
   moved the fitted centre by 0.20 px with the feature on. With the
-  feature off the largest change of any geometry value was 4e-14.
+  feature off the fit does not move: the largest change of any
+  geometry value is 5.7e-14 on 1.7.0 ([section 6.1](#61-the-fit-does-not-change-when-the-image-is-rescaled)).
 - **Real data.** On SGA-2020 galaxies (Legacy Survey images, in
   nanomaggies) the default setting froze the geometry far inside the
   onset radius. The model image built from the regularized fit matched
@@ -79,16 +82,18 @@ Two further parts of the old design had problems of their own:
   The fit built one reference geometry from the inner rings and pulled
   every outer ring toward it. Real galaxies change ellipticity and
   position angle with radius, and one fixed reference contradicts that.
-  On mocks with a known answer the pull made the ellipticity errors 1.4
-  to 3.6 times those of the free fit, in every zone and every variant
-  tried ([section 6.2](#62-mocks-with-a-known-answer)).
+  On mocks with a known answer the pull made the ellipticity errors of
+  the faint zone 1.7 to 3.6 times those of the free fit, and in no zone
+  and no variant tried were they smaller than the free fit's
+  (experiment commit `31f5f82`;
+  [section 6.2](#62-mocks-with-a-known-answer)).
 - **A penalty in the choice of the recorded iteration.** Among the
   iterations of a ring, the fit recorded the one that scored best, and
   the score included the squared distance from the same inner
   reference. This is the same pull by another route, and it added a
   quantity in px² or rad² to a quantity in flux units. With it, the
   ellipticity errors in the faint zone were 1.21 times the free fit's;
-  without it, 0.80.
+  without it, 0.80 (both at experiment commit `31f5f82`).
 
 All three were removed in 1.3.0. What remains is a step damping that
 compares two numbers in the same units.
@@ -196,7 +201,8 @@ units but blind to the noise (the "radius" rule of
 cannot tell a bright ring from a faint one. A strength that helps its
 faint zone damages its bright zone unless a fixed onset radius protects
 it. The noise rule does no harm in the bright zone at any strength from
-3 to 30 without an onset.
+3 to 30 without an onset (its ellipticity and position-angle errors stay
+within 1.00 to 1.01 of the free fit's on the S4G mocks).
 
 The onset is still available as an option. When
 `outer_reg_sma_onset` is set, the strength is multiplied by
@@ -250,21 +256,29 @@ is added.
 
 ## 6. Evidence
 
-All numbers in this section come from the design study of 2026-12-01
-(`docs/specs/2026-12-01-scale-free-regularization.md`).
+The design study of 2026-12-01
+(`docs/specs/2026-12-01-scale-free-regularization.md`) chose the rule.
+Every number of the rule of this page was measured again on isoster 1.7.0
+on 2026-12-05; the record, with the commands and the old values next to
+the new ones, is
+`docs/publication/reference/2026-12-05-outer-regularization-1-7-0.md`.
 
-:::{admonition} Status of the numbers (2026-12-04)
+:::{admonition} Status of the numbers (2026-12-05)
 :class: note
 
-The pre-drafting review of 2026-12-03 checked these numbers. The mock
-tables were run on the experiment commit `31f5f82`, not on a release, and
-the SGA-2020 fractions with the 1.3.0 harmonics (1.4.0 changed how
-harmonics are normalized). The rescaling test (6.1) re-runs on 1.5.3 with
-a largest change of 5.0e-14. The legacy-rule value 0.203 in 6.1 and the
-nine-galaxy HSC table in 6.5 have no kept printout, and the HSC script
-(`hsc9.py`) uses switches that no longer exist, so neither can be
-reproduced; treat them as recorded, not reproducible. All of them are to
-be re-measured on 1.6.0 before the paper uses them.
+Rows and values without a label were measured on isoster 1.7.0 (package
+code at git `7f72433`). Rows and values labelled `31f5f82` describe the
+rules removed in 1.3.0 (the 1.2.4 rule, the pull toward an inner
+reference, the penalty in the choice of the recorded iteration, the
+"radius" rule and the centre anchor); they are kept as the design study
+recorded them on 2026-12-01. They cannot be re-run on 1.7.0, because the
+switches that select those rules exist only at the experiment commit
+`31f5f82`. Each of them was measured against the free fit of that commit,
+and the free fit has changed since (1.4.0 to 1.7.0), so compare them with
+the 1.7.0 rows only roughly. The old values of the rescaling test
+(section 6.1) and the old HSC values (sections 6.5 and 7) have no kept
+printout; the old mock and SGA-2020 values are re-printed in the record
+from the kept result tables of the study.
 :::
 
 In the tables,
@@ -275,15 +289,26 @@ defaults.
 ### 6.1 The fit does not change when the image is rescaled
 
 Exponential mock, image multiplied by 0.001 and by 1000; largest
-change of any geometry value against the unscaled fit:
+change of any geometry value against the unscaled fit
+(`benchmarks/outer_regularization/flux_scale_dependence.py`):
 
 | rule | largest geometry change |
 |---|---|
-| legacy (1.2.4) | 0.203 |
-| noise (1.3.0) | below 1e-13 with or without a variance map |
+| legacy (1.2.4), `31f5f82` | 0.203 |
+| feature off, 1.7.0 | 5.7e-14 |
+| noise, 1.7.0, no variance map | 5.7e-14 |
+| noise, 1.7.0, with a variance map | 8.5e-14 |
+
+On the unscaled image the noise rule moves the centre of this fit by up
+to 0.00616 px from the free fit (0.00868 px with the variance map), so
+the test is not empty: the regularization acts, and it acts the same way
+at every flux scale. The changes left are rounding.
 
 The central regularization had the same flaw (image × 0.001 changed
-the ellipticity by 0.17) and received the same cure.
+the ellipticity by 0.17, `31f5f82`) and received the same cure. At its
+defaults it does not change the fit of this mock at all; the test that
+shows the cure is `tests/unit/test_regularization_scale_free.py`, which
+uses a noisier mock and a strong penalty and passes on 1.7.0.
 
 ### 6.2 Mocks with a known answer
 
@@ -303,26 +328,28 @@ multiplied by 5:**
 
 | setting | zone | centre | eps | PA | intensity |
 |---|---|---:|---:|---:|---:|
-| noise s3 | bright | 0.90 | 0.94 | 0.98 | 0.91 |
-| noise s3 | faint | 0.73 | 0.62 | 0.56 | 0.90 |
-| noise s3 | noise (23 galaxies) | 0.66 | 0.45 | 0.67 | 0.82 |
-| noise s10 | bright | 0.82 | 0.92 | 0.95 | 0.88 |
-| noise s10 | faint | 0.48 | 0.43 | 0.39 | 0.86 |
-| noise s10 | noise | 0.47 | 0.40 | 0.44 | 1.04 |
-| automatic LSB lock | faint | 0.99 | 1.00 | 1.00 | 1.00 |
-| legacy default | bright | 0.08 | 1.05 | 0.99 | 1.05 |
-| legacy default | faint | 0.01 | 0.74 | 0.45 | 0.92 |
-| legacy default | noise | 0.01 | 1.23 | 1.08 | 1.04 |
+| noise s3 | bright | 0.90 | 0.94 | 1.00 | 0.93 |
+| noise s3 | faint | 0.68 | 0.64 | 0.56 | 0.85 |
+| noise s3 | noise (23 galaxies) | 0.76 | 0.58 | 0.37 | 1.07 |
+| noise s10 | bright | 0.79 | 0.90 | 0.99 | 0.87 |
+| noise s10 | faint | 0.52 | 0.48 | 0.43 | 0.90 |
+| noise s10 | noise | 0.44 | 0.56 | 0.54 | 1.28 |
+| automatic LSB lock | faint | 0.96 | 1.00 | 1.00 | 1.01 |
+| legacy default, `31f5f82` | bright | 0.08 | 1.05 | 0.99 | 1.05 |
+| legacy default, `31f5f82` | faint | 0.01 | 0.74 | 0.45 | 0.92 |
+| legacy default, `31f5f82` | noise | 0.01 | 1.23 | 1.08 | 1.04 |
 
 The components of these mocks share one centre, so any rule that
 freezes the centre wins the centre column trivially. The legacy
 default's 0.01 to 0.08 there is that effect and not a merit.
 
 At the default strength the errors of the ellipticity and position
-angle in the faint zone fall to about 0.6 of the free fit's, and the
-bright zone is slightly better as well.
+angle in the faint zone fall to about 0.6 of the free fit's (0.64 and
+0.56), and the bright zone is no worse (0.90 to 1.00). In the noise
+zone the intensity error grows: 1.07 times the free fit's at strength
+3 and 1.28 at strength 10.
 
-**The removed parts, on the same mocks:**
+**The removed parts, on the same mocks (all at `31f5f82`):**
 
 | setting | zone | centre | eps | PA | intensity |
 |---|---|---:|---:|---:|---:|
@@ -336,6 +363,8 @@ bright zone is slightly better as well.
 The pull damages the ellipticity and the intensity profile at every
 strength tried. The penalty in the choice of the recorded iteration
 turns a gain in the faint-zone ellipticity (0.80) into a loss (1.21).
+The last row is the rule of this page at strength 1; on 1.7.0 it gives
+0.84, 0.78, 0.70 and 0.98 in the faint zone.
 
 ### 6.3 Comparison with a rule that ignores the noise
 
@@ -343,7 +372,7 @@ The "radius" rule is the natural alternative: normalize the harmonic
 amplitude by semi-major axis × gradient and the centre offset by the
 semi-major axis. It is also independent of the flux units
 (largest change below 1e-13 in the test of section 6.1, with or
-without a variance map), but it does not look at the noise.
+without a variance map, `31f5f82`), but it does not look at the noise.
 
 S4G disk mocks, 100 galaxies, "wide" depth. The bright zone is shown at
 the original noise, where a regularization must do no harm. The faint
@@ -351,18 +380,20 @@ zone is shown with the noise multiplied by 5.
 
 | setting | bright: eps | bright: PA | bright: intensity | faint: eps | faint: PA | faint: intensity |
 |---|---:|---:|---:|---:|---:|---:|
-| noise s3 | 1.00 | 1.00 | 0.99 | 0.61 | 0.56 | 0.86 |
-| noise s10 | 1.00 | 1.00 | 0.96 | 0.42 | 0.52 | 0.83 |
-| noise s30 | 1.00 | 1.00 | 0.94 | 0.39 | 0.48 | 0.83 |
-| noise s100 | 1.02 | 1.03 | 0.94 | 0.38 | 0.42 | 0.83 |
-| radius s0.5, no ramp | 1.59 | 2.02 | 1.15 | 0.94 | 0.49 | 1.01 |
-| radius s2, no ramp | 3.87 | 4.88 | 1.96 | 0.63 | 0.88 | 0.82 |
-| radius s2, onset 50 px | 1.31 | 1.49 | 0.99 | 0.49 | 0.48 | 0.84 |
+| noise s3 | 1.00 | 1.00 | 1.00 | 0.46 | 0.62 | 0.82 |
+| noise s10 | 1.00 | 1.00 | 0.95 | 0.50 | 0.51 | 0.90 |
+| noise s30 | 1.01 | 1.00 | 1.01 | 0.31 | 0.45 | 0.80 |
+| noise s100 | 1.05 | 1.06 | 1.07 | 0.28 | 0.34 | 0.88 |
+| radius s0.5, no ramp, `31f5f82` | 1.59 | 2.02 | 1.15 | 0.94 | 0.49 | 1.01 |
+| radius s2, no ramp, `31f5f82` | 3.87 | 4.88 | 1.96 | 0.63 | 0.88 | 0.82 |
+| radius s2, onset 50 px, `31f5f82` | 1.31 | 1.49 | 0.99 | 0.49 | 0.48 | 0.84 |
 
-The radius rule damages the bright zone (ellipticity errors 1.3 to 3.9
-times the free fit's) whenever it is strong enough to help the faint
+The radius rule damaged the bright zone (ellipticity errors 1.3 to 3.9
+times the free fit's) whenever it was strong enough to help the faint
 zone, even with an onset radius. The noise rule leaves the bright zone
-at 1.00 from strength 3 to 30.
+within 1.00 to 1.01 of the free fit in ellipticity and position angle
+from strength 3 to 30; at strength 100 the bright zone loses a little
+(1.05 to 1.07).
 
 ### 6.4 Real galaxies: SGA-2020
 
@@ -374,69 +405,83 @@ images with variance maps). Two kinds of measure:
   from the fitted rings. The table gives the percentage of galaxies on
   which the setting's residual is better / worse than the free fit's.
   A difference counts only when it exceeds what two fits that should
-  agree already show (the "null" row; thresholds inner 4.3 %,
-  mid 3.2 %, outer 0.8 %).
+  agree already show (the "null" row). The thresholds (inner 4.3 %,
+  mid 3.2 %, outer 0.8 %) are fixed inputs of the script, taken from the
+  null comparison of the SGA-2020 campaign analysis of 2026-11-30; they
+  were not measured again here. The SGA-2020 re-fit on 1.7.0 measured
+  them as 1.8 / 1.4 / 0.7 %, so the win / loss columns are not directly
+  comparable with the tables of that re-fit.
 - *Outer wander.* The median over galaxies of the largest change of
   the centre, the ellipticity and the position angle in the outer
   rings.
 
 | setting | inner win / loss | mid win / loss | outer win / loss | centre (px) | eps | PA (deg) |
 |---|---|---|---|---:|---:|---:|
-| free fit | - | - | - | 6.47 | 0.082 | 9.11 |
-| null (lazy gradient off; should agree with the free fit) | 4.5 / 2.0 | 5.5 / 2.0 | 3.0 / 2.5 | 5.68 | 0.087 | 8.55 |
-| legacy default | 0.0 / 98.0 | 0.5 / 87.5 | 1.5 / 23.5 | 0.00 | 0.000 | 0.00 |
-| **noise s3 (default)** | 1.0 / 3.0 | 1.5 / 3.0 | 3.0 / 3.5 | 4.67 | 0.059 | 6.17 |
-| noise s10 | 0.5 / 6.5 | 2.0 / 5.5 | 2.5 / 5.0 | 3.48 | 0.048 | 3.80 |
-| noise s30 | 3.0 / 15.5 | 2.0 / 14.0 | 3.0 / 5.0 | 1.99 | 0.034 | 2.67 |
-| noise s10, onset 50 px | 1.5 / 2.0 | 1.5 / 5.0 | 1.5 / 4.0 | 3.59 | 0.048 | 4.34 |
-| radius s2, onset 50 px | 4.5 / 44.5 | 0.5 / 27.0 | 2.5 / 3.5 | 3.97 | 0.055 | 3.20 |
-| automatic LSB lock | 0.0 / 0.0 | 0.5 / 0.0 | 0.5 / 2.0 | 4.95 | 0.071 | 7.42 |
+| free fit | - | - | - | 5.76 | 0.083 | 9.33 |
+| null (lazy gradient off; should agree with the free fit) | 1.5 / 1.5 | 0.5 / 0.5 | 3.0 / 2.0 | 5.53 | 0.079 | 8.12 |
+| **noise s3 (default)** | 0.0 / 2.5 | 1.5 / 2.0 | 2.0 / 2.5 | 4.66 | 0.056 | 5.67 |
+| noise s10 | 1.5 / 4.5 | 0.5 / 3.0 | 1.0 / 4.0 | 3.35 | 0.046 | 3.80 |
+| noise s30 | 1.5 / 13.5 | 1.5 / 13.5 | 1.0 / 7.0 | 1.97 | 0.035 | 2.87 |
+| noise s10, onset 50 px | 0.0 / 1.5 | 1.5 / 2.0 | 1.0 / 5.5 | 3.49 | 0.047 | 4.70 |
+| automatic LSB lock | 0.0 / 0.0 | 0.0 / 0.0 | 0.5 / 2.0 | 4.62 | 0.066 | 7.05 |
+| legacy default, `31f5f82` | 0.0 / 98.0 | 0.5 / 87.5 | 1.5 / 23.5 | 0.00 | 0.000 | 0.00 |
+| radius s2, onset 50 px, `31f5f82` | 4.5 / 44.5 | 0.5 / 27.0 | 2.5 / 3.5 | 3.97 | 0.055 | 3.20 |
 
-The rows for strength 3 and 10 were measured with the released 1.3.0
-code (2026-12-01). The other rows come from the experiment code of the
-design study, which gave 1.0 / 2.0 (inner) at strength 3 and
-1.0 / 6.5, 2.0 / 5.5, 2.5 / 4.0 with wander 3.46 px, 0.047, 3.80 deg at
-strength 10: the cleaned-up code differs from the experiment code on a
-few galaxies.
+The two rows labelled `31f5f82` were compared with the free fit of that
+commit (wander 6.47 px, 0.082, 9.11 deg).
 
 Strength 3 changes the residual about as little as the null row does
-(its inner-zone loss is 3.0 % against 2.0 % for the null) and
-cuts the outer wander by about a third. That is why it is the default.
-Strength 10 roughly halves the wander at a small cost in the residual.
-Strength 30 costs more (inner-zone loss on 15.5 % of galaxies).
+(its inner-zone loss is 2.5 % against 1.5 % for the null). It cuts the
+outer wander of the ellipticity and the position angle by about a third
+or more (0.056 against 0.083, 5.67 against 9.33 deg) and that of the
+centre by about a fifth (4.66 against 5.76 px). That is why it is the
+default. Strength 10 roughly halves the wander (3.35 px, 0.046,
+3.80 deg) at a small cost in the residual (inner-zone loss on 4.5 % of
+galaxies). Strength 30 costs more (inner-zone loss on 13.5 % of
+galaxies).
 
 ### 6.5 Real galaxies: nine HSC edge cases
 
-No printout of this table was kept and its script no longer runs (see
-the status note at the top of section 6).
-
-Nine HSC images with bright neighbours, haloes and blends (the galaxy
-loaders of `examples/run_cross_galaxy_outer_reg_sweep.py`). The first
-three columns are medians over the nine: the largest centre offset of
-any ring beyond 10 px from the first such ring, and the largest
-ring-to-ring step of the position angle and of the ellipticity. The last
-column is the total over the nine galaxies of ring-to-ring steps within
-10 % of the per-iteration step cap (`clip_max_pa`, `clip_max_eps`).
+Nine HSC images with bright neighbours, haloes and blends: six mock
+edge cases and three real cluster centrals, each fitted with its
+variance map and mask (`benchmarks/outer_regularization/hsc_edge_cases.py`,
+which takes the galaxies, loaders and fit settings of
+`examples/run_cross_galaxy_outer_reg_sweep.py`). All columns use the
+rings from 10 px outward. The first three are medians over the nine:
+the centre drift (the largest x offset and the largest y offset from
+the ring at 10 px, added in quadrature), and the largest ring-to-ring
+change of the position angle and of the ellipticity. The last column is
+the total over the nine galaxies of ring-to-ring changes of at least
+90 % of the per-iteration step cap (`clip_max_pa`, `clip_max_eps`).
 
 | setting | drift (px) | PA step (deg) | eps step | capped steps (PA, eps) |
 |---|---:|---:|---:|---|
-| free fit | 19.18 | 5.79 | 0.074 | 2, 5 |
-| legacy default | 0.13 | 2.81 | 0.021 | 0, 0 |
-| noise s3 | 18.78 | 4.52 | 0.047 | 0, 1 |
-| noise s10 | 8.88 | 3.44 | 0.035 | 0, 0 |
-| automatic LSB lock | 14.18 | 5.79 | 0.054 | 0, 5 |
+| free fit | 17.82 | 8.80 | 0.073 | 2, 5 |
+| noise s3 | 15.55 | 4.70 | 0.046 | 0, 0 |
+| noise s10 | 7.89 | 3.91 | 0.037 | 0, 0 |
+| automatic LSB lock | 14.06 | 4.54 | 0.043 | 0, 3 |
+| free fit, `31f5f82` | 19.18 | 5.79 | 0.074 | 2, 5 |
+| legacy default, `31f5f82` | 0.13 | 2.81 | 0.021 | 0, 0 |
 
-The new rule smooths the ellipticity and position-angle profiles. It
-does **not** stop the centre drift at the default strength. This is the
-main limitation and is discussed next.
+The new rule smooths the ellipticity and position-angle profiles: at
+strength 3 the median largest step falls from 8.80 to 4.70 deg in
+position angle and from 0.073 to 0.046 in ellipticity, and no
+ring-to-ring change comes within 10 % of the cap. It does **not** stop
+the centre drift at the default strength: the median drift falls only
+from 17.82 to 15.55 px, and on six of the nine galaxies the drift is
+larger than the free fit's. At
+strength 10 the median drift is 7.89 px, larger than the free fit's on
+three of the nine (the three real cluster centrals). This is the main
+limitation and is discussed next.
 
 ## 7. Limitations
 
 **Centre drift caused by contamination is not handled.** On the HSC
-edge cases the 1.2.4 rule froze the centre (drift 0.13 px). The new
-rule leaves most of the drift at strength 3 (18.78 px against 19.18 px
-for the free fit). The reason is that this drift is driven by bright
-neighbours and their haloes, and the data report it with high
+edge cases the 1.2.4 rule froze the centre (drift 0.13 px, `31f5f82`).
+The new rule leaves most of the drift at strength 3 (median 15.55 px
+against 17.82 px for the free fit, and more drift than the free fit on
+six of the nine galaxies). The reason is that this drift is driven by
+bright neighbours and their haloes, and the data report it with high
 confidence. A rule scaled by the noise treats a confident measurement
 as real. The regularization is for noise. For contamination use one of:
 
@@ -446,9 +491,10 @@ as real. The regularization is for noise. For contamination use one of:
   becomes unreliable.
 
 A mixed rule that damps `eps` and `pa` and pulls only the centre toward
-an inner reference was tried. It gave an HSC drift of 20.43 px at
-strength 3 and 6.09 px at strength 10, with an SGA inner-zone loss on
-5.0 % and 10.0 % of galaxies. It was not adopted.
+an inner reference was tried at experiment commit `31f5f82`. It gave an
+HSC drift of 20.43 px at strength 3 and 6.09 px at strength 10 (no
+printout kept), with an SGA inner-zone loss on 5.0 % and 10.0 % of
+galaxies. It was not adopted.
 
 **Without a variance map, the noise estimate includes model misfit.**
 In an unweighted fit $\sigma_{\rm amp}$ comes from the scatter of the
@@ -461,9 +507,13 @@ this does not happen. A good starting geometry also avoids it.
 
 **Very large strengths overshoot at very low signal-to-noise.** On the
 Huang2013 mocks with the pixel noise multiplied by 20, strength 100
-made the ellipticity errors worse than the free fit's (1.19 in the
-faint zone, 1.26 in the noise zone). Strengths 3 to 30 did not. Stay
-within 3 to 30.
+made the ellipticity errors worse than the free fit's (1.16 in the
+faint zone, 1.53 in the noise zone), and strength 30 made them a little
+worse in the noise zone (1.09). Strengths 3 and 10 did not (at most
+1.00). At this noise level every strength from 3 to 100 made the
+faint-zone intensity error a little worse (1.04 at strength 3, 1.10 at
+10, 1.07 at 30, 1.19 at 100). Stay within 3 to 30, and nearer 3 to 10
+when the outskirts are this faint.
 
 **Skipped when the harmonics are fitted jointly with the geometry.**
 The damping is not connected to the joint fit of the higher harmonics.
@@ -476,28 +526,36 @@ warns about it.
 multi-band fit uses the same rule, and the flux-unit tests cover it, but
 there is no multi-band sample with a known answer. The two demonstration
 scripts (`benchmarks/multiband/run_outer_reg_damping_pgc.py` and
-`run_outer_reg_damping_asteris.py`) were rerun under 1.3.0 on
-2026-12-01. They report the scatter (median absolute deviation) of
-`eps` and `pa` over the last 20 rings, which measures smoothness, not
-correctness:
+`run_outer_reg_damping_asteris.py`) were rerun on 1.7.0 on 2026-12-05.
+Their damped arm uses the default tolerances (all three parameters
+damped) but strength 2 and an onset radius (40 px for PGC 006669, 80 px
+for the Asteris galaxy), not the defaults. They report the scatter
+(median absolute deviation) of `eps` and `pa` over the last 20 rings,
+which measures smoothness, not correctness:
 
 | galaxy | arm | `eps` scatter | `pa` scatter (rad) |
 |---|---|---:|---:|
-| PGC 006669 (g, r, z) | free fit | 0.157 | 0.702 |
-| PGC 006669 | default (all three damped) | 0.196 | 0.139 |
-| Asteris 37484563299062823 (g, r, i, z, y) | free fit | 0.123 | 0.172 |
-| Asteris 37484563299062823 | default (all three damped) | 0.115 | 0.134 |
+| PGC 006669 (g, r, z) | free fit | 0.157 | 0.181 |
+| PGC 006669 | all three damped, strength 2, onset 40 px | 0.194 | 0.102 |
+| Asteris 37484563299062823 (g, r, i, z, y) | free fit | 0.000 | 0.129 |
+| Asteris 37484563299062823 | all three damped, strength 2, onset 80 px | 0.007 | 0.128 |
 
-The position angle is steadier in both; the ellipticity is steadier in
-one and less steady in the other. Two galaxies do not validate the
-default for multi-band work. On the Asteris galaxy the damped fit took
-1.04 times as long as the undamped one
+The position angle is steadier on PGC 006669 and unchanged on the
+Asteris galaxy; the ellipticity is less steady on both. The measure is
+weak: 4 to 7 of the last 20 rings of each fit failed (stop code -1) and
+carry the geometry of an earlier ring, so the scatter says more about
+where the outer rings fail than about the damping; the free fit of the
+Asteris galaxy has a scatter of 0.000 because 11 of its last 20 rings
+repeat one ellipticity. Two galaxies do not validate the
+rule for multi-band work. On the Asteris galaxy the damped fit took
+1.04 times as long as the undamped one under 1.3.0 on 2026-12-01
 (`benchmarks/multiband/bench_outer_reg_damping_asteris.py`, median of
-three runs).
+three runs; not timed again).
 
 **It slows wander; it does not remove it.** At the default strength the
-outer wander on SGA-2020 falls by about a third, not to zero. If you
-need one fixed geometry in the outskirts, fix it or use the lock.
+outer wander on SGA-2020 falls by a fifth (centre) to two fifths
+(position angle), not to zero. If you need one fixed geometry in the
+outskirts, fix it or use the lock.
 
 ## 8. Usage
 
@@ -635,8 +693,9 @@ seconds:
 uv run python benchmarks/outer_regularization/flux_scale_dependence.py
 ```
 
-It fits an exponential mock at three flux scales with the feature off
-and on. With 1.3.0 every line reports changes of order 1e-14.
+It fits an exponential mock at three flux scales with the feature off,
+on, and on with a variance map. On 1.7.0 every scaled fit differs from
+the unscaled one by at most 8.5e-14.
 
 The comparison against a known answer:
 
@@ -654,17 +713,32 @@ uv run python benchmarks/outer_regularization/mock_truth.py ARMS.json OUT.csv \
 }
 ```
 
-The free fit always runs. The script reads the round-2 mock images from
-an external disk (the path is at the top of the script), so it runs
-only where those images are available.
+The arms of sections 6.2, 6.3 and 7 are in
+`benchmarks/outer_regularization/mock_arms_current_rule.json`; section
+6.3 uses `--sample s4g --n 100` (noise unchanged, then `--noise-boost 5`),
+and the last limitation `--noise-boost 20`. The free fit always runs. The
+script reads the round-2 mock images from an external disk (the path is
+at the top of the script), so it runs only where those images are
+available.
 
-The rows for the legacy, radius and pull rules cannot be reproduced
-with 1.3.0: the switches they need exist only at commit `31f5f82`. The
-arm files, result tables and the HSC harness of the study are
-in `outputs/benchmark_outer_regularization/experiment_2026_12_01/`
-(not tracked). The SGA-2020 harness is tracked in the `sga_isoster`
-repository as `scripts/onetime/_qa_scale_free_regularization.py`, with
-the two arms of the released code next to it.
+The HSC edge cases (section 6.5) take a few seconds:
+
+```bash
+uv run python benchmarks/outer_regularization/hsc_edge_cases.py
+```
+
+The SGA-2020 harness is tracked in the `sga_isoster` repository as
+`scripts/onetime/_qa_scale_free_regularization.py`; the arms of section
+6.4 are in `benchmarks/outer_regularization/sga_arms_current_rule.json`
+of this repository. The exact commands of the 1.7.0 runs are in the
+record named at the top of section 6.
+
+The rows for the legacy, radius and pull rules, the iteration-choice
+penalty and the centre anchor cannot be reproduced on 1.7.0: the
+switches they need exist only at commit `31f5f82`. The arm files,
+result tables and harnesses of the study are in
+`outputs/benchmark_outer_regularization/experiment_2026_12_01/` (not
+tracked).
 
 ## 11. Where the code lives
 

@@ -83,6 +83,15 @@ uv run python benchmarks/profiling/profile_numba_flagged_cases.py --timing-runs 
 # Method comparison benchmark: isoster vs photutils (quick mode)
 uv run python benchmarks/performance/bench_vs_photutils.py --quick
 
+# The archived photutils speedup: full grid, controlled protocol (warm-up, 5 rounds,
+# alternating order, median per configuration), then archive and check the quoted claims
+uv run python benchmarks/performance/bench_vs_photutils.py --no-failure-plots --output outputs/benchmark_session_b/b3/full
+uv run python benchmarks/performance/archive_speedup.py --results outputs/benchmark_session_b/b3/full/benchmark_results.json
+uv run python benchmarks/performance/check_speedup_claims.py
+
+# The isoster 1.1.0 sweep's protocol (one timing per tool, isoster first, its settings)
+uv run python benchmarks/performance/bench_vs_photutils.py --protocol single-pass --no-failure-plots
+
 # Method comparison benchmark: isoster vs AutoProf (quick mode — IC3370 only)
 uv run python benchmarks/performance/bench_vs_autoprof.py --quick --plots
 

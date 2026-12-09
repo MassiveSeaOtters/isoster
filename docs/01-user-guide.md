@@ -16,8 +16,9 @@ uv run isoster --help
 Since 1.4.1 each iteration of a ring fit is one compiled routine, which made the default fit
 about twice as fast (median time ratio 0.51 against 1.4.0, speed review record). It needs numba,
 a core dependency since that release; where numba cannot be imported, or with
-`NUMBA_DISABLE_JIT=1`, the fit still runs, more slowly (about 2.5 times the time in one noisy
-measurement on 1.5.3 for the pre-drafting review; no controlled measurement yet). The fast path
+`NUMBA_DISABLE_JIT=1`, the fit still runs, more slowly: 3.58 times the time per fit in steady
+state on the compact timing fixture of the technical chapter (isoster 1.7.0, §1.6.5, which also
+gives the compilation cost and the number of fits at which the fallback stops paying off). The fast path
 needs a boolean mask (or none); since 1.6.0 `fit_image` converts an integer or float mask itself
 (non-zero = bad), so only a direct call of `fit_isophote` needs `mask.astype(bool)`. With
 `sampling_interpolation="bilinear"` it also needs a float64 image in the machine's own byte
@@ -409,7 +410,7 @@ The lock is wired only into the regular-mode driver. When combined with template
 
 The automatic LSB lock is a hard switch: once the detector trips, the geometry is frozen. The outer regularization is a *soft* complement that never freezes anything. On every outward ring it shrinks each geometry step (center, ellipticity, position angle) according to how well that ring's own data can measure the parameter. A bright ring moves freely; a ring lost in the noise stays close to the ring before it. (The name of the switch is historical: all three parameters are damped. To leave one of them undamped, set its entry in `outer_reg_tolerance` to `float("inf")`.)
 
-**When to turn it on.** The feature is disabled by default. Turn it on when the geometry of the faint outer rings wanders because of noise. On 200 SGA-2020 galaxies the default strength cut the outer wander of the geometry by about a third without a measurable cost in the image residual; on mocks with a known answer it reduced the ellipticity and position-angle errors of the faint rings to about 0.6 of the free fit's and did no harm to the bright rings.
+**When to turn it on.** The feature is disabled by default. Turn it on when the geometry of the faint outer rings wanders because of noise. On 200 SGA-2020 galaxies the default strength cut the outer wander of the ellipticity and position angle by a third or more and that of the centre by about a fifth, while changing the image residual about as little as two fits that should agree already differ; on mocks with a known answer it reduced the ellipticity and position-angle errors of the faint rings to about 0.6 of the free fit's, did no harm to the bright rings, and raised the intensity error of the noise-dominated rings a little (1.07 times the free fit's). Measured on isoster 1.7.0; tables in `docs/08-outer-regularization.md`, section 6.
 
 **When it is the wrong tool.** It does not stop a center drift caused by bright neighbours, scattered light or blends. The data report such a drift with high confidence, and a rule scaled by the noise lets it through. Use a better mask, `fix_center=True`, or `lsb_auto_lock=True` for that.
 

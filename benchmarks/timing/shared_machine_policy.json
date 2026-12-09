@@ -1,0 +1,22 @@
+{
+  "name": "shared-machine policy",
+  "amends": "the 'contamination' block of frozen_stage1_contract.json, for Stage 4 runs started with --shared-machine-policy; the August contract and its fingerprint are unchanged",
+  "date": "2026-12-08",
+  "decided_by": "the user, session B unit B7",
+  "reason": "A quiet machine cannot be had here: other work runs at the same time. Users will not run isoster on a quiet machine either. The run is therefore timed under ordinary shared load, the load is recorded with every record, and the report gives the spread of the times and checks that the ratios do not depend on the load.",
+  "baseline_samples": 30,
+  "baseline_interval_s": 10,
+  "baseline_median_max": 12.0,
+  "baseline_median_max_reason": "The Mac Studio has 16 performance cores and 4 efficiency cores; each timed fit runs on one thread. A median load of 12 or less leaves at least 4 performance cores free on average.",
+  "processes_disqualify": false,
+  "processes_reason": "Agent sessions and other users' work are allowed. Their CPU use enters the load average, which is recorded; named processes no longer stop a run.",
+  "busiest_processes_recorded": 5,
+  "in_session_load_policy": "record_only",
+  "high_load_flag": 15.0,
+  "high_load_flag_reason": "Above about 15 the performance cores are nearly all busy and a fit can land on an efficiency core. Records finished while the 1-minute load was above this value are counted in the report, not dropped.",
+  "thermal_signal": "pmset -g therm",
+  "thermal_stops_session": true,
+  "max_campaign_retries": 3,
+  "settled_tolerance": 0.10,
+  "settled_tolerance_reason": "A tool ratio counts as settled when its three session values, and its values from the quieter and the busier half of the rounds, agree to within 10 % (largest / smallest - 1). August's widest session spread for a single tool was 6.3 %."
+}

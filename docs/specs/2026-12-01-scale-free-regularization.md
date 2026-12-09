@@ -1,5 +1,11 @@
 # Regularization that does not depend on the image's flux units (2026-12-01)
 
+> **Superseded numbers (2026-12-05).** The values of the 1.3.0 rule ("noise" rows, free fit,
+> null, automatic LSB lock) in the evidence tables below were re-measured on isoster 1.7.0;
+> see `docs/publication/reference/2026-12-05-outer-regularization-1-7-0.md` and
+> `docs/08-outer-regularization.md`, section 6. The legacy, radius, pull, selector-penalty and
+> anchor rows remain the record of experiment commit `31f5f82`.
+
 Branch `feature/scale-free-regularization`. Direction approved by the user 2026-11-30.
 Target version 1.3.0 (behaviour change for users of the feature; fits with the feature
 off are unchanged).

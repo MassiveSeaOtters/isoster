@@ -1,5 +1,9 @@
 # Speed of the multi-band fit (2026-12-03, isoster 1.5.1)
 
+> The joint / separate ratios below are history of the speed-up steps. The current figure is
+> the isoster 1.7.0 re-timing (2026-12-05, [session B quick items](2026-12-05-session-b-quick-items-1-7-0.md), N7):
+> 0.59 for g + r and 0.45 for g + r + z.
+
 Branch `multiband-speed`, from main at `c43be26` (1.5.0). Scripts are in
 `benchmarks/multiband_speed/` and `benchmarks/multiband_harmonics/`; every number below was
 printed by one of them and the printed files are in `outputs/benchmark_multiband_speed/`.

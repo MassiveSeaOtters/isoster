@@ -134,6 +134,9 @@ def main():
     args = parser.parse_args()
     from astropy.table import Table
 
+    import isoster
+
+    print(f"isoster {isoster.__version__} from {isoster.__file__}")
     arms = {"free": {}}
     arms.update(json.loads(Path(args.arms).read_text()))
     names = sorted(p.name for p in (MOCK_ROOT / args.sample).iterdir() if p.is_dir())

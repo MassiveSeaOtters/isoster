@@ -108,9 +108,9 @@ outside the public docs tree.
   (`prepare_sampling_image`) and passes the spline coefficients plus
   `interpolation_order=3` through `fit_isophote` and `compute_gradient`, while variance
   maps are still read bilinearly and aperture photometry sums whole raw pixels. The prefilter is
-  a one-time cost proportional to the image area (about 20 ms per megapixel, measured on
-  1.1.0: `docs/publication/reference/2026-10-11-round2-combined-summary.md`); a future
-  optimisation is to prefilter only the region the rings can reach. The forced-photometry
+  a one-time cost proportional to the image area (measured per megapixel on 1.7.0 in the
+  technical chapter, §1.3.3 and §1.6.5, from `benchmarks/draft_timings/reference_timings.json`);
+  a future optimisation is to prefilter only the region the rings can reach. The forced-photometry
   path (`_fit_image_template_forced`) uses the same kernel, fallbacks and the template's
   switch radius (read from a results dict or, since 1.2.4, from a saved FITS/ASDF file).
   A sample whose interpolated intensity is not finite (NaN or, since 1.2.4, infinite) is dropped. Non-finite pixels are flagged in the mask (`mask_non_finite_pixels`)
@@ -577,9 +577,9 @@ pipeline carries no extra cost at all. The flag defaults to `False`, so the lowe
 functions — which are public through `isoster/optimize.py` — remain correct when a caller
 passes a raw, unvalidated variance map straight to them. Setting it to `True` is a promise
 that unusable entries are already non-finite; it is an optimisation, not a behaviour switch.
-On a direct call the check costs at most about 0.11 ms per ring (3141 samples on a 1133×1133
-image; measured on the 1.0.0 development code when the check was added, 2026-08-12, commit
-`5c36bfa`; no archived printout).
+On a direct call the check is one extra pass over the ring's variance samples. (A figure of
+0.11 ms per ring once quoted here was measured on the 1.0.0 development code without an
+archived printout and has been dropped.)
 
 **Entries under the mask (1.6.0).** No read uses a masked pixel (masked image pixels are
 `NaN` and every sample whose footprint touches one is dropped), so the variance entries
@@ -939,6 +939,16 @@ b0d815f, the cubic data residual within 3 px of a mask is better on 4 of 9 galax
 worse on 5, by at most 0.155 sigma, and unchanged elsewhere except ESO364-032 (4.649 to
 3.756 sigma away from the mask) (`outputs/benchmark_prepaper_fixes/u7/sga_spot_check/`).
 
+Since 1.6.0 the fit itself sets masked pixels to NaN, so the `cubic_nan_masked` arm
+no longer tests a different treatment of the mask: it repeats by hand what the fit
+already does, and checks that the two agree. The only pixels it still blanks beyond the
+fit's own are pixels without coverage that the campaign mask misses (7,535 in IC2535,
+none in the other eleven). Re-run on 1.7.0 (2026-12-05), its rings equal plain cubic
+to the last bit on all 694 matched rings, and its data residual equals plain cubic's
+to three decimals in every region; the cubic read still beats bilinear inside a quarter
+of `MAJORAXIS` (median residual 0.845 against 0.894 sigma, 11 of 12 galaxies). Record:
+`docs/publication/reference/2026-12-05-session-b-quick-items-1-7-0.md`.
+
 ### Controlled three-way timing (`benchmarks/timing/`)
 
 The Part B timing study keeps scientific accuracy and timing eligibility as
@@ -946,7 +956,13 @@ separate records. `run_stage2_calibration.py` supplies the shared per-session
 measurement path for isoster, photutils and the persistent AutoProf worker.
 `frozen_stage3_parameters.json` binds the measured per-arm batch sizes, three
 sessions, 25 repetitions and the independent campaign seed block with a
-fingerprint checked by `stage3_parameters.py`.
+fingerprint checked by `stage3_parameters.py`. Since 2026-12-06 the runner
+defaults to the amended plan `frozen_stage3_parameters_v2.json`, which names the
+plan it amends and that plan's fingerprint, carries its tool list and the
+isoster configuration per tool, and times isoster twice: `isoster` at its
+defaults (cubic read) and `isoster_bilinear` (the read of isoster 1.0.0); the
+August plan still loads with `--parameters`. `launch_stage4_session_b.sh`
+starts a run from a `git archive` export of the scripts.
 
 `run_stage4_campaign.py` is the full-campaign entry point. It performs the idle
 preflight, starts fresh monitored session interpreters, records fit-only and

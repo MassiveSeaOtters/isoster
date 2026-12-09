@@ -1,0 +1,70 @@
+# Round-2 (PSF-convolved) S4G campaign, isoster arms only, re-fitted with isoster 1.7.0
+# (session B, unit B5; package code at git 7f72433). Same images, same arm roster as
+# campaign.round2_s4g_2026_10_10.yaml (fitted with isoster 1.0.0), plus samp_bilinear.
+# Since 1.1.0 ref_default reads the image with the cubic kernel; samp_bilinear is the old
+# bilinear read. A new campaign_name, so skip_existing cannot pick up the 1.0.0 profiles.
+campaign_name: round2_s4g_2026_12_05
+output_root: /Volumes/galaxy/isophote/publication_single_band_round2_2026_10_10/fits
+tools:
+  isoster:
+    enabled: true
+    arms_file: benchmarks/exhausted/configs/isoster_arms.yaml
+    select_arms:
+    # Round-1 core and afterburner arms.
+    - ref_default
+    - reg_outer_damp
+    - stack_all
+    - int_median
+    - geom_simul
+    - lsb_autolock
+    - geom_ea
+    - geom_simul_ea
+    - harm_simul_ea
+    # Round-2 small-sample sampling arms.
+    - samp_cubic
+    - samp_cubic_ea
+    - samp_cubic_ea_min4
+    - samp_cubic_ea_median
+    - samp_cubic_ea_outer_damp
+    # Outer-ring bilinear fallback: oracle (2 R_ref) and the two self-contained triggers.
+    - samp_cubic_outer2re
+    - samp_cubic_rms010
+    - samp_cubic_snr200
+    # New in this re-fit: the bilinear read, which was ref_default in the 2026-10-10 campaigns.
+    - samp_bilinear
+  # photutils and AutoProf are not re-fitted: their 2026-10-10 folders are linked into this
+  # campaign's tree after the isoster fits (benchmarks/exhausted/campaigns/link_tool_results.py).
+  photutils:
+    enabled: false
+    arms_file: benchmarks/exhausted/configs/photutils_arms.yaml
+  autoprof:
+    enabled: false
+    arms_file: benchmarks/exhausted/configs/autoprof_arms_zero_background.yaml
+isoster_harmonic_sweeps: []
+datasets:
+  s4g:
+    enabled: true
+    adapter: s4g_scenarios
+    root: /Volumes/galaxy/isophote/publication_single_band_round2_2026_10_10/mock_data/s4g
+    depths:
+    - noiseless
+    - wide
+    - deep
+    redshift_tags:
+    - '005'
+    - '010'
+qa:
+  per_galaxy_qa: false
+  cross_arm_overlay: false
+  cross_tool_comparison: false
+  summary_grids: false
+  residual_models: false
+execution:
+  max_parallel_galaxies: 8
+  skip_existing: true
+  dry_run: false
+  fail_fast: false
+summary:
+  per_galaxy_inventory: true
+  per_tool_cross_arm_table: true
+  cross_tool_table: true

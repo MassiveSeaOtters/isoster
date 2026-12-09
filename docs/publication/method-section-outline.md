@@ -2,6 +2,11 @@
 
 > Rewritten on 2026-12-04 for isoster 1.6.0 (branch `prepaper-fixes`) from the code;
 > replaces the 2026-08 version, which described pre-1.1.0 code.
+>
+> Numbers and evidence claims brought to the session B records (isoster 1.7.0, package
+> code at git `7f72433`; `docs/publication/reference/2026-12-05-*.md`) on 2026-12-06.
+> Where a claim's meaning changed, the text says so. isoster 1.7.0 changes multi-band fits
+> only; the single-band method described here is the same.
 
 Target: a concise ApJ software and method paper.
 Status: outline only. `docs/publication/latex/manuscript.tex` holds the Introduction and
@@ -29,10 +34,13 @@ The central narrative:
 
 This is bounded on purpose: it does not say every optional feature helps every galaxy.
 
-Numbers. The Method section quotes no benchmark numbers; it points to Section 3. Every
-number in Section 3 is to be produced by session B (the re-measurement on the final 1.6.0
-code after this branch is merged, from a frozen publication commit). The audit's
-"Evidence status" table says which existing numbers are current and which are stale.
+Numbers. The Method section quotes no benchmark numbers; it points to Section 3. Session B
+re-measured the existing numbers on isoster 1.7.0 (2026-12-05/06; one record per unit in
+`docs/publication/reference/2026-12-05-*.md`). The three-way timing is still an isoster
+1.0.0 result (August 2026) until its prepared re-run is launched (unit B7), and an
+independent check of a sample of the new numbers (unit B9) is still to come. The status
+table of `docs/publication/README.md` and the audit's "Evidence status" table say which
+numbers are current and which are history.
 
 ## Recommended section architecture
 
@@ -188,7 +196,8 @@ Main ideas:
      actual scatter of the intensity [I2];
    - `intens_err_with_geometry`: adds the covariance of samples that share pixels through
      the interpolation kernel and the response of the average to the geometry refit;
-     on mocks it reads 1.02-1.19 times the actual scatter (isoster 1.6.0; current) [I3].
+     on mocks it reads 1.02-1.19 times the actual scatter (isoster 1.6.0; single-band
+     fits are unchanged in 1.7.0) [I3].
    Say which one the paper's error bars show (drafting gate 3) and state the limits:
    correlated pixel noise is not modelled; without a map, unresolved structure counts as
    noise.
@@ -196,7 +205,13 @@ Main ideas:
    without a map, in the intensity and geometry errors (and in-loop ISOFIT harmonic
    errors); the default higher-harmonic errors are not floored [E2].
 7. Point to the Legacy Survey OLS/WLS comparison of Figure 3, as an example, not a
-   population calibration.
+   population calibration. State the population evidence with its size, which shrank on
+   1.7.0: on SGA-2020 the OLS inner residual is more than 5 sigma above the weighted one on
+   12 of 1,999 galaxies (46 under isoster 1.2.3); over all galaxies the weighted fit's
+   inner-zone residual is better on 10.6 % and worse on 16.6 %; it steadies the outer
+   centre (wander better on 9.8 %, worse on 1.9 %) and gives more fits with non-zero stop
+   codes (more on 28.9 %, fewer on 0.9 %) (SGA-2020 round-2 record of 2026-12-05). So do
+   not present the weights as a frequent gain in the residual on real data.
 
 #### 2.5 Higher-order structure and eccentric-anomaly mode
 
@@ -230,8 +245,10 @@ Main ideas:
    conversion.
 6. Motivation: strongly flattened systems. On eight real edge-on disks the median
    `|ε − catalogue|` is 0.096 with polar sampling and 0.025 with eccentric anomaly
-   (isoster 1.6.0, edge-on record; current) [HH7]; defer any recovery claim to the
-   Section 3.1 recovery map.
+   (isoster 1.6.0, edge-on record; single-band fits are unchanged in 1.7.0) [HH7]; defer
+   any recovery claim to the Section 3.1 recovery map. On SGA-2020 (isoster 1.7.0)
+   eccentric-anomaly sampling wins the inner-zone residual on 60.1 % of all galaxies and
+   94 % of the elongated ones (b/a at most 0.55), and loses on 4.6 %.
 
 Footnote at the first use of "uniform eccentric-anomaly sampling" [HH6]:
 
@@ -281,7 +298,13 @@ Framing:
 
 - These trade freedom for stability and can suppress real outer asymmetry if pushed.
 - Options 3-6 are off by default and must be judged against the science goal.
-- The existing HSC example shows suppressed centroid drift, not unbiased halo photometry.
+- The HSC evidence does **not** show suppressed centroid drift at the default strength
+  (meaning changed on 1.7.0, session B unit B4): on nine HSC edge cases the median centre
+  drift is 15.55 px against 17.82 px for the free fit, and larger than the free fit's on
+  six of the nine. What the default strength does is steady ε and PA (median largest PA
+  step 8.80 → 4.70 deg, ε step 0.073 → 0.046). Strength 10 cuts the median drift to
+  7.89 px but still drifts more than the free fit on three of the nine. Neither is
+  unbiased halo photometry; contamination needs masking, `fix_center` or the lock.
 - The outer regularization is skipped under `simultaneous_harmonics` (with a warning); do
   not claim the options combine freely [L4].
 
@@ -308,7 +331,10 @@ Main ideas:
 3. The geometry-parameterised solve scales each band's shared columns by its gradient, so
    the shared unknowns are geometry steps and each band weighs in by its own
    signal-to-noise of the gradient; warn about the amplitude form at large flux ratios
-   [MB2].
+   [MB2]. Since 1.7.0 each band is divided by its own noise before the fit
+   (`band_noise_normalization`), so the joint geometry no longer depends on a band's flux
+   units, also without variance maps, and that warning compares signal-to-noise
+   (`docs/01-user-guide.md`, "What changes in 1.7.0").
 4. Errors (1.6.0): the sandwich covariance of the solve, with each band's own noise; one
    band reproduces single-band [MB7].
 5. Reported intensity: the joint intercept by default. On a partial ring this is the
@@ -317,7 +343,8 @@ Main ideas:
    single-band fit would [MB5, MB6].
 6. Higher harmonics: per-band centred gradients [MB8]. A compact table of the four modes
    and how each stores its harmonics (`independent` normalized; `shared` raw and
-   band-distinct; `simultaneous_*` raw and identical across bands) [MB10].
+   band-distinct; `simultaneous_*` raw, one shared residual stored in each band's units, so
+   band-distinct since 1.7.0 and identical across bands only in 1.6.0) [MB10].
 7. A one-band call delegates to the single-band fit [MB11].
 8. Limits: bands must be PSF-matched; variance maps all or none; no
    `intens_err_with_geometry` per band [MB9, MB13].
@@ -367,30 +394,43 @@ machine.
 - Compare polar/post-hoc, eccentric/post-hoc and eccentric/in-loop fits.
 - Report median bias, robust scatter, failure fraction, radial completeness, and the
   coverage of the errors, including `intens_err` against `intens_err_with_geometry`.
-- Existing inputs: the round-2 mock campaigns (headline arm `samp_cubic_ea`, which uses
-  eccentric anomaly, not the default; fits by 1.0.0, rescored with the 1.2.2 renderer) and
-  the 1.6.0 edge-on study (current). Both are re-run in session B.
+- Existing inputs: the round-2 mock campaigns, re-fitted with isoster 1.7.0 (record
+  `2026-12-05-round2-mock-accuracy-1-7-0.md`). Headline arm `samp_cubic_ea` (eccentric
+  anomaly, not the default), `log_on`: truth RMS 0.437 % on the S4G disks and 0.535 % on
+  the Huang2013 ellipticals; it beats the best AutoProf / photutils model on 96 / 98 % and
+  75 / 93 % of inputs. The default configuration is now nearly as accurate (0.542 % and
+  0.565 %): its cubic read, not the fitter changes, made the difference against the 1.0.0
+  fits (1.106 % and 1.253 % with the bilinear read). And the 1.6.0 edge-on study (not
+  re-run; single-band fits are unchanged in 1.7.0).
 
 #### 3.2 Runtime and fidelity
 
 - isoster and photutils on the same synthetic and real cutouts at the frozen commit.
 - Grid of image sizes, galaxy sizes, ellipticities, masks and depths; warm-up, repeated
-  timings, interleaved order (the `benchmarks/draft_timings` protocol, not the
-  single-timing sweep of `benchmarks/performance`).
+  timings, interleaved order (the controlled protocol that `benchmarks/performance` now
+  runs by default; its one image size says nothing about how the ratio scales with it).
 - Report wall-time distributions and profile and geometry agreement, not only a ratio.
 - Ablate the lazy gradient (report gradient evaluations and profile changes together) and
   numba (the compiled path against the reference path) separately.
 - Record CPU, thread settings, dependency versions and run order.
-- Current archived numbers are older code: the photutils sweep (isoster 1.1.0,
-  2026-10-11) and the three-way timing (isoster 1.0.0, 2026-08-26/27); 1.4.1 halved the fit
-  time since [T1-T4].
+- Current archived numbers: the photutils sweep on isoster 1.7.0 (2026-12-05, controlled
+  protocol, median 58 times faster over 237 of 243 configurations); the technical-chapter
+  timings on 1.7.0 (lazy-gradient saving 24 %, eccentric anomaly 1.64 and in-loop ISOFIT
+  2.10 times the default fit, NumPy fallback 3.58 times slower); multi-band joint over
+  separate 0.59 (g + r) and 0.45 (g + r + z). The three-way timing is isoster 1.0.0
+  (2026-08-26/27) until its prepared 1.7.0 re-run [T1-T5]. Meaning changed: eccentric
+  anomaly and in-loop ISOFIT are no longer nearly free (1.02 and 1.31 on 1.1.0), because
+  both leave the compiled ring iteration.
 
 #### 3.3 Survey noise and faint outskirts
 
 - OLS against WLS on the Legacy Survey galaxy, with the variance-map provenance; the
-  existing run is pre-1.1.0 and must be redone.
+  existing run is pre-1.1.0 and must be redone. The SGA-2020 population numbers of
+  Section 2.4 (12 catastrophic OLS fits of 1,999) are the context.
 - Free against stabilized geometry on the HSC example, with the 1.3.0 outer regularization
-  and the lock; the existing lock table predates 1.3.0.
+  and the lock: both re-measured on 1.7.0 (session B units B4 and B2). At the default
+  strength the centre drift is not reduced on most galaxies (Section 2.6); the lock
+  changes nothing inside its radius.
 - A planted faint halo to measure how regularization or locking changes the profile. A
   real-image stability plot alone cannot establish accuracy.
 
@@ -399,7 +439,8 @@ machine.
 - The planted color-gradient mock separating forced, independent and joint estimands
   (`examples/example_color_gradient/run_color_gradient_demo.py`; the existing figure
   predates 1.1.0 and its numbers were not archived).
-- Error calibration of the joint fit (1.6.0, current) [MB7].
+- Error calibration of the joint fit (isoster 1.6.0; not re-measured on 1.7.0, which
+  changed the weighting of the bands) [MB7].
 - Real five-band data: deferred (see Section 2.7).
 - Report geometry recovery, per-band bias and scatter, radial extent, failure rate and
   run time.
@@ -431,7 +472,8 @@ Four panels:
 3. wall time against total sampled points for isoster and photutils;
 4. profile-fidelity distribution, with the lazy-gradient ablation as an inset.
 
-Build from session B, not from cached headline ratios.
+Build from the session B fits and archives (isoster 1.7.0), not from cached headline
+ratios.
 
 ### Figure 3: feature demonstrations (required)
 
@@ -470,8 +512,8 @@ rows are poor [C3]; locked rings often carry −1 [C4]). Can be folded into pros
 
 ## Compact pseudocode for Figure 1 or an appendix
 
-Matches `isoster/driver.py: fit_image` and `isoster/fitting.py: fit_isophote` in 1.6.0.
-Brackets give the audit IDs.
+Matches `isoster/driver.py: fit_image` and `isoster/fitting.py: fit_isophote` in 1.6.0
+(unchanged in 1.7.0, which changes multi-band fits only). Brackets give the audit IDs.
 
 ```text
 function fit_image(image, mask, variance, start, options):
@@ -582,18 +624,24 @@ entries dropped rather than clamped. The pre-drafting review's code items were f
 
 The Method prose begins after these are settled:
 
-1. **Session B.** Re-measure every stale number (speed against photutils with the
-   controlled protocol, the three-way timing, the lazy-gradient ablation, the mock and SGA
-   campaigns, the harmonic amplitude ratio, multi-band speed) on the merged 1.6.0 code from
-   a frozen publication commit, and archive each with version, commit, date and machine.
+1. **Session B: done on isoster 1.7.0, except the three-way timing.** Speed against
+   photutils (controlled protocol), the lazy-gradient ablation, the mock and SGA campaigns,
+   the harmonic amplitude ratio and multi-band speed were re-measured on 1.7.0 and
+   archived with version, commit, date and machine (2026-12-05/06). Still open: the
+   three-way timing (prepared, launched by the user on a quiet machine; unit B7) and the
+   independent check of a sample of the new numbers (unit B9).
 2. **Reference configuration.** Which configuration the paper calls "isoster" in each
-   figure. The round-2 headline arm uses eccentric anomaly; the default does not.
+   figure. The round-2 headline arm uses eccentric anomaly; the default does not. On
+   1.7.0 the default is nearly as accurate (truth RMS 0.542 % against 0.437 % on the
+   disks, 0.565 % against 0.535 % on the ellipticals, `log_on`), so the default is a
+   defensible choice; eccentric anomaly costs 1.64 times the fit time.
 3. **Error bars.** Which intensity error the profiles show (recommended:
    `intens_err_with_geometry`; `intens_err` only beside photutils), and which stop codes
    the profiles keep.
 4. **Multi-band.** Main text, appendix, or a later paper.
-5. **LSB reference configuration.** Outer regularization, lock, or neither, with evidence
-   on 1.6.0 and a planted-halo test.
+5. **LSB reference configuration.** Outer regularization, lock, or neither. The evidence
+   is now on 1.7.0 (units B4, B2) and says the default-strength regularization does not
+   hold a contaminated centre; a planted-halo test is still missing.
 6. **Eccentric-anomaly recovery map** (Section 3.1), still missing.
 7. **Documents.** Fix the canonical documents listed in the audit's "Documents that disagree
    with the code" and the technical-chapter items of the pre-drafting review before

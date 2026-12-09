@@ -11,11 +11,36 @@ Acceptance criteria:
    (or 5 pixels to 5x Re if Re < 5 pixels)
 3. For noisy images: no deviation from true profile between 1x-3x Re
 4. Applies to intensity, ellipticity, and position angle profiles
+
+Two timing protocols (``--protocol``):
+
+``controlled`` (default, session B, 2026-12-05)
+    One untimed fit of each tool before timing starts, so isoster's compiled
+    code is loaded from its cache and photutils is imported. Each
+    configuration is then fitted ``--repeats`` times by each tool. The tool
+    that runs first alternates from one configuration to the next, and within
+    a configuration from one round to the next. The per-configuration ratio is
+    the median photutils time over the median isoster time. isoster runs with
+    its package defaults except the ellipse start and the radius range and
+    step, which both tools are given identically; photutils is given the same
+    clipping as isoster's default (``nclip``, ``sclip``) and its
+    ``integrmode='bilinear'``, the mean of interpolated samples, as isoster's
+    default ``integrator='mean'`` is.
+
+``single-pass`` (the isoster 1.1.0 sweep of 2026-10-11)
+    Each configuration timed once per tool, isoster first, no warm-up, with the
+    settings of that sweep (isoster errors, harmonics and full photometry off,
+    two clipping passes for both tools). Kept so the archived 1.1.0 number
+    stays reproducible.
+
+A configuration that either tool cannot fit (an exception, or no isophote) is
+recorded per tool and excluded from the statistics.
 """
 
 import argparse
 import csv
 import os
+import statistics
 import sys
 import time
 from datetime import datetime
@@ -37,13 +62,19 @@ if "MPLCONFIGDIR" not in os.environ:
     os.environ["MPLCONFIGDIR"] = str(mpl_config_dir)
 
 import matplotlib.pyplot as plt  # noqa: E402
+import photutils  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 
 # photutils imports
 from photutils.isophote import Ellipse, EllipseGeometry  # noqa: E402
 
 import isoster  # noqa: E402
-from benchmarks.utils.run_metadata import collect_environment_metadata, write_json  # noqa: E402
+from benchmarks.utils.run_metadata import (  # noqa: E402
+    collect_environment_metadata,
+    load_snapshot,
+    package_provenance,
+    write_json,
+)
 from benchmarks.utils.sersic_model import (  # noqa: E402
     add_noise,
     create_sersic_image_vectorized,
@@ -51,6 +82,27 @@ from benchmarks.utils.sersic_model import (  # noqa: E402
 )
 from isoster import IsosterConfig  # noqa: E402
 from isoster.output_paths import resolve_output_directory  # noqa: E402
+
+PROTOCOL_CONTROLLED = "controlled"
+PROTOCOL_SINGLE_PASS = "single-pass"
+
+# Repeats per configuration and tool under the controlled protocol. Chosen from
+# the session B pilot (record docs/publication/reference/
+# 2026-12-05-speed-vs-photutils-1-7-0.md).
+DEFAULT_REPEATS = 5
+
+# Given identically to both tools: the ellipse start (with each configuration's
+# true centre, ellipticity and position angle) and the radius range and step.
+SMA0 = 10.0
+MINSMA = 1.0
+ASTEP = 0.1
+
+# Clipping of the 1.1.0 sweep, for both tools.
+SINGLE_PASS_NCLIP = 2
+SINGLE_PASS_SCLIP = 3.0
+
+# Paths whose uncommitted changes would make a run's provenance unreproducible.
+SCRIPT_PATHS = ("benchmarks/performance/", "benchmarks/utils/")
 
 
 def resolve_benchmark_output_directory(output_dir=None):
@@ -62,133 +114,125 @@ def resolve_benchmark_output_directory(output_dir=None):
     )
 
 
-def run_isoster_fit(image, x0, y0, eps, pa, sma0=10.0, maxsma=None):
-    """
-    Run isoster fitting and return results with timing.
+def build_isoster_config(protocol, x0, y0, eps, pa, maxsma):
+    """isoster settings for one configuration under ``protocol``.
 
-    Parameters
-    ----------
-    image : ndarray
-        Input image.
-    x0, y0 : float
-        Center coordinates.
-    eps : float
-        Initial ellipticity.
-    pa : float
-        Initial position angle (radians).
-    sma0 : float
-        Starting semi-major axis.
-    maxsma : float, optional
-        Maximum semi-major axis.
+    Controlled: the package defaults, so the fit is the one a user runs
+    (harmonics, errors and the 1.6.0 ``intens_err_with_geometry`` column all
+    computed), with only the start and the radius grid set. Single-pass: the
+    1.1.0 sweep's settings.
+    """
+    shared = dict(
+        x0=x0, y0=y0, eps=eps, pa=pa, sma0=SMA0, minsma=MINSMA, maxsma=maxsma, astep=ASTEP, linear_growth=False
+    )
+    if protocol == PROTOCOL_SINGLE_PASS:
+        return IsosterConfig(
+            **shared,
+            compute_errors=False,
+            compute_deviations=False,
+            full_photometry=False,
+            nclip=SINGLE_PASS_NCLIP,
+            sclip=SINGLE_PASS_SCLIP,
+        )
+    return IsosterConfig(**shared)
+
+
+def build_photutils_arguments(protocol, maxsma):
+    """Keyword arguments of ``photutils.isophote.Ellipse.fit_image`` under ``protocol``.
+
+    The clipping follows isoster's: its package default under the controlled
+    protocol (read from ``IsosterConfig``, not restated), the 1.1.0 sweep's
+    under single-pass. ``integrmode='bilinear'`` is photutils' default, named
+    so the choice is visible.
+    """
+    if protocol == PROTOCOL_SINGLE_PASS:
+        nclip, sclip = SINGLE_PASS_NCLIP, SINGLE_PASS_SCLIP
+    else:
+        isoster_default = IsosterConfig()
+        nclip, sclip = isoster_default.nclip, isoster_default.sclip
+    return dict(
+        maxsma=maxsma,
+        minsma=MINSMA,
+        step=ASTEP,
+        linear=False,
+        nclip=nclip,
+        sclip=sclip,
+        integrmode="bilinear",
+    )
+
+
+def _failure(exc_type, message):
+    return {"failure": {"exception_type": exc_type, "message": message}}
+
+
+def run_isoster_fit(image, config):
+    """
+    Run one isoster fit and time it.
+
+    Only ``isoster.fit_image`` is timed. A raised exception or a fit with no
+    isophote is returned as ``{"failure": ...}``.
 
     Returns
     -------
     dict
-        Results dictionary with 'isophotes', 'runtime_s'.
+        Profiles ('sma', 'intens', 'eps', 'pa'), 'runtime_s' and 'n_isophotes'.
     """
-    if maxsma is None:
-        maxsma = min(image.shape) / 2 - 10
-
-    config = IsosterConfig(
-        x0=x0,
-        y0=y0,
-        eps=eps,
-        pa=pa,
-        sma0=sma0,
-        minsma=1.0,
-        maxsma=maxsma,
-        astep=0.1,
-        linear_growth=False,
-        compute_errors=False,
-        compute_deviations=False,
-        full_photometry=False,
-        nclip=2,
-        sclip=3.0,
-    )
-
     start_time = time.perf_counter()
-    results = isoster.fit_image(image, None, config)
-    end_time = time.perf_counter()
+    try:
+        results = isoster.fit_image(image, None, config)
+    except Exception as exc:
+        print(f"isoster fitting failed: {exc}")
+        return _failure(type(exc).__name__, str(exc))
+    runtime = time.perf_counter() - start_time
 
-    runtime = end_time - start_time
-
-    # Extract profiles
     isophotes = results["isophotes"]
-    sma = np.array([iso["sma"] for iso in isophotes])
-    intens = np.array([iso["intens"] for iso in isophotes])
-    eps_fit = np.array([iso["eps"] for iso in isophotes])
-    pa_fit = np.array([iso["pa"] for iso in isophotes])
-
+    if not isophotes:
+        return _failure("NoIsophotes", "isoster returned no isophote")
     return {
-        "sma": sma,
-        "intens": intens,
-        "eps": eps_fit,
-        "pa": pa_fit,
+        "sma": np.array([iso["sma"] for iso in isophotes]),
+        "intens": np.array([iso["intens"] for iso in isophotes]),
+        "eps": np.array([iso["eps"] for iso in isophotes]),
+        "pa": np.array([iso["pa"] for iso in isophotes]),
         "runtime_s": runtime,
         "n_isophotes": len(isophotes),
     }
 
 
-def run_photutils_fit(image, x0, y0, eps, pa, sma0=10.0, maxsma=None):
+def run_photutils_fit(image, geometry_arguments, fit_arguments):
     """
-    Run photutils.isophote fitting and return results with timing.
+    Run one photutils.isophote fit and time it.
 
-    Parameters
-    ----------
-    image : ndarray
-        Input image.
-    x0, y0 : float
-        Center coordinates.
-    eps : float
-        Initial ellipticity.
-    pa : float
-        Initial position angle (radians).
-    sma0 : float
-        Starting semi-major axis.
-    maxsma : float, optional
-        Maximum semi-major axis.
+    A fresh ``EllipseGeometry`` and ``Ellipse`` are built for every call,
+    outside the timed region; only ``Ellipse.fit_image`` is timed. A raised
+    exception or an empty isophote list is returned as ``{"failure": ...}``.
 
     Returns
     -------
     dict
-        Results dictionary with profiles and runtime.
+        Profiles ('sma', 'intens', 'eps', 'pa'), 'runtime_s' and 'n_isophotes'.
     """
-    if maxsma is None:
-        maxsma = min(image.shape) / 2 - 10
-
-    # Create geometry object
-    geometry = EllipseGeometry(x0=x0, y0=y0, sma=sma0, eps=eps, pa=pa)
-
-    # Create Ellipse object
+    geometry = EllipseGeometry(**geometry_arguments)
     ellipse = Ellipse(image, geometry)
 
     start_time = time.perf_counter()
-
-    # Fit isophotes
     try:
-        isolist = ellipse.fit_image(maxsma=maxsma, minsma=1.0, step=0.1, linear=False, nclip=2, sclip=3.0)
+        isolist = ellipse.fit_image(**fit_arguments)
     except Exception as exc:
         # Preserve the actual failure. The archive describes *why* photutils
         # could not fit a configuration, and that description has to be derived
         # from what happened rather than hard-coded, or a future run with
         # different failures inherits the old narrative.
         print(f"photutils fitting failed: {exc}")
-        return {"failure": {"exception_type": type(exc).__name__, "message": str(exc)}}
+        return _failure(type(exc).__name__, str(exc))
+    runtime = time.perf_counter() - start_time
 
-    end_time = time.perf_counter()
-    runtime = end_time - start_time
-
-    # Extract profiles
-    sma = np.array([iso.sma for iso in isolist])
-    intens = np.array([iso.intens for iso in isolist])
-    eps_fit = np.array([iso.eps for iso in isolist])
-    pa_fit = np.array([iso.pa for iso in isolist])
-
+    if len(isolist) == 0:
+        return _failure("NoIsophotes", "photutils returned no isophote")
     return {
-        "sma": sma,
-        "intens": intens,
-        "eps": eps_fit,
-        "pa": pa_fit,
+        "sma": np.array([iso.sma for iso in isolist]),
+        "intens": np.array([iso.intens for iso in isolist]),
+        "eps": np.array([iso.eps for iso in isolist]),
+        "pa": np.array([iso.pa for iso in isolist]),
         "runtime_s": runtime,
         "n_isophotes": len(isolist),
     }
@@ -261,7 +305,72 @@ def compute_deviations(fitted, true_profile, sma_min, sma_max):
     }
 
 
-def run_single_benchmark(n, R_e, eps, pa, noise_snr=None, image_size=512, seed=42):
+def make_benchmark_image(n, R_e, eps, pa, noise_snr, image_size, seed):
+    """The Sersic image of one configuration (I_e = 1000), with noise if ``noise_snr`` is set."""
+    I_e = 1000.0
+    image, params = create_sersic_image_vectorized(
+        n=n, R_e=R_e, I_e=I_e, eps=eps, pa=pa, shape=(image_size, image_size), oversample=10, oversample_radius=5.0
+    )
+    if noise_snr is not None:
+        image, _ = add_noise(image, noise_snr, R_e, I_e, seed=seed)
+    return image, params
+
+
+def radius_limits(R_e, noise_snr, image_size):
+    """(inner, outer) radius of the accuracy comparison and the fit's ``maxsma``."""
+    inner_sma = max(5.0, R_e)  # At least 5 pixels or 1×Re
+    outer_sma = 5.0 * R_e if noise_snr is None else 3.0 * R_e  # 5×Re noiseless, 3×Re noisy
+    maxsma = min(image_size / 2 - 10, 6.0 * R_e)
+    return inner_sma, outer_sma, maxsma
+
+
+def _fit_runners(image, params, eps, pa, maxsma, protocol):
+    """One zero-argument callable per tool that runs and times a single fit."""
+    x0, y0 = params["x0"], params["y0"]
+    config = build_isoster_config(protocol, x0, y0, eps, pa, maxsma)
+    geometry_arguments = dict(x0=x0, y0=y0, sma=SMA0, eps=eps, pa=pa)
+    fit_arguments = build_photutils_arguments(protocol, maxsma)
+    return {
+        "isoster": lambda: run_isoster_fit(image, config),
+        "photutils": lambda: run_photutils_fit(image, geometry_arguments, fit_arguments),
+    }
+
+
+def warm_up(n, R_e, eps, pa, noise_snr, image_size, seed, protocol):
+    """One untimed fit of each tool, before any timing.
+
+    It loads isoster's compiled kernels from their cache (or compiles them) and
+    lets photutils settle, so neither one-time cost lands in a timed fit. The
+    durations are returned for the record only.
+    """
+    image, params = make_benchmark_image(n, R_e, eps, pa, noise_snr, image_size, seed)
+    _, _, maxsma = radius_limits(R_e, noise_snr, image_size)
+    durations = {}
+    for tool, runner in _fit_runners(image, params, eps, pa, maxsma, protocol).items():
+        start = time.perf_counter()
+        outcome = runner()
+        durations[tool] = {
+            "seconds": round(time.perf_counter() - start, 4),
+            "failure": outcome.get("failure"),
+        }
+    return {
+        "configuration": {"n": n, "R_e": R_e, "eps": eps, "pa": pa, "noise_snr": noise_snr},
+        "durations": durations,
+    }
+
+
+def run_single_benchmark(
+    n,
+    R_e,
+    eps,
+    pa,
+    noise_snr=None,
+    image_size=512,
+    seed=42,
+    protocol=PROTOCOL_CONTROLLED,
+    repeats=DEFAULT_REPEATS,
+    isoster_first=True,
+):
     """
     Run a single benchmark case.
 
@@ -281,51 +390,55 @@ def run_single_benchmark(n, R_e, eps, pa, noise_snr=None, image_size=512, seed=4
         Image size.
     seed : int
         Random seed.
+    protocol : str
+        ``"controlled"`` or ``"single-pass"``; see the module docstring.
+    repeats : int
+        Fits per tool. Each round runs both tools once.
+    isoster_first : bool
+        Whether isoster runs first in round 0. Under the controlled protocol the
+        order then alternates from round to round.
 
     Returns
     -------
     dict
-        Benchmark results.
+        Benchmark results, or ``{"failure": {tool: detail}, ...}`` when either
+        tool could not fit the configuration.
     """
-    I_e = 1000.0  # Intensity at R_e
+    generation_start = time.perf_counter()
+    image, params = make_benchmark_image(n, R_e, eps, pa, noise_snr, image_size, seed)
+    image_generation_s = time.perf_counter() - generation_start
 
-    # Create Sersic image
-    image, params = create_sersic_image_vectorized(
-        n=n, R_e=R_e, I_e=I_e, eps=eps, pa=pa, shape=(image_size, image_size), oversample=10, oversample_radius=5.0
-    )
+    inner_sma, outer_sma, maxsma = radius_limits(R_e, noise_snr, image_size)
+    runners = _fit_runners(image, params, eps, pa, maxsma, protocol)
+    alternate = protocol == PROTOCOL_CONTROLLED
 
-    # Add noise if requested
-    if noise_snr is not None:
-        image, _ = add_noise(image, noise_snr, R_e, I_e, seed=seed)
+    timings = {tool: {"runtimes_s": [], "ran_first": [], "n_isophotes_per_round": []} for tool in runners}
+    profiles = {}
+    failures = {}
+    rounds_run = 0
+    for round_index in range(repeats):
+        first_is_isoster = isoster_first != (alternate and round_index % 2 == 1)
+        order = ("isoster", "photutils") if first_is_isoster else ("photutils", "isoster")
+        for position, tool in enumerate(order):
+            outcome = runners[tool]()
+            if "failure" in outcome:
+                failures[tool] = outcome["failure"]
+                continue
+            timings[tool]["runtimes_s"].append(outcome["runtime_s"])
+            timings[tool]["ran_first"].append(position == 0)
+            timings[tool]["n_isophotes_per_round"].append(outcome["n_isophotes"])
+            profiles.setdefault(tool, outcome)
+        rounds_run += 1
+        if failures:
+            # Both tools have run once, so each one's outcome is known. A fit is
+            # deterministic, so a configuration a tool cannot fit is not retried.
+            break
 
-    x0, y0 = params["x0"], params["y0"]
+    if failures:
+        return {"failure": failures, "image_generation_s": image_generation_s}
 
-    # Determine SMA range for comparison
-    inner_sma = max(5.0, R_e)  # At least 5 pixels or 1×Re
-    if noise_snr is None:
-        outer_sma = 5.0 * R_e  # 5×Re for noiseless
-    else:
-        outer_sma = 3.0 * R_e  # 3×Re for noisy
-
-    maxsma = min(image_size / 2 - 10, 6.0 * R_e)
-
-    # Run isoster
-    isoster_result = run_isoster_fit(image, x0, y0, eps, pa, sma0=10.0, maxsma=maxsma)
-
-    # Run photutils
-    photutils_result = run_photutils_fit(image, x0, y0, eps, pa, sma0=10.0, maxsma=maxsma)
-
-    if photutils_result is None or "failure" in photutils_result:
-        # Propagate the reason upward so the caller can record it.
-        return {
-            "failure": (photutils_result or {}).get(
-                "failure",
-                {
-                    "exception_type": "Unknown",
-                    "message": "photutils returned no profile",
-                },
-            )
-        }
+    isoster_result = profiles["isoster"]
+    photutils_result = profiles["photutils"]
 
     # Get true profile
     sma_range = np.linspace(1, maxsma, 500)
@@ -335,8 +448,15 @@ def run_single_benchmark(n, R_e, eps, pa, noise_snr=None, image_size=512, seed=4
     isoster_dev = compute_deviations(isoster_result, true_profile, inner_sma, outer_sma)
     photutils_dev = compute_deviations(photutils_result, true_profile, inner_sma, outer_sma)
 
-    # Compute speedup
-    speedup = photutils_result["runtime_s"] / isoster_result["runtime_s"]
+    # The per-configuration ratio: median photutils time over median isoster
+    # time. With one round (single-pass) it is the single paired ratio.
+    isoster_runtime = statistics.median(timings["isoster"]["runtimes_s"])
+    photutils_runtime = statistics.median(timings["photutils"]["runtimes_s"])
+    speedup = photutils_runtime / isoster_runtime
+    ratio_per_round = [
+        photutils_time / isoster_time
+        for photutils_time, isoster_time in zip(timings["photutils"]["runtimes_s"], timings["isoster"]["runtimes_s"])
+    ]
 
     # Determine pass/fail based on noise level
     # Noiseless: strict tolerance (1% intensity, 2% eps)
@@ -379,16 +499,22 @@ def run_single_benchmark(n, R_e, eps, pa, noise_snr=None, image_size=512, seed=4
             "seed": seed,
         },
         "isoster": {
-            "runtime_s": isoster_result["runtime_s"],
+            "runtime_s": isoster_runtime,
             "n_isophotes": isoster_result["n_isophotes"],
+            **timings["isoster"],
             **isoster_dev,
         },
         "photutils": {
-            "runtime_s": photutils_result["runtime_s"],
+            "runtime_s": photutils_runtime,
             "n_isophotes": photutils_result["n_isophotes"],
+            **timings["photutils"],
             **photutils_dev,
         },
         "speedup": speedup,
+        "ratio_per_round": ratio_per_round,
+        "rounds": rounds_run,
+        "isoster_first_in_round_0": isoster_first,
+        "image_generation_s": image_generation_s,
         "passed": passed,
         "tolerances": {
             "speedup_min": 3.0,
@@ -501,7 +627,45 @@ def generate_failure_diagnostics(results, output_dir=None):
     return output_path
 
 
-def run_all_benchmarks(output_dir=None, quick=False):
+def _quantile_summary(values):
+    """Median, quartiles and extremes of a list (quartiles by ``statistics.quantiles``, as the archive)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    summary = {"n": len(ordered), "median": statistics.median(ordered), "min": ordered[0], "max": ordered[-1]}
+    if len(ordered) >= 2:
+        quartiles = statistics.quantiles(ordered, n=4)
+        summary["q1"], summary["q3"] = quartiles[0], quartiles[2]
+    return summary
+
+
+def _order_effect(results, tool):
+    """Median time when ``tool`` ran first over its median time when it ran second, per configuration.
+
+    Only configurations where the tool ran in both positions contribute. A
+    value near 1 says the running order did not move that tool's time.
+    """
+    ratios = []
+    for case in results:
+        timing = case[tool]
+        first = [t for t, ran_first in zip(timing["runtimes_s"], timing["ran_first"]) if ran_first]
+        second = [t for t, ran_first in zip(timing["runtimes_s"], timing["ran_first"]) if not ran_first]
+        if first and second:
+            ratios.append(statistics.median(first) / statistics.median(second))
+    return _quantile_summary(ratios)
+
+
+def _repeat_spread(results):
+    """Per configuration, (max - min) / median of the per-round photutils/isoster ratio."""
+    spreads = []
+    for case in results:
+        ratios = case.get("ratio_per_round") or []
+        if len(ratios) >= 2:
+            spreads.append((max(ratios) - min(ratios)) / statistics.median(ratios))
+    return _quantile_summary(spreads)
+
+
+def run_all_benchmarks(output_dir=None, quick=False, protocol=PROTOCOL_CONTROLLED, repeats=DEFAULT_REPEATS, every=1):
     """
     Run all benchmark cases.
 
@@ -511,6 +675,13 @@ def run_all_benchmarks(output_dir=None, quick=False):
         Output directory for results.
     quick : bool
         If True, run a reduced set of tests for quick validation.
+    protocol : str
+        ``"controlled"`` or ``"single-pass"``; see the module docstring.
+    repeats : int
+        Fits per tool and configuration (1 under single-pass).
+    every : int
+        Run every ``every``-th configuration of the grid, starting with the
+        first (a pilot); 1 runs the whole grid.
 
     Returns
     -------
@@ -518,6 +689,33 @@ def run_all_benchmarks(output_dir=None, quick=False):
         All benchmark results.
     """
     output_dir = resolve_benchmark_output_directory(output_dir)
+
+    # Recorded before any fit, so it describes the code that ran even if the
+    # working tree changes while the sweep is in progress.
+    environment = collect_environment_metadata(project_root=PROJECT_ROOT)
+    provenance = package_provenance(PROJECT_ROOT, SCRIPT_PATHS)
+    provenance.update(
+        {
+            "photutils_version": photutils.__version__,
+            "protocol": protocol,
+            "repeats": repeats,
+            "every": every,
+            "load_start": load_snapshot(),
+        }
+    )
+    print(
+        f"[bench_vs_photutils] isoster {provenance['isoster_version']} from {provenance['isoster_file']}; "
+        f"photutils {provenance['photutils_version']}"
+    )
+    print(
+        f"[bench_vs_photutils] git HEAD {provenance['git_head']}, package commit {provenance['package_commit']} "
+        f"(package dirty: {provenance['package_dirty']}, scripts dirty: {provenance['scripts_dirty']})"
+    )
+    print(
+        f"[bench_vs_photutils] protocol {protocol}, {repeats} fit(s) per tool and configuration; "
+        f"load average at start {provenance['load_start']['load_average_1_5_15_min']}"
+    )
+    run_start = time.perf_counter()
 
     # Define test cases
     if quick:
@@ -538,94 +736,148 @@ def run_all_benchmarks(output_dir=None, quick=False):
     image_size = 512
     seed = 42
 
+    grid = [
+        (n, R_e, eps, pa, noise_snr)
+        for n in sersic_indices
+        for R_e in effective_radii
+        for eps in ellipticities
+        for pa in position_angles
+        for noise_snr in noise_levels
+    ]
+    selected = grid[::every]
+    total_cases = len(selected)
+
+    if protocol == PROTOCOL_CONTROLLED:
+        provenance["warm_up"] = warm_up(*selected[0], image_size=image_size, seed=seed, protocol=protocol)
+        print(f"[bench_vs_photutils] warm-up (untimed): {provenance['warm_up']['durations']}")
+    else:
+        provenance["warm_up"] = None
+
     results = []
-    failures = []
-    total_cases = (
-        len(sersic_indices) * len(effective_radii) * len(ellipticities) * len(position_angles) * len(noise_levels)
-    )
+    failures = {"photutils": [], "isoster": []}
+    image_generation_s = 0.0
 
     print(f"\nRunning {total_cases} benchmark cases...")
     print("=" * 60)
 
-    case_num = 0
-    for n in sersic_indices:
-        for R_e in effective_radii:
-            for eps in ellipticities:
-                for pa in position_angles:
-                    for noise_snr in noise_levels:
-                        case_num += 1
-                        noise_str = f"S/N={noise_snr}" if noise_snr else "noiseless"
-                        print(
-                            f"[{case_num}/{total_cases}] n={n}, R_e={R_e}, eps={eps:.1f}, pa={pa:.2f}, {noise_str}...",
-                            end=" ",
-                        )
+    for run_index, (n, R_e, eps, pa, noise_snr) in enumerate(selected):
+        noise_str = f"S/N={noise_snr}" if noise_snr else "noiseless"
+        print(
+            f"[{run_index + 1}/{total_cases}] n={n}, R_e={R_e}, eps={eps:.1f}, pa={pa:.2f}, {noise_str}...",
+            end=" ",
+            flush=True,
+        )
 
-                        result = run_single_benchmark(
-                            n=n,
-                            R_e=R_e,
-                            eps=eps,
-                            pa=pa,
-                            noise_snr=noise_snr,
-                            image_size=image_size,
-                            seed=seed,
-                        )
+        # Under the controlled protocol the first tool alternates from one
+        # configuration of this run to the next (counted in run order, so a
+        # pilot over every k-th configuration alternates too).
+        isoster_first = protocol == PROTOCOL_SINGLE_PASS or run_index % 2 == 0
+        result = run_single_benchmark(
+            n=n,
+            R_e=R_e,
+            eps=eps,
+            pa=pa,
+            noise_snr=noise_snr,
+            image_size=image_size,
+            seed=seed,
+            protocol=protocol,
+            repeats=repeats,
+            isoster_first=isoster_first,
+        )
+        image_generation_s += result["image_generation_s"]
 
-                        if result is not None and "failure" not in result:
-                            # Don't store full profiles in JSON (too large)
-                            result_for_json = {k: v for k, v in result.items() if k != "profiles"}
-                            results.append(result_for_json)
+        if "failure" not in result:
+            # Don't store full profiles in JSON (too large)
+            result_for_json = {k: v for k, v in result.items() if k != "profiles"}
+            results.append(result_for_json)
 
-                            status = "PASS" if result["passed"] else "FAIL"
-                            print(f"{status} (speedup: {result['speedup']:.1f}x)")
-                        else:
-                            # photutils could not fit this configuration. Record
-                            # it: a case dropped silently makes the summary read
-                            # as though the grid were smaller than it is, and the
-                            # failures are systematic rather than random.
-                            detail = (result or {}).get("failure", {})
-                            failures.append(
-                                {
-                                    "n": n,
-                                    "R_e": R_e,
-                                    "eps": eps,
-                                    "pa": pa,
-                                    "noise_snr": noise_snr,
-                                    # Same fields as a completed case's params:
-                                    # the excluded-case fingerprint hashes
-                                    # these, and a missing key hashes as None.
-                                    "image_size": image_size,
-                                    "seed": seed,
-                                    "exception_type": detail.get("exception_type", "Unknown"),
-                                    "message": detail.get("message", "photutils returned no profile"),
-                                }
-                            )
-                            print(f"SKIP (photutils failed: {detail.get('exception_type', 'Unknown')})")
+            status = "PASS" if result["passed"] else "FAIL"
+            print(f"{status} (speedup: {result['speedup']:.1f}x)", flush=True)
+        else:
+            # A tool could not fit this configuration. Record it per tool: a
+            # case dropped silently makes the summary read as though the grid
+            # were smaller than it is, and the failures are systematic rather
+            # than random.
+            for tool, detail in result["failure"].items():
+                failures[tool].append(
+                    {
+                        "n": n,
+                        "R_e": R_e,
+                        "eps": eps,
+                        "pa": pa,
+                        "noise_snr": noise_snr,
+                        # Same fields as a completed case's params: the
+                        # excluded-case fingerprint hashes these, and a missing
+                        # key hashes as None.
+                        "image_size": image_size,
+                        "seed": seed,
+                        "exception_type": detail.get("exception_type", "Unknown"),
+                        "message": detail.get("message", f"{tool} returned no profile"),
+                    }
+                )
+            failed_text = ", ".join(
+                f"{tool} failed: {detail.get('exception_type', 'Unknown')}"
+                for tool, detail in result["failure"].items()
+            )
+            print(f"SKIP ({failed_text})", flush=True)
 
     # Compute summary statistics
     passed_results = [r for r in results if r["passed"]]
     speedups = [r["speedup"] for r in results]
+    speedup_summary = _quantile_summary(speedups) or {}
+    deterministic = all(
+        len(set(case[tool]["n_isophotes_per_round"])) == 1 for case in results for tool in ("isoster", "photutils")
+    )
+
+    provenance["load_end"] = load_snapshot()
+    provenance["elapsed_s"] = round(time.perf_counter() - run_start, 1)
 
     summary = {
+        "protocol": protocol,
+        "repeats": repeats,
         # 'attempted' is the declared grid; 'total_cases' counts only the
-        # configurations photutils could fit, which is what the speed and
+        # configurations both tools could fit, which is what the speed and
         # accuracy statistics are computed over. Keeping both visible stops the
         # summary implying the grid was smaller than it was.
         "attempted_cases": total_cases,
         "completed_cases": len(results),
-        "photutils_failures": len(failures),
-        "failed_configurations": failures,
+        "excluded_cases": total_cases - len(results),
+        "photutils_failures": len(failures["photutils"]),
+        "failed_configurations": failures["photutils"],
+        "isoster_failures": len(failures["isoster"]),
+        "isoster_failed_configurations": failures["isoster"],
         "total_cases": len(results),
         "passed_cases": len(passed_results),
         "all_completed_cases_passed": len(passed_results) == len(results),
         "mean_speedup": float(np.mean(speedups)) if speedups else 0.0,
+        "median_speedup": speedup_summary.get("median"),
+        "q1_speedup": speedup_summary.get("q1"),
+        "q3_speedup": speedup_summary.get("q3"),
         "min_speedup": float(np.min(speedups)) if speedups else 0.0,
         "max_speedup": float(np.max(speedups)) if speedups else 0.0,
+        # Every round of a configuration returned the same number of isophotes
+        # for each tool (the fits are deterministic; only the clock varies).
+        "deterministic_isophote_counts": deterministic,
+        "order_effect_first_over_second": {
+            "isoster": _order_effect(results, "isoster"),
+            "photutils": _order_effect(results, "photutils"),
+        },
+        "ratio_spread_across_rounds": _repeat_spread(results),
+        "time_s": {
+            "wall": provenance["elapsed_s"],
+            "image_generation": round(image_generation_s, 1),
+            "isoster_fits_all_rounds": round(sum(sum(r["isoster"]["runtimes_s"]) for r in results), 2),
+            "photutils_fits_all_rounds": round(sum(sum(r["photutils"]["runtimes_s"]) for r in results), 2),
+            "isoster_median_sum": round(sum(r["isoster"]["runtime_s"] for r in results), 3),
+            "photutils_median_sum": round(sum(r["photutils"]["runtime_s"] for r in results), 3),
+        },
         "timestamp": datetime.now().isoformat(),
     }
 
     # Save results
     output = {
-        "environment": collect_environment_metadata(project_root=Path(__file__).resolve().parents[2]),
+        "provenance": provenance,
+        "environment": environment,
         "summary": summary,
         "test_cases": results,
     }
@@ -637,20 +889,42 @@ def run_all_benchmarks(output_dir=None, quick=False):
     print("\n" + "=" * 60)
     print("SUMMARY")
     print("=" * 60)
-    if failures:
-        print(
-            f"photutils failed on {len(failures)} of {total_cases} attempted "
-            "configurations; they are excluded from the statistics below:"
-        )
-        for f in failures:
-            print(f"    n={f['n']}, R_e={f['R_e']}, eps={f['eps']:.1f}, pa={f['pa']:.4f}, snr={f['noise_snr']}")
+    for tool in ("photutils", "isoster"):
+        if failures[tool]:
+            print(f"{tool} failed on {len(failures[tool])} of {total_cases} attempted configurations:")
+            for f in failures[tool]:
+                print(
+                    f"    n={f['n']}, R_e={f['R_e']}, eps={f['eps']:.1f}, pa={f['pa']:.4f}, snr={f['noise_snr']}: "
+                    f"{f['exception_type']}: {f['message']}"
+                )
+        else:
+            print(f"{tool} fitted all {total_cases} attempted configurations")
+    print(f"Protocol:       {protocol}, {repeats} fit(s) per tool and configuration")
     print(f"Attempted:      {summary['attempted_cases']}")
-    print(f"Completed:      {summary['completed_cases']}")
+    print(f"Completed:      {summary['completed_cases']} (both tools fitted; the others are excluded below)")
     print(f"Passed:         {summary['passed_cases']}")
     print(f"All completed cases passed: {summary['all_completed_cases_passed']}")
-    print(f"Mean speedup:   {summary['mean_speedup']:.1f}x")
-    print(f"Min speedup:    {summary['min_speedup']:.1f}x")
-    print(f"Max speedup:    {summary['max_speedup']:.1f}x")
+    if speedup_summary:
+        print(
+            f"Speedup over completed configurations: median {speedup_summary['median']:.2f}x, "
+            f"q1 {speedup_summary.get('q1', float('nan')):.2f}x, q3 {speedup_summary.get('q3', float('nan')):.2f}x, "
+            f"min {speedup_summary['min']:.2f}x, max {speedup_summary['max']:.2f}x, mean {summary['mean_speedup']:.2f}x"
+        )
+    print(f"Deterministic isophote counts across rounds: {deterministic}")
+    for tool, effect in summary["order_effect_first_over_second"].items():
+        if effect:
+            print(
+                f"Order effect, {tool} time first/second: median {effect['median']:.3f} over {effect['n']} "
+                f"configurations (min {effect['min']:.3f}, max {effect['max']:.3f})"
+            )
+    spread = summary["ratio_spread_across_rounds"]
+    if spread:
+        print(
+            f"Spread of the ratio across rounds, (max-min)/median: median {spread['median']:.3f}, "
+            f"q3 {spread.get('q3', float('nan')):.3f}, max {spread['max']:.3f} over {spread['n']} configurations"
+        )
+    print(f"Times [s]: {summary['time_s']}")
+    print(f"Load average at end {provenance['load_end']['load_average_1_5_15_min']}")
     print(f"\nResults saved to: {json_path}")
     print(f"CSV summary saved to: {csv_path}")
 
@@ -770,11 +1044,41 @@ def main():
     parser.add_argument(
         "--no-failure-plots", action="store_true", help="Disable default failing/borderline diagnostic plots"
     )
+    parser.add_argument(
+        "--protocol",
+        choices=(PROTOCOL_CONTROLLED, PROTOCOL_SINGLE_PASS),
+        default=PROTOCOL_CONTROLLED,
+        help="Timing protocol (see the module docstring). 'single-pass' reproduces the isoster 1.1.0 sweep.",
+    )
+    parser.add_argument(
+        "--repeats",
+        type=int,
+        default=None,
+        help=f"Fits per tool and configuration under the controlled protocol (default {DEFAULT_REPEATS}).",
+    )
+    parser.add_argument(
+        "--every",
+        type=int,
+        default=1,
+        help="Run every k-th configuration of the grid, starting with the first (a pilot). Default: all.",
+    )
 
     args = parser.parse_args()
+    if args.protocol == PROTOCOL_SINGLE_PASS:
+        if args.repeats not in (None, 1):
+            parser.error("--repeats applies to the controlled protocol; single-pass times each fit once")
+        repeats = 1
+    else:
+        repeats = DEFAULT_REPEATS if args.repeats is None else args.repeats
+        if repeats < 1:
+            parser.error("--repeats must be at least 1")
+    if args.every < 1:
+        parser.error("--every must be at least 1")
 
     # Run benchmarks
-    results = run_all_benchmarks(output_dir=args.output, quick=args.quick)
+    results = run_all_benchmarks(
+        output_dir=args.output, quick=args.quick, protocol=args.protocol, repeats=repeats, every=args.every
+    )
 
     # Generate plots if requested
     if args.plots:
@@ -783,15 +1087,18 @@ def main():
     if not args.no_failure_plots:
         generate_failure_diagnostics(results, output_dir=args.output)
 
-    # Exit code reflects the completed cases. Configurations photutils could
-    # not fit are excluded rather than counted as failures -- they are a
-    # limitation of the comparison, not of isoster -- but the message must say
-    # so, since "All tests PASSED" over a silently reduced grid is exactly the
-    # claim this script should not make.
+    # Exit code reflects the completed cases. Configurations a tool could not
+    # fit are excluded rather than counted as failures -- they are a limitation
+    # of the comparison -- but the message must say so, since "All tests
+    # PASSED" over a silently reduced grid is exactly the claim this script
+    # should not make.
     summary = results["summary"]
-    excluded = summary["photutils_failures"]
+    excluded = summary["excluded_cases"]
     suffix = (
-        (f" ({excluded} of {summary['attempted_cases']} attempted excluded: photutils could not fit them)")
+        (
+            f" ({excluded} of {summary['attempted_cases']} attempted excluded: photutils could not fit "
+            f"{summary['photutils_failures']}, isoster could not fit {summary['isoster_failures']})"
+        )
         if excluded
         else ""
     )

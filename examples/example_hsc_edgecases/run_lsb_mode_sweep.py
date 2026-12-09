@@ -60,6 +60,14 @@ Usage
         --galaxies 10140088 10140006
     uv run python examples/example_hsc_edgecases/run_lsb_mode_sweep.py \
         --arms baseline_std A_std A_ea A_isofit
+    uv run python examples/example_hsc_edgecases/run_lsb_mode_sweep.py \
+        --arms baseline_std A_std A_ea A_isofit --no-qa --repeats 5 --output-dir DIR
+
+The ``B`` arms use options removed in 1.3.0 (``use_outer_center_regularization``,
+``outer_reg_sma_onset``, ``outer_reg_sma_width``) and fail on later versions.
+With ``--repeats N`` (N > 1) every arm first fits the first galaxy once untimed, then
+each galaxy N times; ``elapsed`` is the median and the drift columns come from the
+last fit (the fit is deterministic).
 """
 
 from __future__ import annotations
@@ -77,6 +85,7 @@ import numpy as np
 from astropy.io import fits
 from scipy.interpolate import UnivariateSpline
 
+import isoster
 from isoster import fit_image
 from isoster.config import IsosterConfig
 from isoster.model import build_isoster_model
@@ -265,7 +274,7 @@ def locked_tail_drift(isophotes):
     return float(x0s.max() - x0s.min()), float(y0s.max() - y0s.min())
 
 
-def run_one(obj_id: str, desc: str, arm_name: str, arm_dir: Path, save_qa: bool):
+def run_one(obj_id: str, desc: str, arm_name: str, arm_dir: Path, save_qa: bool, repeats: int = 1):
     image, variance, mask = load_galaxy_data(obj_id)
     h, w = image.shape
     x0, y0 = w / 2.0, h / 2.0
@@ -274,9 +283,12 @@ def run_one(obj_id: str, desc: str, arm_name: str, arm_dir: Path, save_qa: bool)
     cfg_kwargs = build_config(arm_name)
     config = IsosterConfig(x0=x0, y0=y0, maxsma=max_sma, **cfg_kwargs)
 
-    t0 = time.perf_counter()
-    results = fit_image(image, mask=mask, config=config, variance_map=variance)
-    elapsed = time.perf_counter() - t0
+    timings = []
+    for _ in range(max(1, repeats)):
+        t0 = time.perf_counter()
+        results = fit_image(image, mask=mask, config=config, variance_map=variance)
+        timings.append(time.perf_counter() - t0)
+    elapsed = float(np.median(timings))
 
     isophotes = results["isophotes"]
     n_iso = len(isophotes)
@@ -505,6 +517,18 @@ def parse_args():
         help=f"Restrict to these arms. Default: {DEFAULT_ARMS}",
     )
     ap.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help="Timed fits per galaxy and arm (median kept); above 1, one untimed fit per arm first.",
+    )
+    ap.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help=f"Output folder (default: {SWEEP_DIR}).",
+    )
+    ap.add_argument(
         "--no-qa",
         action="store_true",
         help="Skip per-galaxy QA figure and FITS output (faster, less disk).",
@@ -529,21 +553,26 @@ def main():
     for arm in arms:
         build_config(arm)  # fail fast on unknown arm names
 
-    SWEEP_DIR.mkdir(parents=True, exist_ok=True)
+    sweep_dir = args.output_dir or SWEEP_DIR
+    sweep_dir.mkdir(parents=True, exist_ok=True)
     print("=" * 76)
     print("  LSB feature × mode sweep on HSC edge cases")
+    print(f"  isoster {isoster.__version__} at {isoster.__file__}")
     print(f"  Arms: {arms}")
     print(f"  Galaxies: {galaxy_order}")
-    print(f"  Output: {SWEEP_DIR}")
+    print(f"  Output: {sweep_dir}")
+    print(f"  Timed fits per galaxy and arm: {args.repeats}")
     print("=" * 76)
 
     rows = []
     for arm in arms:
-        arm_dir = SWEEP_DIR / arm
+        arm_dir = sweep_dir / arm
         print(f"\n-- arm: {arm} --")
+        if args.repeats > 1:
+            run_one(galaxies[0][0], galaxies[0][1], arm, arm_dir, save_qa=False)
         for obj_id, desc in galaxies:
             print(f"  fitting {obj_id} ({desc}) ...", flush=True)
-            row = run_one(obj_id, desc, arm, arm_dir, save_qa=not args.no_qa)
+            row = run_one(obj_id, desc, arm, arm_dir, save_qa=not args.no_qa, repeats=args.repeats)
             ts = f"{row['transition_sma']:.2f}" if row["transition_sma"] is not None else "--"
             print(
                 f"    {row['n_iso']} iso, {row['elapsed']:.1f}s, "
@@ -555,7 +584,7 @@ def main():
     print_runtime_table(rows, arms, galaxy_order)
     print_drift_table(rows, arms, galaxy_order)
 
-    csv_path, md_path = write_summary_files(rows, arms, galaxy_order, SWEEP_DIR)
+    csv_path, md_path = write_summary_files(rows, arms, galaxy_order, sweep_dir)
     print(f"\nSummary CSV: {csv_path}")
     print(f"Summary MD : {md_path}")
 

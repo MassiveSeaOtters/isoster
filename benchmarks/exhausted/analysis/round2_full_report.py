@@ -19,8 +19,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# ref_default is the library default: bilinear in the 2026-10-10 campaigns (isoster 1.0.0),
+# cubic since 1.1.0, where samp_bilinear holds the bilinear read. Absent arms are skipped.
 KEY_ARMS = [
     ("isoster", "ref_default"),
+    ("isoster", "samp_bilinear"),
     ("isoster", "samp_cubic"),
     ("isoster", "samp_cubic_ea"),
     ("isoster", "samp_cubic_ea_min4"),

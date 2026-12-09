@@ -92,6 +92,7 @@ def measure_isoster_fixed(
     request: Sequence[dict],
     orders: Iterable[int],
     mask: np.ndarray | None = None,
+    config_overrides: dict | None = None,
 ) -> list[dict]:
     """Measure the requested rings with isoster's template-based forced mode.
 
@@ -99,6 +100,10 @@ def measure_isoster_fixed(
     geometry solve. ``debug=True`` is required, not optional: the gradient is
     what turns a Bender coefficient back into a raw amplitude, and it is only
     exposed under debug.
+
+    ``config_overrides`` are extra ``IsosterConfig`` fields, for example
+    ``{"sampling_interpolation": "bilinear"}``; ``None`` keeps isoster's
+    defaults.
 
     Depends on the forced-harmonic fix on this branch. Before it, this path
     returned ``0.0`` for every harmonic and would have contributed fabricated
@@ -113,6 +118,7 @@ def measure_isoster_fixed(
         harmonic_orders=orders,
         debug=True,
         use_eccentric_anomaly=False,
+        **(config_overrides or {}),
     )
     template = [
         {
@@ -126,11 +132,14 @@ def measure_isoster_fixed(
     ]
     isophotes = fit_image(image, mask=mask, config=config, template=template)["isophotes"]
 
+    # The gradient isoster divided by: since 1.4.0 the centred one measured for the
+    # harmonic normalization (debug column grad_harmonic), not the fit's one-sided "grad".
+    # grad_harmonic is NaN when no harmonics are requested; nothing is divided then, so
+    # the fit's own "grad" (what this adapter read before 1.4.0) only labels the row.
+    gradient_column = "grad_harmonic" if orders else "grad"
     rows = []
     for wanted, iso in zip(request, isophotes):
-        # The gradient isoster divided by: since 1.4.0 the centred one measured for the
-        # harmonic normalization (debug column grad_harmonic), not the fit's one-sided "grad".
-        gradient = iso.get("grad_harmonic", float("nan"))
+        gradient = iso.get(gradient_column, float("nan"))
         if not np.isfinite(gradient) or gradient == 0.0:
             rows.append(_empty_row("isoster", wanted, orders, "gradient_unavailable"))
             continue

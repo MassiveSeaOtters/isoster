@@ -1,0 +1,8 @@
+{
+  "null_no_lazy": {"use_lazy_gradient": false},
+  "lsb_autolock": {"lsb_auto_lock": true},
+  "noise_s3": {"use_outer_center_regularization": true, "outer_reg_strength": 3.0},
+  "noise_s10": {"use_outer_center_regularization": true, "outer_reg_strength": 10.0},
+  "noise_s30": {"use_outer_center_regularization": true, "outer_reg_strength": 30.0},
+  "noise_s10_onset50": {"use_outer_center_regularization": true, "outer_reg_strength": 10.0, "outer_reg_sma_onset": 50.0}
+}
