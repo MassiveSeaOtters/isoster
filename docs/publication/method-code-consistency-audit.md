@@ -481,7 +481,9 @@ Notes.
   57.56 (photutils/isoster) and 78.76 (AutoProf/isoster) for the full fit, 3.66 and 38.69 for
   the fixed rings, with isoster's default (cubic) read; 76.82, 122.18, 19.06 and 221.91 with
   its bilinear read. The fixed-ring numbers fell because the default read pays a per-call cost
-  that grows with the image (unprofiled). In `docs/publication/latex/sections/timing-benchmark.tex`.
+  that grows with the image (unprofiled); by the user's decision of 2026-12-09 the paper quotes
+  only the full fit (`docs/publication/latex/sections/timing-benchmark.tex`), and the fixed-ring
+  numbers stay in the record.
   The isoster 1.0.0 values (37.3, 63.0, 29.9, 341.2; August 2026) stay in
   `docs/publication/three-way-timing-benchmark-reference.md` as history.
 - T2: 1.4.1/1.4.0 run time, median of the per-galaxy ratios on 40 SGA-2020 cutouts, 0.51

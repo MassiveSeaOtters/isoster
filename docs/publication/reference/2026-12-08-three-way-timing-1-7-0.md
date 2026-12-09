@@ -17,6 +17,11 @@ test (below) the default read is only **3.66** times faster than photutils (1.67
 change little between the three sessions and between the quieter and busier half of the run;
 58 of the 220 single-condition ratios do not meet the 10 % agreement rule and are marked.
 
+**In the paper.** Only the full fit is quoted (`docs/publication/latex/sections/timing-benchmark.tex`;
+user decision of 2026-12-09). The fixed-ring test reads five prescribed rings per call, which is
+not how isoster is normally used, and a per-call cost of the default read dominates it; its
+numbers stay here.
+
 ## What the two tests measure
 
 - **Full fit** (`end_to_end`): each tool starts from the same centre, ellipticity, position angle
@@ -283,9 +288,23 @@ P = photutils, A = AutoProf. `*`: not settled.
 
 ## Files
 
-Run folder `/Users/shuang/.cache/isoster/stage4_session_b_1_7_0/` (25 GB, nearly all of it the
-per-call AutoProf files in `campaign/attempt_01/session_0*_work/`, 8.3 GB each). Not copied to
-`/Volumes/galaxy/isophote/isoster/benchmarks/`; nothing deleted. SHA-256:
+Run folder `/Users/shuang/.cache/isoster/stage4_session_b_1_7_0/`, now 607 MB. The campaign
+first held 25 GB, nearly all of it the three per-call work folders
+`campaign/attempt_01/session_0*_work/` (8.3 GB and 7652 files each: AutoProf's input FITS
+copies, `.prof` profiles and `.aux` logs, and every tool's written `profile.json`). They were
+deleted on 2026-12-09 (user decision: not directly useful, and reproducible by re-running), as
+the August workspaces were, after two checks:
+
+- the three session files and the consolidated summary hold the same 13200 records and 13200
+  profiles: with the five verdicts set only at aggregation left out (`timing_eligible`, the
+  three accuracy statuses, `headline_eligible`), both give the canonical SHA-256
+  `da36ffa517ddc95ce40bb25753579d9b00f92b35bf4b5f3c071f1c35daeccb69`;
+- the six AutoProf logs were copied to `campaign/attempt_01/preserved_logs/` and compared
+  byte for byte with their sources.
+
+Kept: the summary, the three session files, `attempt.json` (with the monitoring trace),
+`baseline.json`, the preserved logs, `launch.log` and the frozen `source/`. Not copied to
+`/Volumes/galaxy/isophote/isoster/benchmarks/`. SHA-256:
 
 | File | SHA-256 |
 |---|---|
@@ -295,6 +314,13 @@ per-call AutoProf files in `campaign/attempt_01/session_0*_work/`, 8.3 GB each).
 | `campaign/attempt_01/session_01.json` | `8400557f304b7263351409f52f60a5daf0fb17db8f7f1092c872bc41a86aaf56` |
 | `campaign/attempt_01/session_02.json` | `f3beae9dec57d803291e2c52a05684bf0606e2f1b221c0a0bae7c703a98c1a83` |
 | `launch.log` | `007f6f258fbd96a3122d5f81e264e1f3fc162abdad2013d878f106f1bda39c6b` |
+| `campaign/attempt_01/attempt.json` | `e3464397fa6beec855b376539d41e4862a2c7ebeb7f547bb7356b7626c5b4fb2` |
+| `preserved_logs/session_00_autoprof.log` | `fdabd09c0dc4f2d210b4c77b0a377069e1ed7229c4f69ce526e6134ac0044f26` |
+| `preserved_logs/session_00_worker.stderr.log` | `0ac5b26ee79ffc8ee09f96da7272647f83c6493bf356e60420a06326147799e2` |
+| `preserved_logs/session_01_autoprof.log` | `ce40cf92a6f16dc47329182dff23830d1f38a0e5ae5238819fc3a9edea7ae58b` |
+| `preserved_logs/session_01_worker.stderr.log` | `46f4f3abccfa5692e2c93deb91f3e0389d79f2fb418e98f1f4dc14635a3d4a5b` |
+| `preserved_logs/session_02_autoprof.log` | `2ea3503d955fd0117bc3e86d9d7edc945ad3df9a0a8240a30f0ef751a68f7327` |
+| `preserved_logs/session_02_worker.stderr.log` | `e2f7beb0447e02acd7a669fd5dd7988a1468d3bd14ae7958fff145a32c9c168e` |
 
 Report outputs (gitignored): `outputs/benchmark_timing/three_way_1_7_0.txt`, `.json`,
 `three_way_1_7_0_tables.md`, and `three_way_august_check.txt` (the script on August's data).

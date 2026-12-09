@@ -4,32 +4,33 @@
 % Every number in this subsection: isoster 1.7.0 (package code at git 7f72433), campaign of
 % 2026-12-08, docs/publication/reference/2026-12-08-three-way-timing-1-7-0.md (session B unit B7).
 % The isoster 1.0.0 campaign of August 2026 is docs/publication/three-way-timing-benchmark-reference.md.
+% The campaign's fixed-aperture (fixed-ring) test is left out of the paper by the user's decision of
+% 2026-12-09: it reads only five prescribed rings per call, so a per-call cost of the cubic read
+% dominates it (record, section "Fixed rings"). Its numbers stay in the record.
 
-We compared \isoster\ 1.7.0, \texttt{photutils.isophote}, and AutoProf on a controlled
-synthetic S\'ersic grid containing 44 matched conditions per tool.  \isoster\ was timed
+We compared full isophote fitting with \isoster\ 1.7.0, \texttt{photutils.isophote}, and
+AutoProf on a controlled synthetic S\'ersic grid containing 24 matched conditions per tool:
+each tool started from the same initial geometry and fitted with its own radial grid,
+convergence rule, and stopping rule, and writing the output was included.  \isoster\ was timed
 twice: with its default cubic image read and with the bilinear read of earlier versions.
 The campaign ran on an Apple M1 Ultra Mac Studio (16 performance and 4 efficiency cores)
 with single-thread controls, using three independent sessions and 25 repetitions per
 condition.  The machine was shared with other work, as it would be in practice; its
 one-minute load average was 3.9--8.3 for 90\% of the run and was recorded rather than
-constrained.  All 176 tool--condition combinations completed, yielding 13200 timing
-records and 280950 timed calls.  For the primary fit-plus-harness measurement, which
-includes the work needed to turn the same in-memory image and requested configuration
-into a normalized profile, \isoster\ with its default read was faster than both other
-tools in every matched condition.  For full isophote fitting the median ratios were 57.6
-for \texttt{photutils}/\isoster\ and 78.8 for AutoProf/\isoster, with full ranges of
-18.2--126.1 and 18.0--175.8; with the bilinear read they were 76.8 and 122.2.  In a
-fixed-aperture extraction, which reads five prescribed ellipses without fitting, the
-medians were 3.7 and 38.7 with the default read and 19.1 and 221.9 with the bilinear
-read: with only five rings per call, a per-call cost of the cubic read dominates this
-test.
+constrained.  Every fit completed and was retained (1800 timing records per tool).  For
+the primary fit-plus-harness measurement, which includes the work needed to turn the same
+in-memory image and requested configuration into a normalized profile, \isoster\ with its
+default read was faster than both other tools in every matched condition.  The median
+ratios were 57.6 for \texttt{photutils}/\isoster\ and 78.8 for AutoProf/\isoster, with
+full ranges of 18.2--126.1 and 18.0--175.8; with the bilinear read they were 76.8 and
+122.2.
 
 Because the machine was shared, we report how stable these numbers are.  The medians
 over conditions changed little between sessions (57.3--62.5 for
 \texttt{photutils}/\isoster\ in full fitting) and between the quieter and busier half
 of each condition's repetitions (57.7 and 57.1).  \texttt{photutils} and AutoProf,
-unchanged since an earlier campaign on a quiet machine, ran 1--7\% slower (median per
-test).  Individual conditions varied more between sessions, because the speed of the
+unchanged since an earlier campaign on a quiet machine, fitted about 4\% slower (median
+over conditions).  Individual conditions varied more between sessions, because the speed of the
 machine drifted over tens of minutes; within a condition the tools ran back to back, so
 the drift largely cancels in the ratios.
 
@@ -37,10 +38,9 @@ These ratios characterize the recorded machine and software stack rather than
 universal algorithmic constants.  In particular, AutoProf required a separate
 Python~3.10 process and filesystem-oriented harness, whereas \isoster\ and
 \texttt{photutils} ran in the project Python~3.12 process; no correction was
-applied for that interpreter difference.  The large fixed-aperture AutoProf
-ratios therefore include required process and file-I/O work and should not be
-read as a comparison of inner numerical kernels.  No thermal warning was recorded.
+applied for that interpreter difference, and the AutoProf times include that process
+and file work.  No thermal warning was recorded.
 Finally, this was a small synthetic study: accuracy was evaluated separately, and no
-end-to-end record of any tool passed every frozen accuracy criterion.  The experiment
+fit by any tool passed every frozen accuracy criterion.  The experiment
 supports the computational ordering under the tested conditions, but does not establish
 general scientific equivalence or performance on real galaxies.
