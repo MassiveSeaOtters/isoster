@@ -408,7 +408,9 @@ images with variance maps). Two kinds of measure:
   agree already show (the "null" row). The thresholds (inner 4.3 %,
   mid 3.2 %, outer 0.8 %) are fixed inputs of the script, taken from the
   null comparison of the SGA-2020 campaign analysis of 2026-11-30; they
-  were not measured again here.
+  were not measured again here. The SGA-2020 re-fit on 1.7.0 measured
+  them as 1.8 / 1.4 / 0.7 %, so the win / loss columns are not directly
+  comparable with the tables of that re-fit.
 - *Outer wander.* The median over galaxies of the largest change of
   the centre, the ellipticity and the position angle in the outer
   rings.

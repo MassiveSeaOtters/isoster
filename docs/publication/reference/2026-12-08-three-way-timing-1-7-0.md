@@ -13,9 +13,12 @@ matched condition. Median ratio over conditions, full fit: **57.56** for photuti
 (18.21-126.08) and **78.76** for AutoProf / isoster (18.00-175.84); August's isoster 1.0.0 gave
 37.33 and 63.01. With isoster's bilinear read, as in 1.0.0: 76.82 and 122.18. In the fixed-ring
 test (below) the default read is only **3.66** times faster than photutils (1.67-5.91), against
-19.06 with the bilinear read and 29.90 for isoster 1.0.0 in August. The medians over conditions
-change little between the three sessions and between the quieter and busier half of the run;
-58 of the 220 single-condition ratios do not meet the 10 % agreement rule and are marked.
+19.06 with the bilinear read and 29.90 for isoster 1.0.0 in August. With the default read the
+medians over conditions agree within 10 % between the three sessions and between the quieter
+and busier half of the run; with the bilinear read photutils / isoster spreads more (session
+values 77.31-85.94). 58 of the 220 single-condition ratios do not meet the 10 % agreement rule
+and are marked. The operating system changed between August and this run (below), so
+comparisons with August mix the isoster version, the OS and the load.
 
 **In the paper.** Only the full fit is quoted (`docs/publication/latex/sections/timing-benchmark.tex`;
 user decision of 2026-12-09). The fixed-ring test reads five prescribed rings per call, which is
@@ -70,11 +73,16 @@ uv run python benchmarks/timing/summarize_stage4_wall_time.py RUN/campaign
   `5484cd5f2eef9758fd3d9f3f3b32fdd89f32d7fc` (`SOURCE_COMMIT` of the `git archive` export);
   Python 3.12.11 (the repository's `.venv`), NumPy 2.3.5, SciPy 1.17.0, Astropy 7.2.0,
   photutils 2.3.0, Numba 0.63.1, llvmlite 0.46.0; thread limits 1 for MKL, OpenBLAS, OMP,
-  NumExpr and vecLib. AutoProf 1.3.4 with Python 3.10.22 and NumPy 1.26.4 (`~/.venvs/isoster_autoprof_py310`), as in August. Interpreter
+  NumExpr and vecLib. AutoProf 1.3.4 with Python 3.10.22 and NumPy 1.26.4 (`~/.venvs/isoster_autoprof_py310`; August
+  had Python 3.10.21). Interpreter
   calibration (AutoProf / project Python on the same CPU workload): 0.747 (August 0.787);
   reported, not applied.
 - **Machine.** Mac13,2 (Mac Studio, Apple M1 Ultra: 16 performance and 4 efficiency cores),
-  macOS 27.2.1, shared with other users.
+  macOS 27.2.1 (Python's `platform.platform()` and `sw_vers` on 2026-12-09; the campaign summary
+  does not record the OS), shared with other users. **The OS changed before this run:** August
+  ran on macOS 15.7.3 (August record), and so did session B on 2026-12-05 (the environments
+  saved by units B1, B2 and B3 record `macOS-15.7.3-arm64-arm-64bit`); the machine was restarted
+  on 2026-12-06 at 10:52 CST, presumably for the upgrade. Found by the independent check (B9).
 - **Outcome.** First attempt, all three sessions clean; 13200 records retained, all 13200
   timing-eligible (ran, reached the radial-coverage rule, no thermal warning); 0
   accuracy-evaluation exceptions.
@@ -118,8 +126,8 @@ The sessions were monitored from 10:05:47 to 18:55:27 UTC, 8.828 h:
 
 ## Main result
 
-Each ratio is formed within one condition (the median of the slower tool's 75 records over the
-median of the faster tool's), then summarized over the conditions; this is the August
+Each ratio is formed within one condition (the median of the numerator tool's 75 records over
+the median of the denominator tool's), then summarized over the conditions; this is the August
 definition. "Settled": the ratio's three session values and its values from the quieter and the
 busier half of the rounds agree within 10 % (largest / smallest - 1).
 
@@ -158,8 +166,10 @@ averaged the two middle values after rounding them, 268.02 and 414.33; unrounded
 
 ## The shared machine: how much it cost, and where the spread comes from
 
-**Slowdown.** photutils 2.3.0 and AutoProf 1.3.4 are the same as in August, so their medians
-now against August's measure the shared machine's cost (per arm, this run / August):
+**Slowdown against August.** photutils 2.3.0 and AutoProf 1.3.4 are the same as in August, so
+their medians now against August's show what changed around them: the load (August's sessions
+ran at a median load of 3.25, at most 8.87) and the operating system (macOS 15.7.3 then, 27.2.1
+now), which this run cannot separate (per arm, this run / August):
 
 | Test | Tool | Arms | Min | Median | Max |
 |---|---|---:|---:|---:|---:|
@@ -190,8 +200,9 @@ records in 20-minute stretches (exploratory, not archived) showed the cause: ove
 tens of minutes all four tools ran faster or slower together, isoster's short full fits more
 than the others, and the 1-minute load average followed this only loosely. Within a condition
 the tools run back to back, so the drift largely cancels in the ratio; across sessions it does
-not. Hence the headline medians agree between sessions and load halves while some single
-conditions do not.
+not. Hence the headline medians with the default read agree between sessions and load halves
+while some single conditions do not; with the bilinear read, photutils / isoster varies 11.2 %
+between sessions (77.31-85.94), above the 10 % rule.
 
 ## Fixed rings: why the default read is slow there
 
@@ -327,8 +338,9 @@ Report outputs (gitignored): `outputs/benchmark_timing/three_way_1_7_0.txt`, `.j
 
 ## Limits
 
-- One machine, shared: absolute times include the load of the day (photutils and AutoProf ran
-  1-7 % slower than in August, by median per test). Quote ratios with the load range.
+- One machine, shared: absolute times include the load of the day and the operating system
+  (photutils and AutoProf ran 1-7 % slower than in August, by median per test, with macOS
+  27.2.1 against 15.7.3 then). Quote ratios with the load range.
 - AutoProf runs in a separate Python 3.10 process with a file-based harness; its fixed-ring
   ratios include that process and file work and are not a comparison of numerical kernels.
 - Small synthetic study; accuracy is descriptive and separate from timing (above).

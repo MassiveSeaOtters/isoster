@@ -468,9 +468,10 @@ aperture it halves the ellipticals' error and lowers the disks' by a quarter; in
 it cuts both by more than half); the
 headline arm `samp_cubic_ea` with harmonics beats AutoProf and photutils on 96 and 98 % of disk
 inputs and 75 and 93 % of elliptical inputs; with harmonics it is the lowest arm on the disks
-(0.437 %, shared with `geom_ea`, the same settings on 1.7.0), while on the ellipticals three arms
+(0.437 %, shared with `geom_ea`, the same settings on 1.7.0), while on the ellipticals four arms
 are lower (`samp_cubic_ea_outer_damp` 0.518, `samp_cubic_snr200` 0.529, `samp_cubic_ea_median`
-0.53 against 0.535 %; `summary.md`, `log_on`); harmonics are
+0.53, `harm_simul_ea` 0.533 against 0.535 %; `summary.md`, `log_on`; the fourth was missed until
+the independent check B9); harmonics are
 signal on the disks and on large, bright ellipticals and noise on small, noisy ones and in the
 outer zone; the bilinear read keeps an edge in the outer zone; the switch rules behave as
 before; the clipped mean stays; regressions are rare.

@@ -164,7 +164,9 @@ other rows from the experiment code (`sga_grid4.csv`):
 
 No fit failed (errors 0 in every arm). The thresholds (inner 4.3 %, mid 3.2 %, outer 0.8 %) are
 fixed inputs of the script from the SGA-2020 campaign analysis of 2026-11-30 and were not
-measured again; the SGA re-fit of unit B6 may revise them.
+measured again. The SGA re-fit of unit B6 later measured them on 1.7.0 as 1.8 / 1.4 / 0.7 %
+(`2026-12-05-sga2020-round2-1-7-0.md`), so this table and B6's win / loss tables use different
+thresholds and cannot be compared directly (noted by the independent check B9).
 
 **Nine HSC edge cases (6.5, 7; `docs/07-lsb-features.md`).** Median drift (px), median largest PA
 step (deg), median largest eps step, total capped steps (PA, eps):
