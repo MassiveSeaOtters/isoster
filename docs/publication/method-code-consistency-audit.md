@@ -475,14 +475,15 @@ Notes.
   galaxies in parallel) and is labelled so there; it was not re-measured, because the
   1.7.0 re-fit of the round-2 mocks (B5) ran on a shared machine. Quote it only as an
   isoster 1.0.0 figure, or not at all.
-- T1, the three-way timing (`docs/publication/three-way-timing-benchmark-reference.md`,
-  isoster 1.0.0, campaign 2026-08-26/27, Apple M1 Ultra): median ratios 37.3
-  (photutils/isoster) and 63.0 (AutoProf/isoster) end to end, 29.9 and 341.2 with a fixed
-  aperture. Already in `docs/publication/latex/sections/timing-benchmark.tex`, labelled
-  isoster 1.0.0 (August 2026). A re-run on 1.7.0 is prepared but not run (session B unit
-  B7: amended plan `benchmarks/timing/frozen_stage3_parameters_v2.json`, isoster timed with
-  its cubic default and with the bilinear read of 1.0.0; launch note
-  `docs/agent/b7-three-way-timing-launch.md`, untracked).
+- T1, the three-way timing, re-measured on isoster 1.7.0 (session B unit B7, campaign of
+  2026-12-08 on the shared Apple M1 Ultra, 1-minute load 3.89-8.31 for 5-95 % of the run;
+  record `docs/publication/reference/2026-12-08-three-way-timing-1-7-0.md`): median ratios
+  57.56 (photutils/isoster) and 78.76 (AutoProf/isoster) for the full fit, 3.66 and 38.69 for
+  the fixed rings, with isoster's default (cubic) read; 76.82, 122.18, 19.06 and 221.91 with
+  its bilinear read. The fixed-ring numbers fell because the default read pays a per-call cost
+  that grows with the image (unprofiled). In `docs/publication/latex/sections/timing-benchmark.tex`.
+  The isoster 1.0.0 values (37.3, 63.0, 29.9, 341.2; August 2026) stay in
+  `docs/publication/three-way-timing-benchmark-reference.md` as history.
 - T2: 1.4.1/1.4.0 run time, median of the per-galaxy ratios on 40 SGA-2020 cutouts, 0.51
   (smallest 0.42, largest 0.82) without a variance map and 0.54 (0.42, 0.63) with one
   (speed-review record, isoster 1.4.1, 2026-12-02, Apple M1 Ultra). Current as a 1.4.1

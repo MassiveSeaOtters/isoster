@@ -152,6 +152,16 @@ def report(summary, august=None, tolerance=DEFAULT_TOLERANCE, high_load=DEFAULT_
             "median": statistics.median(row["ratio_of_medians"] for row in rows),
             "max": max(row["ratio_of_medians"] for row in rows),
             "settled": sum(bool(row["settled"]) for row in rows) if has_times else None,
+            # The same median over configurations, from each session's ratios and each load half's.
+            "median_by_session": [
+                statistics.median(row["session_ratios"][index] for row in rows)
+                for index in range(min(len(row["session_ratios"]) for row in rows))
+            ],
+            "median_by_load_half": (
+                [statistics.median(row["half_ratios"][index] for row in rows) for index in (0, 1)]
+                if has_times
+                else None
+            ),
         }
         for (scope, ratio), rows in sorted(across.items())
     }
@@ -180,8 +190,17 @@ def report(summary, august=None, tolerance=DEFAULT_TOLERANCE, high_load=DEFAULT_
             for label, v in sorted(by_tool.items())
         }
 
+    spreads = defaultdict(list)
+    for label, arm in arms.items():
+        scope, tool = label.split("|")[:2]
+        spreads[f"{scope}|{tool}"].append(arm["session_spread"])
+    session_spread_by_tool = {
+        label: {"arms": len(v), "median": statistics.median(v), "max": max(v)} for label, v in sorted(spreads.items())
+    }
+
     return {
         "eligible_records": len(records),
+        "session_spread_by_tool": session_spread_by_tool,
         "tolerance": tolerance,
         "load_split_available": has_times,
         "load": loads,
@@ -190,6 +209,54 @@ def report(summary, august=None, tolerance=DEFAULT_TOLERANCE, high_load=DEFAULT_
         "across_configurations": across_configurations,
         "slowdown_against_august": calibration,
     }
+
+
+def _markdown(result):
+    """The record's per-configuration tables: tool medians [session-median range] and ratios."""
+    arms = result["arms"]
+    present = {label.split("|")[1] for label in arms}
+    tools = [tool for tool in ("isoster", "isoster_bilinear", "photutils", "autoprof") if tool in present]
+    ratios = {
+        (r["scope"], r["fixture"], r["noise_arm"], r["harmonics_enabled"], r["ratio"]): r for r in result["ratios"]
+    }
+    short = {"isoster": "I", "isoster_bilinear": "Ib", "photutils": "P", "autoprof": "A"}
+    ratio_names = [
+        f"{slow}/{fast}"
+        for slow, fast in [(s, f) for s in ("photutils", "autoprof") for f in tools if f.startswith("isoster")]
+        + [("autoprof", "photutils")]
+    ]
+    ratio_labels = ["/".join(short[t] for t in name.split("/")) for name in ratio_names]
+    lines = []
+    for scope, unit, scale in (("fixed_aperture", "ms", 1e3), ("end_to_end", "s", 1.0)):
+        lines += [
+            f"### {scope.replace('_', ' ')} (times in {unit}; median [lowest, highest session median])",
+            "",
+            "| Fixture | Noise | H | " + " | ".join(tools) + " | " + " | ".join(ratio_labels) + " |",
+            "|---|---|:---:|" + "---:|" * (len(tools) + len(ratio_names)),
+        ]
+        configs = sorted({tuple(label.split("|")[i] for i in (2, 3, 4)) for label in arms if label.startswith(scope)})
+        for fixture, noise, harmonics in configs:
+            cells = []
+            for tool in tools:
+                arm = arms[f"{scope}|{tool}|{fixture}|{noise}|{harmonics}"]
+                low, high = min(arm["session_medians"]), max(arm["session_medians"])
+                cells.append(f"{scale * arm['median']:.3f} [{scale * low:.3f}, {scale * high:.3f}]")
+            for name in ratio_names:
+                row = ratios[(scope, fixture, noise, harmonics == "True", name)]
+                cells.append(f"{row['ratio_of_medians']:.2f}" + ("" if row["settled"] in (True, None) else "*"))
+            noise_label = "Gaussian" if noise.startswith("gaussian") else noise
+            lines.append(
+                f"| `{fixture}` | {noise_label} | {'on' if harmonics == 'True' else 'off'} | "
+                + " | ".join(cells)
+                + " |"
+            )
+        lines.append("")
+    lines.append(
+        "I = isoster (default read), Ib = isoster bilinear, P = photutils, A = AutoProf; ratios are medians "
+        "over the configuration's records. `*`: not settled (session or load-half values differ by more than "
+        f"{100 * result['tolerance']:.0f} %)."
+    )
+    return "\n".join(lines) + "\n"
 
 
 def _print(result):
@@ -214,6 +281,15 @@ def _print(result):
             f"{scope:15s} {ratio:28s} {row['configurations']:3d} {row['min']:9.2f} "
             f"{row['median']:9.2f} {row['max']:9.2f} {settled:>8s}"
         )
+    print("\nthe same median over configurations from each session, and from the quieter / busier half")
+    for label, row in result["across_configurations"].items():
+        scope, ratio = label.split("|")
+        halves = row["median_by_load_half"]
+        print(
+            f"{scope:15s} {ratio:28s} sessions "
+            + " ".join(f"{v:8.2f}" for v in row["median_by_session"])
+            + ("   halves " + " ".join(f"{v:8.2f}" for v in halves) if halves else "")
+        )
     print("\nper configuration: ratio of medians; per-round median [5-95 %]; session spread; load-half spread")
     for row in result["ratios"]:
         per_round = row["per_round"]
@@ -223,6 +299,9 @@ def _print(result):
             f"{row['ratio']:28s} {row['ratio_of_medians']:9.2f}  {per_round['median']:9.2f} "
             f"[{per_round['p05']:.2f}, {per_round['p95']:.2f}]  {100 * row['session_spread']:5.1f} %  {half}"
         )
+    print("\nspread of each arm's three session medians (largest / smallest - 1), over the tool's arms")
+    for label, row in result["session_spread_by_tool"].items():
+        print(f"{label:30s} {row['arms']:3d} arms  median {100 * row['median']:.1f} %  max {100 * row['max']:.1f} %")
     if result["slowdown_against_august"]:
         print("\nslowdown against August (this run's median / August's median, per arm)")
         for label, row in result["slowdown_against_august"].items():
@@ -236,6 +315,7 @@ def main():
     parser.add_argument("summary", type=Path, help="stage4_timing_summary.json of the campaign")
     parser.add_argument("--august", type=Path, help="August's stage4_timing_summary.json, for the slowdown")
     parser.add_argument("--json", type=Path, help="also write the full report here")
+    parser.add_argument("--markdown", type=Path, help="also write the per-configuration tables here")
     args = parser.parse_args()
     summary = json.loads(args.summary.read_text())
     policy = summary.get("machine_policy") or {}
@@ -249,6 +329,9 @@ def main():
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(result, indent=2))
+    if args.markdown:
+        args.markdown.parent.mkdir(parents=True, exist_ok=True)
+        args.markdown.write_text(_markdown(result))
 
 
 if __name__ == "__main__":

@@ -1,12 +1,11 @@
 # Publication workspace
 
-## Which code produced the headline numbers (2026-12-06)
+## Which code produced the headline numbers (2026-12-08)
 
-The package is at 1.7.0 (package code at git `7f72433`). Session B (2026-12-05/06; spec
+The package is at 1.7.0 (package code at git `7f72433`). Session B (2026-12-05 to 08; spec
 `docs/specs/2026-12-05-session-b-evidence.md`) re-measured the headline numbers on that
-code. The dated records `reference/2026-12-05-*.md` hold the new values, and each one says
-which older record it supersedes. One number is still pending: the three-way timing stays
-an isoster 1.0.0 result (August 2026) until its prepared re-run is launched. A row marked
+code. The dated records `reference/2026-12-05-*.md` and `reference/2026-12-08-*.md` hold the
+new values, and each one says which older record it supersedes. A row marked
 "history" may be quoted only with its version. An independent check of a sample of the new
 numbers (unit B9) has not been made yet. Items N1-N9 refer to the pre-drafting review
 (`docs/archive/review-pre-drafting-2026-12-03.md`).
@@ -14,7 +13,7 @@ numbers (unit B9) has not been made yet. Items N1-N9 refer to the pre-drafting r
 | Number | Where it is recorded | Code that produced it | Status |
 |---|---|---|---|
 | Median 58x over `photutils.isophote` (237 of 243 configurations) | `benchmarks/performance/reference_speedup.json` | measured with isoster 1.7.0 on 2026-12-05 (package code at git `7f72433`) | Re-measured on 1.7.0 (B3, N1a): record `reference/2026-12-05-speed-vs-photutils-1-7-0.md`; controlled protocol, 5 timings per tool and configuration. Supersedes the isoster 1.1.0 single-timing sweep (median 40x, archive at git `bd3443d`) |
-| Three-way timing: median ratios 37.3 (photutils / isoster) and 63.0 (AutoProf / isoster) end to end, 29.9 and 341.2 with a fixed aperture | `three-way-timing-benchmark-reference.md`; LaTeX `latex/sections/timing-benchmark.tex` | isoster 1.0.0, campaign 2026-08-26/27 (plan fingerprint `aa979185be5dbab4`) | **Pending** (B7, N1b). Quote as isoster 1.0.0 (August 2026). The 1.7.0 re-run is prepared, not run: amended plan `benchmarks/timing/frozen_stage3_parameters_v2.json` (isoster timed with its cubic default and with the bilinear read of 1.0.0), launch wrapper `benchmarks/timing/launch_stage4_session_b.sh`, launch note `docs/agent/b7-three-way-timing-launch.md` (untracked, on the development machine). It needs a quiet machine (no `claude` or `codex` process, load at or below 4) |
+| Three-way timing: median ratios 57.56 (photutils / isoster) and 78.76 (AutoProf / isoster) for the full fit, 3.66 and 38.69 for the fixed rings, with isoster's default (cubic) read; 76.82, 122.18, 19.06 and 221.91 with its bilinear read | record `reference/2026-12-08-three-way-timing-1-7-0.md`; LaTeX `latex/sections/timing-benchmark.tex` | isoster 1.7.0 (`7f72433`), campaign scripts `5484cd5`, 2026-12-08 (plan fingerprint `6147537532ef61fe`) | Re-measured on 1.7.0 (B7, N1b) on a shared machine (1-minute load 3.89-8.31, 5-95 % of the run); quote with the load range. Medians over conditions agree between sessions and load halves; 58 of 220 single-condition ratios do not meet the 10 % agreement rule. Supersedes the isoster 1.0.0 campaign of August 2026 (37.3, 63.0, 29.9, 341.2; `three-way-timing-benchmark-reference.md`, now history) |
 | Technical-chapter timings: lazy gradient 61 against 423 gradient evaluations, wall-time saving 24 %; eccentric anomaly 1.64 and in-loop ISOFIT 2.10 times the default fit; cubic fit 1.65 times bilinear; NumPy fallback 3.58 times slower | `benchmarks/draft_timings/reference_timings.json` (guarded by `check_draft_numbers.py`); record `reference/2026-12-05-technical-chapter-timings-1-7-0.md` | isoster 1.7.0 (`7f72433`), archived 2026-12-05 | Re-measured on 1.7.0 (B1, N1c, N6). Supersedes the isoster 1.1.0 archive (`a8063d7`; 1.02, 1.31, 1.22 and a 21 % saving there) |
 | Round-2 mock accuracy, headline arm `samp_cubic_ea` (`log_on`): truth RMS 0.437 % (S4G disks) and 0.535 % (Huang2013 ellipticals); beats the best AutoProf / photutils model on 96 / 98 % and 75 / 93 % of inputs | `reference/2026-12-05-round2-mock-accuracy-1-7-0.md` | isoster 1.7.0 (`7f72433`) fits from the frozen export `0b0b2e6`, scored as on 2026-11-29 | Re-measured on 1.7.0 (B5, N2). Supersedes the 2026-11-29 rescore of the isoster 1.0.0 fits (0.450 / 0.568 %; 95 / 97 % and 74 / 92 %) |
 | Round-2 mock accuracy, default configuration `ref_default` (`log_on`): 0.542 % (disks), 0.565 % (ellipticals); beats the best AutoProf model on 95 / 76 % of inputs | same record | isoster 1.7.0 | Re-measured on 1.7.0 (B5). **Meaning changed:** in the 1.0.0 fits `ref_default` was the bilinear read (1.106 / 1.253 %, wins 72 / 32 %); the default now reads cubically and is nearly as accurate as the headline arm |
@@ -154,7 +153,7 @@ Supporting documents, in order of events:
   commit that printed it; the scripts are copied to `benchmarks/prepaper_fixes/evidence/`.
   Also lists the few quoted numbers that no archived log prints.
 
-Session B (2026-12-05/06): the evidence re-measured on isoster 1.7.0 (package code at git
+Session B (2026-12-05 to 08): the evidence re-measured on isoster 1.7.0 (package code at git
 `7f72433`), one record per unit.
 
 - [Technical-chapter timings on 1.7.0](reference/2026-12-05-technical-chapter-timings-1-7-0.md)
@@ -178,6 +177,10 @@ Session B (2026-12-05/06): the evidence re-measured on isoster 1.7.0 (package co
 - [SGA-2020 round 2 on 1.7.0](reference/2026-12-05-sga2020-round2-1-7-0.md) (B6): 26
   isoster arms refitted into new campaign folders, Phase 4 re-run; supersedes the first
   section of the 2026-10-13 record and resolves its 1,333 / 1,523 mix.
+- [Three-way timing on 1.7.0](reference/2026-12-08-three-way-timing-1-7-0.md) (B7):
+  isoster (cubic default and bilinear read), photutils and AutoProf on the August design,
+  run on the shared machine with the load recorded; spreads, per-session and load-half
+  values, and the slowdown of the unchanged tools against August.
 
 Round-1 reports are kept in [`reference/round1-no-psf/`](reference/round1-no-psf/README.md)
 with a note on what carries over (the timing benchmark, the AutoProf setup corrections,
@@ -204,7 +207,7 @@ one machine only.
 | `literature/` | Literature notes for the introduction |
 | `latex/` | AASTeX manuscript sources (`.tex`, `.bib`, class/style files) |
 | `references.bib` | Bibliography |
-| `three-way-timing-benchmark-reference.md` | Detailed Stage 4 process, conditions, results, and caveats supporting the paper's short benchmark description (isoster 1.0.0, August 2026; a 1.7.0 re-run is prepared, see the status table) |
+| `three-way-timing-benchmark-reference.md` | Detailed Stage 4 process, conditions and caveats behind the paper's benchmark description; its results are isoster 1.0.0 (August 2026), superseded by `reference/2026-12-08-three-way-timing-1-7-0.md` |
 
 Deliberately **not** tracked (see `.gitignore`):
 
