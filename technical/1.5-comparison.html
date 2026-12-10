@@ -1,0 +1,937 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.6 Limitations and roadmap" href="1.6-limitations-roadmap.html"><link rel="prev" title="§1.4.6 Diagnostics, QA, and reproducibility infrastructure" href="1.4.6-diagnostics-qa.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.5 Comparison to existing tools - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="comparison-to-existing-tools">
+<span id="15-comparison-to-existing-tools"></span><h1>§1.5 Comparison to existing tools<a class="headerlink" href="#comparison-to-existing-tools" title="Link to this heading">¶</a></h1>
+<p>This subsection situates ISOSTER among the three most directly
+relevant non-parametric elliptical-isophote tools: IRAF
+<code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> / <code class="docutils literal notranslate"><span class="pre">Isofit</span></code> / <code class="docutils literal notranslate"><span class="pre">Cmodel</span></code> (the Jedrzejewski 1987 algorithm
+and its Ciambur 2015 reformulation), <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> (the
+direct Python re-implementation), and <code class="docutils literal notranslate"><span class="pre">AutoProf</span></code> (Stone, Arora,
+Courteau &amp; Cuillandre 2021, the modern Python pipeline most
+similar in scope to ISOSTER). The comparison is <em>conceptual</em>: we
+describe each tool’s design philosophy, the features it provides,
+and the gaps relative to ISOSTER, without quoting numerical
+benchmark results. Quantitative head-to-head comparisons on the
+Huang2013, S4G, and SGA-2020 campaigns are presented in the
+benchmark chapters of this paper.</p>
+<p>The aim is honest characterization, not advocacy. ISOSTER builds
+on ideas from all three predecessors; on several axes the
+comparison is one of <em>generalization</em> rather than improvement
+(ISOSTER offers more options at the same algorithmic core); on
+others it is one of <em>new capability</em> (variance-aware fitting,
+joint multi-band free fitting); on a few it is one of <em>deferred
+implementation</em> (deconvolution-aware modes, the analysis
+sub-systems AutoProf has accumulated over its longer deployment
+history). Each axis is discussed below.</p>
+<section id="vs-iraf-ellipse-isofit-cmodel-jedrzejewski-1987">
+<span id="151-vs-iraf-ellipse--isofit--cmodel-jedrzejewski-1987"></span><h2>§1.5.1 vs IRAF <code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> / <code class="docutils literal notranslate"><span class="pre">Isofit</span></code> / <code class="docutils literal notranslate"><span class="pre">Cmodel</span></code> (Jedrzejewski 1987;<a class="headerlink" href="#vs-iraf-ellipse-isofit-cmodel-jedrzejewski-1987" title="Link to this heading">¶</a></h2>
+<p>Ciambur 2015)</p>
+<p>The IRAF <code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> task is the original implementation of the
+Jedrzejewski (1987) algorithm and remains the de facto reference
+against which all subsequent implementations are validated. IRAF
+<code class="docutils literal notranslate"><span class="pre">Isofit</span></code> and <code class="docutils literal notranslate"><span class="pre">Cmodel</span></code> are Ciambur (2015)’s modified versions of
+<code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> and of its model-reconstruction counterpart <code class="docutils literal notranslate"><span class="pre">Bmodel</span></code>:
+<code class="docutils literal notranslate"><span class="pre">Isofit</span></code> adds eccentric-anomaly sampling and joint higher-order
+harmonic fitting, and <code class="docutils literal notranslate"><span class="pre">Cmodel</span></code> builds the model image from all the
+harmonics the user included.</p>
+<p>ISOSTER’s relationship to this family is one of <em>faithful
+reimplementation with extensions</em>. The five-parameter harmonic
+fit, the geometry-update rule (dominant-amplitude coordinate
+descent), the inward / outward growth pattern, the stop-code
+domain (semantically equivalent to IRAF’s status codes), and the
+acceptable-codes propagation policy are all preserved. The
+ψ-basis sampling of §1.4.1 reproduces Ciambur (2015)’s <code class="docutils literal notranslate"><span class="pre">Isofit</span></code>
+construction in its <code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly=True</span></code> mode; the joint
+ISOFIT-style harmonic solve of §1.4.1 reproduces <code class="docutils literal notranslate"><span class="pre">Isofit</span></code>’s
+extended design matrix in its <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code>,
+<code class="docutils literal notranslate"><span class="pre">isofit_mode='in_loop'</span></code> configuration. The post-hoc higher-order
+fit in the <code class="docutils literal notranslate"><span class="pre">isofit_mode='original'</span></code> variant reproduces the
+Ciambur (2015) original procedure.</p>
+<p>On axes the IRAF family does not address, ISOSTER provides
+extensions:</p>
+<ul class="simple">
+<li><p><strong>Variance-aware fitting (§1.4.2).</strong> IRAF <code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> and <code class="docutils literal notranslate"><span class="pre">Isofit</span></code>
+use unweighted ordinary least squares for the harmonic fit. The
+WLS path of ISOSTER is novel relative to the IRAF family.</p></li>
+<li><p><strong>LSB outskirt strategy (§1.4.3).</strong> The IRAF family has no
+automatic LSB-regime mechanism; users push to whatever SMA the
+fit converges to and accept the failure mode beyond.</p></li>
+<li><p><strong>Multi-band joint free fit (§1.4.5).</strong> IRAF <code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> is
+single-band by design; multi-band photometry requires running
+<code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> independently per band and accepting the band-distinct
+geometries, or running an external forced-photometry workflow.
+ISOSTER’s joint free fit is novel.</p></li>
+<li><p><strong>Operations infrastructure (§1.4.4, §1.4.6).</strong> Batch retry,
+permissive geometry propagation, Pydantic-validated
+configuration, round-trip serialization of the configuration
+alongside the results, ASDF support, JSON-encoded config tables
+— these are operational concerns the IRAF family predates.</p></li>
+</ul>
+<p>On axes the IRAF family does address, two practical differences
+matter:</p>
+<ul class="simple">
+<li><p><strong>Implementation language.</strong> The IRAF family is a Fortran / C
+implementation invoked through IRAF’s CL scripting; ISOSTER is
+pure Python with vectorized NumPy / SciPy / Numba kernels.
+Performance differences depend on the platform; the Python
+re-implementations of the IRAF family (<code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>,
+ISOSTER) generally trade IRAF’s tight inner-loop performance
+for the Python ecosystem’s data-science integration. ISOSTER
+recovers a substantial portion of IRAF’s inner-loop performance
+through vectorized sampling and, since 1.4.1, one compiled (Numba)
+call per iteration of the ring fit that reads, clips and solves the
+five-term fit (§1.3.2).</p></li>
+<li><p><strong>Maintenance and accessibility.</strong> IRAF is no longer actively
+maintained; new analyses are increasingly written in Python.
+The IRAF family remains the reference for cross-validation but
+is decreasingly the day-to-day tool.</p></li>
+</ul>
+<p>The IRAF family is therefore the <em>algorithmic ancestor</em> against
+which the correctness of any Python re-implementation should be
+checked, but the IRAF family itself is not where the practical
+day-to-day fits are run on contemporary survey data.</p>
+</section>
+<section id="vs-photutils-isophote">
+<span id="152-vs-photutilsisophote"></span><h2>§1.5.2 vs <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code><a class="headerlink" href="#vs-photutils-isophote" title="Link to this heading">¶</a></h2>
+<p>The <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> package is the direct Python
+re-implementation of the IRAF <code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> algorithm. It is
+maintained as a subpackage of <code class="docutils literal notranslate"><span class="pre">photutils</span></code>, the broader Astropy-
+ecosystem photometry library. The implementation faithfully
+reproduces the Jedrzejewski (1987) algorithm; it is the natural
+predecessor against which ISOSTER’s <em>Python-level</em> speed and
+feature gains are measured, and the comparison against it is the
+most relevant for users coming from the Astropy ecosystem.</p>
+<p>ISOSTER and <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> agree on the core algorithm.
+Both compute the same five-parameter harmonic fit, both update
+geometry through the dominant-amplitude rule, both grow outward
+from an anchor SMA with sigma-clipping. The OLS code path of
+ISOSTER (i.e. with no variance map supplied) is the same ordinary
+least-squares solve <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> performs, and since 1.6.0
+both report the mean of the clipped samples as the ring’s intensity
+(ISOSTER reported the fit’s constant term before). The stored
+higher harmonics differ: since 1.4.0 ISOSTER divides them by a
+centred gradient, <code class="docutils literal notranslate"><span class="pre">photutils</span></code> by its fit’s one-sided gradient
+(§1.4.6.2). The two implementations also ship different defaults
+(sampling kernel, <code class="docutils literal notranslate"><span class="pre">minit</span></code>, convergence details), so numerical agreement is a
+matched-configuration question that the benchmark chapters address
+rather than an out-of-the-box identity. Differences appear in
+three classes:</p>
+<p><strong>Performance.</strong> The §1.3 algorithmic-speed argument names four
+choices that ISOSTER makes which <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> does not
+make: end-to-end vectorized sampling, a compiled ring iteration
+(Numba, since 1.4.1), lazy gradient evaluation, and a shared
+sampling stack across regular fitting and forced extraction (2-D
+model reconstruction solves a different problem and does not use
+it). The first three are direct speed
+improvements at the algorithmic level; the fourth is a software-
+engineering improvement that compounds the first three. The
+benchmark chapters quantify the aggregate speedup; the qualitative
+argument is that ISOSTER replaces a per-pixel Python sampling loop
+with one compiled call per iteration (one vectorized interpolation
+call on the reference path), while
+<code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> retains the per-pixel loop in the integrator
+classes that handle area-integral sampling.</p>
+<p><strong>Algorithm extensions.</strong> ISOSTER’s eccentric-anomaly sampling,
+ISOFIT-style joint harmonic fits, variance-aware (WLS) fitting,
+LSB outskirt strategy, multi-band joint free fit, and batch
+robustness primitives are all <em>new</em> relative to <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>.
+The latter implements the classical algorithm faithfully but does
+not extend it. Users who need any of the §1.4 features have no
+direct path through <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> and currently route
+through tool-specific external machinery (mask-then-mask-again
+loops, per-band external forced-photometry pipelines,
+hand-tuned transition SMAs for LSB fits).</p>
+<p><strong>Operational features.</strong> ISOSTER’s four-HDU FITS layout with
+explicit <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code> block (§1.4.6.3), the round-trip serialization
+property, ASDF support, Pydantic-validated configuration with
+cross-parameter rejection, and the QA plotting subsystem with
+cross-tool comparison facility are all ISOSTER additions.
+<code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> returns Astropy tables and leaves
+configuration management to the caller; QA plotting is left to
+the user’s downstream pipeline.</p>
+<p>Two areas where <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> has the upper hand should be
+named honestly. First, <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> is part of the
+broader <code class="docutils literal notranslate"><span class="pre">photutils</span></code> package, which carries decades of accumulated
+photometry infrastructure (aperture photometry, source detection,
+PSF photometry, background estimation). A user already working in
+the <code class="docutils literal notranslate"><span class="pre">photutils</span></code> ecosystem benefits from staying within it;
+ISOSTER is an external dependency by comparison. Second,
+<code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> has been deployed in published photometric
+analyses for longer than ISOSTER, and the consensus on its
+calibration and behaviour is more mature. ISOSTER’s test suite does
+pin agreement with <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> on a panel of synthetic
+Sérsic models, but the scope of that check is narrow enough to be
+worth stating rather than gesturing at. It is an <em>agreement band</em>
+rather than an equivalence — the median intensity difference must
+stay under <span class="math notranslate nohighlight">\(1\%\)</span>, the median ellipticity difference under <span class="math notranslate nohighlight">\(0.01\)</span>,
+and the median position-angle difference under <span class="math notranslate nohighlight">\(5^\circ\)</span> — and the
+panel varies Sérsic index, ellipticity and noise level while holding
+the effective radius fixed at <span class="math notranslate nohighlight">\(20\,\mathrm{px}\)</span> throughout, so it
+does not probe the size dependence at all. The configurations are
+also matched by construction rather than run out of the box: the
+harness enables eccentric-anomaly sampling above <span class="math notranslate nohighlight">\(\varepsilon = 0.3\)</span>
+and relaxes <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> above <span class="math notranslate nohighlight">\(\varepsilon = 0.6\)</span>. One further gap is
+worth naming because it affects the quantity most prone to it: the
+comparison helper differences position angles as if they were
+<span class="math notranslate nohighlight">\(2\pi\)</span>-periodic, whereas PA is an axis-like quantity defined mod
+<span class="math notranslate nohighlight">\(\pi\)</span>, so galaxies near the wrap boundary are not yet robustly
+covered. Agreement on the medians of a fixed-size synthetic panel is
+a considerably weaker statement than agreement on real galaxies, and
+the long-tail behaviour on edge cases is still being characterized. (§1.3.4 is explicit that it makes no cross-tool
+numerical-agreement claim; the quantitative comparison belongs to
+the benchmark chapters.)</p>
+<p>The honest summary is narrower than “strict generalization”, and
+the temptation to claim that should be resisted. ISOSTER implements
+the same <em>algorithm family</em> as <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> and adds a
+substantial feature set on top, but it is not a superset in the
+sense that every <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> fit is reproducible by
+flipping ISOSTER’s flags off. The two differ in ways that no
+configuration switch reconciles: the sampling and integration
+machinery, the convergence rule and its SMA-dependent scaling, the
+step-clipping and gradient-SNR safeguards that are always on in
+ISOSTER, the stop-code semantics, and a range of defaults. Some of
+those differences are deliberate improvements and none is
+switchable back.</p>
+<p>Whether the two agree on a given galaxy under matched
+configurations is therefore an <em>empirical</em> question, not an
+identity that follows from the code structure, and the benchmark
+chapters treat it as such. Users who do not need the extensions
+have a defensible reason to remain with <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>; users
+who need any of the §1.4 features have a defensible reason to move;
+and users migrating an existing analysis should expect to validate
+the transition rather than assume it.</p>
+</section>
+<section id="vs-autoprof-stone-arora-courteau-cuillandre-2021">
+<span id="153-vs-autoprof-stone-arora-courteau--cuillandre-2021"></span><h2>§1.5.3 vs AutoProf (Stone, Arora, Courteau &amp; Cuillandre 2021)<a class="headerlink" href="#vs-autoprof-stone-arora-courteau-cuillandre-2021" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">AutoProf</span></code> is the modern Python pipeline most directly comparable
+to ISOSTER in scope. Both tools target the same problem class
+(non-parametric elliptical isophote fitting on modern survey
+imaging, with a particular focus on the LSB regime), both are
+written in Python with C / vectorized kernels for the inner loops,
+both deploy on survey samples in the thousands, and both make
+explicit the LSB-regime failure modes the classical algorithm
+encounters and offer specific machinery for handling them. The
+comparison is therefore the most informative of the three for
+positioning ISOSTER’s design choices.</p>
+<p>The fundamental design difference is in <em>how</em> the LSB-regime
+failure modes are addressed. AutoProf adopts an <em>ML-style
+fit-stabilization</em> approach: a regularization scheme that smooths
+the per-SMA geometry estimates across radii using techniques
+adapted from the machine-learning literature on overparameterized
+regression. The smoothing operates in the post-iteration analysis
+step, taking the per-SMA fit outputs as input and producing
+regularized geometry profiles that are constrained to vary
+smoothly with SMA. The approach is global: the regularization
+strength is set by a single parameter and applies uniformly across
+the SMA range.</p>
+<p>ISOSTER’s LSB strategy (§1.4.3) is <em>local and explicit</em>: on each
+outward ring, each geometry update is damped according to how well
+that ring’s own data can measure the parameter. The damping is
+essentially zero in the high-<span class="math notranslate nohighlight">\(S/N\)</span> inner regime and substantial in
+the LSB tail, and its transition follows the noise of the data and
+not a chosen radius. It is set by a strength (<code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span></code>)
+and three tolerances (<code class="docutils literal notranslate"><span class="pre">outer_reg_tolerance</span></code>), all free of the
+image’s flux units. The automatic LSB lock layer
+(§1.4.3.2) adds a hard-threshold state-machine mechanism that
+freezes the geometry when the gradient diagnostics indicate the
+fit can no longer be trusted. Together the soft + hard pair is a
+designed-to-compose mechanism with no equivalent in AutoProf, but
+also no claim to be globally smoother than AutoProf’s
+regularization.</p>
+<p>The two approaches have different scientific philosophies. The
+ML-style approach in AutoProf treats the per-SMA fits as noisy
+samples of a smooth function and uses prior information about
+smoothness as the regularizer. The approach in
+ISOSTER treats the per-SMA fits one ring at a time and holds a
+ring near the previous one only to the extent that its own data
+cannot say otherwise; there is no global smoothness term and no
+reference geometry. Neither is uniformly better; they target different
+mental models of the underlying problem and produce different
+trade-offs on different galaxy classes. We anticipate the
+benchmark chapters will show that the two approaches agree to
+within their respective regularization strengths on the
+non-LSB-dominated subsamples and diverge most visibly on the
+deep-LSB-contaminated subsamples, where the failure mode the
+strategy is addressing actually fires.</p>
+<p>On axes that are not specific to the LSB strategy:</p>
+<ul class="simple">
+<li><p><strong>Variance-aware fitting.</strong> AutoProf has variance handling built
+into its pipeline as documented in Stone et al. 2021;
+AutoProf’s treatment differs in implementation detail from
+ISOSTER’s WLS formulation but achieves the analogous outcome of
+weighting per-pixel contributions by photon noise.</p></li>
+<li><p><strong>Harmonic coefficients.</strong> AutoProf’s native higher-order
+coefficients are raw amplitudes divided by twice the ring’s mean
+intensity, not by <span class="math notranslate nohighlight">\(a\,\lvert dI/da\rvert\)</span> as in the Bender form, and
+their angle basis (polar or eccentric anomaly) is chosen per run. They
+are therefore a different quantity from ISOSTER’s stored <span class="math notranslate nohighlight">\(a_n\)</span>, <span class="math notranslate nohighlight">\(b_n\)</span>;
+this was measured in Part A of the three-way comparison and is
+recorded in <code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code> (“Settled: the AutoProf
+harmonic scale differs”). The benchmark adapter keeps them under their
+own names and leaves the Bender columns empty for AutoProf, so
+AutoProf’s harmonics are excluded from published cross-tool
+comparisons (§1.4.6.2). This is a difference of reporting convention,
+not an algorithmic gap in AutoProf itself.</p></li>
+<li><p><strong>Multi-band joint free fit.</strong> AutoProf operates per-band and
+uses external forced-photometry workflows to cross bands. The
+joint multi-band free fit of §1.4.5 is novel relative to
+AutoProf.</p></li>
+<li><p><strong>Analysis subsystem.</strong> AutoProf has a substantial analysis
+subsystem accumulated over its longer deployment history,
+including slice-based alternative profiles, smooth axisymmetric
+model reconstruction, and decision-tree pipelining. ISOSTER’s
+analysis subsystem is more focused: 2-D model reconstruction
+from the converged harmonic decomposition, curve-of-growth
+attachment, and the QA plotting subsystem of §1.4.6.2. A user
+who needs AutoProf’s analysis features will find ISOSTER less
+complete on those axes.</p></li>
+<li><p><strong>LSB depth.</strong> AutoProf reports reaching surface brightnesses
+approximately 2 magnitudes per square arcsecond fainter than
+classical predecessors on the same imaging (Stone et al. 2021).
+ISOSTER’s LSB strategy is designed to reach comparable depths;
+the benchmark chapters quantify the actual comparison on the
+shared mock and real-galaxy samples.</p></li>
+</ul>
+<p>The honest summary is that AutoProf and ISOSTER are <em>parallel
+modern pipelines</em> that have made different design choices on
+several axes (LSB regularization philosophy, multi-band strategy,
+analysis-subsystem scope) and that overlap substantially on
+others (variance handling, single-band fitting on survey imaging).
+Users facing a choice between them should base the choice on
+which design philosophy matches the science target and on which
+analysis-subsystem features they need.</p>
+</section>
+<section id="feature-matrix">
+<span id="154-feature-matrix"></span><h2>§1.5.4 Feature matrix<a class="headerlink" href="#feature-matrix" title="Link to this heading">¶</a></h2>
+<p>The feature matrix below summarizes the comparison on the axes
+discussed above. Cells are marked
+<strong>✓</strong> (full support), <strong>(✓)</strong> (partial / different convention from
+ISOSTER), <strong>—</strong> (not provided), or <strong>n/a</strong> (not applicable to that
+tool’s scope). Some entries are short qualitative summaries rather
+than yes/no markers; the matrix is intended as a quick reference,
+not as a comprehensive specification.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Feature</p></th>
+<th class="head"><p>IRAF Ellipse/Isofit</p></th>
+<th class="head"><p>photutils.isophote</p></th>
+<th class="head"><p>AutoProf</p></th>
+<th class="head"><p>ISOSTER</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Position-angle sampling (φ)</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>Eccentric-anomaly sampling (ψ)</p></td>
+<td><p>✓ (Isofit)</p></td>
+<td><p>—</p></td>
+<td><p>(✓) basis chosen per run</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Post-hoc higher-order harmonics</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>ISOFIT-style joint harmonic fit (in-loop)</p></td>
+<td><p>(✓) original variant</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Variance-aware fitting (WLS)</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓ different formulation</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>Bender-normalized harmonic reporting</p></td>
+<td><p>(✓) one-sided gradient</p></td>
+<td><p>✓ one-sided gradient</p></td>
+<td><p>— divides by twice the ring mean</p></td>
+<td><p>✓ centred gradient (since 1.4.0)</p></td>
+</tr>
+<tr class="row-even"><td><p>Automatic LSB outer-region regularization</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>(✓) ML-style smoothing</p></td>
+<td><p>✓ noise-scaled step damping</p></td>
+</tr>
+<tr class="row-odd"><td><p>Automatic LSB geometry lock</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Multi-band joint free fit</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>Multi-band higher-harmonic modes (4 variants)</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Loose-validity per-band masking</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>Batch robustness primitives (retry / permissive)</p></td>
+<td><p>—</p></td>
+<td><p>(✓) limited</p></td>
+<td><p>(✓) via pipeline</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Single-object configuration with validation</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>(✓)</p></td>
+<td><p>✓ Pydantic</p></td>
+</tr>
+<tr class="row-odd"><td><p>Four-HDU FITS with CONFIG + META round-trip</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>ASDF serialization</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>QA plotting subsystem (single-tool)</p></td>
+<td><p>n/a</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Cross-tool QA comparison plots</p></td>
+<td><p>n/a</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>2-D model reconstruction from converged fit</p></td>
+<td><p>✓ (Cmodel)</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Curve-of-growth attachment</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>Smooth axisymmetric model</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+<td><p>(✓) via build_isoster_model</p></td>
+</tr>
+<tr class="row-even"><td><p>Slice-based alternative profiles</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+<td><p>—</p></td>
+</tr>
+<tr class="row-odd"><td><p>Decision-tree pipelining</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+<td><p>—</p></td>
+</tr>
+<tr class="row-even"><td><p>Native Python</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-odd"><td><p>Active maintenance</p></td>
+<td><p>—</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+</tr>
+<tr class="row-even"><td><p>Reference implementation</p></td>
+<td><p>✓ historical</p></td>
+<td><p>(✓)</p></td>
+<td><p>—</p></td>
+<td><p>—</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>How to read this table, and what it is not.</strong> The ISOSTER column is
+compiled from this repository and is checked against the code. The other
+three columns are <em>not</em>: they were compiled from the tools’ documentation
+and source as read during drafting, and they have not been re-verified
+against current releases, nor against the projects’ own descriptions of
+themselves. Two kinds of entry age especially badly. The “Active
+maintenance” row is a snapshot of release activity at the time of writing
+and will be wrong at some point without anything in this repository
+changing. And the detailed behavioural claims about AutoProf — its
+variance weighting, its harmonic basis and normalization — are our reading
+of another project’s implementation, which its authors are better placed
+to characterise than we are. Before publication these columns should be
+replaced by, or checked against, a source-based software review with
+versions and dates attached; treat them meanwhile as a rough orientation
+rather than as findings.</p>
+<p>A handful of cells deserve elaboration. The “(✓) different
+formulation” entry for AutoProf’s variance handling reflects that
+AutoProf does weight per-pixel contributions but through a
+mechanism that differs from ISOSTER’s explicit
+<span class="math notranslate nohighlight">\(\mathbf{W} = \mathrm{diag}(1/\sigma_i^2)\)</span> WLS construction; the
+two are operationally equivalent in the limit of well-behaved
+variance maps but differ in detail. The harmonic-reporting row
+records denominators, not quality: IRAF <code class="docutils literal notranslate"><span class="pre">ellipse</span></code> and <code class="docutils literal notranslate"><span class="pre">photutils</span></code>
+divide by their fit’s one-sided gradient, ISOSTER since 1.4.0 by a
+centred gradient on the reported ellipse (so its values are smaller
+than <code class="docutils literal notranslate"><span class="pre">photutils</span></code>’ by <code class="docutils literal notranslate"><span class="pre">grad</span> <span class="pre">/</span> <span class="pre">grad_harmonic</span></code>, a ratio that depends on
+the profile), and AutoProf by twice the ring’s mean intensity, a
+different quantity altogether (§1.4.6.2;
+<code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code>). AutoProf’s harmonics therefore stay
+out of published comparisons. The “(✓) Cmodel” entry under 2-D model
+reconstruction for IRAF reflects that <code class="docutils literal notranslate"><span class="pre">Cmodel</span></code> and ISOSTER’s
+<code class="docutils literal notranslate"><span class="pre">build_isoster_model</span></code> are functionally parallel; both produce a
+2-D model image from the converged isophote list.</p>
+<p>The matrix is not a quality-ranking. Several rows where ISOSTER
+shows ✓ and the other tools show — reflect features that are
+ISOSTER’s design contributions; several other rows where AutoProf
+shows ✓ and ISOSTER shows — reflect AutoProf’s longer-deployment
+analysis subsystem. The two pipelines have grown in different
+directions from a shared algorithmic core.</p>
+</section>
+<section id="closing-observations-on-the-comparison">
+<span id="155-closing-observations-on-the-comparison"></span><h2>§1.5.5 Closing observations on the comparison<a class="headerlink" href="#closing-observations-on-the-comparison" title="Link to this heading">¶</a></h2>
+<p>Three observations close this subsection.</p>
+<p>The first is that ISOSTER’s positioning is <em>not</em> “the
+replacement” for any of the three predecessors. The IRAF family
+remains the algorithmic reference and the historical canon.
+<code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code> remains the right choice for users in the
+Astropy ecosystem who do not need the §1.4 features. AutoProf
+remains the right choice for users whose science requires its
+specific analysis-subsystem features or whose LSB problem maps
+better onto the ML-style regularization philosophy. ISOSTER fills
+the niche of <em>modern Python pipeline with explicit configurable
+LSB-regime mechanisms, joint multi-band free fit, and Pydantic-
+validated configuration with round-trip reproducibility</em> — a
+niche that no existing tool covers in full.</p>
+<p>The second is that the comparison is <em>not stable in time</em>. Each of
+the three predecessors is maintained by an active community;
+features that ISOSTER currently provides may be added to one or
+more of them in future releases. The feature matrix should be
+read as a snapshot of the state at the time of this paper, not as
+a permanent characterization. We will update the matrix in
+subsequent revisions to reflect the moving state of the
+ecosystem.</p>
+<p>The third is that the comparison rests on a substantial body of
+<em>shared algorithmic ancestry</em>. All four tools implement the
+Jedrzejewski (1987) algorithm at their core; the differences are
+in the extensions, the implementation choices, and the
+operational machinery around that core. The benchmark chapters of
+this paper, which quantify the actual cross-tool comparison on
+shared datasets, will show that the four tools agree on the
+geometry and intensity outputs to within their respective
+configuration choices on a substantial fraction of galaxies, and
+diverge where the configuration choices and extensions become
+relevant. The §1.5 comparison maps the configuration-and-extension
+space; the benchmark chapters fill in the numbers.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.6-limitations-roadmap.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.6 Limitations and roadmap</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.4.6-diagnostics-qa.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.5 Comparison to existing tools</a><ul>
+<li><a class="reference internal" href="#vs-iraf-ellipse-isofit-cmodel-jedrzejewski-1987">§1.5.1 vs IRAF <code class="docutils literal notranslate"><span class="pre">Ellipse</span></code> / <code class="docutils literal notranslate"><span class="pre">Isofit</span></code> / <code class="docutils literal notranslate"><span class="pre">Cmodel</span></code> (Jedrzejewski 1987;</a></li>
+<li><a class="reference internal" href="#vs-photutils-isophote">§1.5.2 vs <code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code></a></li>
+<li><a class="reference internal" href="#vs-autoprof-stone-arora-courteau-cuillandre-2021">§1.5.3 vs AutoProf (Stone, Arora, Courteau &amp; Cuillandre 2021)</a></li>
+<li><a class="reference internal" href="#feature-matrix">§1.5.4 Feature matrix</a></li>
+<li><a class="reference internal" href="#closing-observations-on-the-comparison">§1.5.5 Closing observations on the comparison</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

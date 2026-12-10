@@ -1,0 +1,825 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.4.5 Multi-band joint free fit" href="1.4.5-multiband.html"><link rel="prev" title="§1.4.3 Low-surface-brightness outskirt strategy" href="1.4.3-lsb-outskirts.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.4.4 Robustness primitives for batch and survey pipelines - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="robustness-primitives-for-batch-and-survey-pipelines">
+<span id="144-robustness-primitives-for-batch-and-survey-pipelines"></span><h1>§1.4.4 Robustness primitives for batch and survey pipelines<a class="headerlink" href="#robustness-primitives-for-batch-and-survey-pipelines" title="Link to this heading">¶</a></h1>
+<p>The features described in §1.4.1 through §1.4.3 are <em>algorithmic</em>
+in the sense that they change what the fit computes. The features in
+the present subsection are <em>operational</em>: they do not change the
+algorithm itself but change how the algorithm reacts to data that
+violates one or more implicit assumptions — a corrupted starting
+geometry, a bad pixel in the middle of an early isophote, a galaxy
+that lies near an image edge, an unusually shallow gradient at
+<span class="math notranslate nohighlight">\(a_0\)</span>. None of these scenarios is rare in a survey-scale fit. On a
+sample of thousands of galaxies, the per-galaxy probability of an
+unrecoverable failure mode is what matters, and the fallback
+behaviour when the anchor isophote fails — return the central-pixel
+measurement and stop — leaves the affected galaxies with effectively
+no fit at all. We have not measured the rate at which that happens on
+a representative survey sample, and quote no figure for it; the
+campaigns of the benchmark chapters are where such a number would
+come from.</p>
+<p>The robustness primitives in this section address that failure mode.
+Each is independently a small change. The intent is to move the
+remaining failures toward genuine data pathology
+(catastrophic mask coverage, unmasked saturated companions, image
+edges within <span class="math notranslate nohighlight">\(a_0\)</span>) rather than algorithmic fragility. Two of the
+primitives are always on (gradient-SNR-aware damping and
+per-iteration step clipping, §1.4.4.4–§1.4.4.5) and the
+first-isophote retry is enabled with a small default budget; the
+rest are opt-in so existing single-galaxy workflows are largely
+unaffected. For survey pipelines the standard recommendation is to
+enable all of them.</p>
+<section id="first-isophote-retry">
+<span id="1441-first-isophote-retry"></span><h2>§1.4.4.1 First-isophote retry<a class="headerlink" href="#first-isophote-retry" title="Link to this heading">¶</a></h2>
+<p>When the anchor isophote at <span class="math notranslate nohighlight">\(a_0\)</span> fails to converge with an
+acceptable stop code, the classical algorithm has no recourse. The
+fit ends with the failed anchor (and at most the central pixel),
+and the survey pipeline loses the galaxy. The anchor failure can have many causes — <span class="math notranslate nohighlight">\(a_0\)</span>
+chosen too small relative to the galaxy structure, <span class="math notranslate nohighlight">\(a_0\)</span> chosen
+too large for the image size, the starting ellipticity or PA
+incompatible with the actual isophote shape at <span class="math notranslate nohighlight">\(a_0\)</span>, a bad pixel
+patch intersecting the trial ellipse — and many of them are
+recoverable by perturbing the starting conditions.</p>
+<p>ISOSTER exposes a configurable retry mechanism through the
+<code class="docutils literal notranslate"><span class="pre">max_retry_first_isophote</span></code> field (default <span class="math notranslate nohighlight">\(3\)</span>; <span class="math notranslate nohighlight">\(0\)</span> disables it).
+When the anchor fails, ISOSTER catches the failure
+and re-attempts the fit up to <span class="math notranslate nohighlight">\(K\)</span> additional times with perturbed
+starting conditions. The perturbation cycle through
+<span class="math notranslate nohighlight">\((a_0, \varepsilon_0, \mathrm{PA}_0)\)</span> space is deterministic: the
+first five attempts follow the fixed schedule
+<span class="math notranslate nohighlight">\((0.8\,a_0, \varepsilon, \mathrm{PA})\)</span>,
+<span class="math notranslate nohighlight">\((1.3\,a_0, \varepsilon, \mathrm{PA})\)</span>,
+<span class="math notranslate nohighlight">\((0.6\,a_0, 0.05, \mathrm{PA})\)</span>,
+<span class="math notranslate nohighlight">\((1.5\,a_0, \varepsilon, \mathrm{PA} + \pi/4)\)</span>,
+<span class="math notranslate nohighlight">\((0.5\,a_0, 0.05, \mathrm{PA} + \pi/2)\)</span>
+— that is, smaller and larger <span class="math notranslate nohighlight">\(a_0\)</span> first, then progressively
+near-circular ellipticity and rotated PA. Beyond five attempts an
+extended cycle continues with <span class="math notranslate nohighlight">\(a_0\)</span> factors <span class="math notranslate nohighlight">\((0.4, 0.7, 1.1, 1.6,
+2.0)\)</span>, alternating the near-circular <span class="math notranslate nohighlight">\(\varepsilon = 0.05\)</span> and
+stepping PA by <span class="math notranslate nohighlight">\(\pi/6\)</span> per attempt. The schedule is designed to
+explore both larger and smaller
+<span class="math notranslate nohighlight">\(a_0\)</span>, both higher and lower ellipticity, and both rotation
+directions so that an anchor failure caused by any one bad guess
+is likely to be cured by one of the perturbations.</p>
+<p>Two output fields document the retry trail. The boolean
+<code class="docutils literal notranslate"><span class="pre">first_isophote_failure</span></code> is set on the top-level results dictionary
+only when the anchor <em>and</em> every retry, probe and rescue attempt failed —
+a successful retry leaves it unset. The list
+<code class="docutils literal notranslate"><span class="pre">first_isophote_retry_log</span></code> is
+populated only when retries actually ran; each entry is a small
+dictionary recording the attempted <span class="math notranslate nohighlight">\((a_0, \varepsilon_0,
+\mathrm{PA}_0)\)</span> and the resulting stop code. The log is useful for
+post-mortem analysis on the rare galaxy where even the retry
+mechanism fails: it indicates which corner of the perturbation
+space the algorithm explored before giving up.</p>
+<p>A companion field, <code class="docutils literal notranslate"><span class="pre">first_isophote_fail_count</span></code> (default <span class="math notranslate nohighlight">\(3\)</span>),
+controls a last-resort probe. If the anchor and all retries failed,
+ISOSTER probes the next
+<span class="math notranslate nohighlight">\(N - 1\)</span> growth steps outward with the original starting geometry;
+if one of them converges it becomes the anchor. Only when the
+anchor, those probes <em>and</em> the moment rescue described next all fail
+does ISOSTER emit a <code class="docutils literal notranslate"><span class="pre">FIRST_FEW_ISOPHOTE_FAILURE</span></code> warning and set
+<code class="docutils literal notranslate"><span class="pre">first_isophote_failure</span></code>. The probe loop is never entered when the
+anchor itself converged, so the warning cannot fire on a fit whose
+anchor succeeded.</p>
+<p>Since 1.6.0 a last step follows the probes: a <strong>moment rescue</strong>.
+The perturbation schedule cannot help a very flat galaxy. Without a
+variance map the gradient error is the scatter of the ring’s own
+samples, and on a trial ellipse much rounder than the galaxy that
+scatter is the galaxy crossing the ring rather than noise, so the
+gradient test fails on every perturbed start that is still round. The
+rescue refits the first ring at <span class="math notranslate nohighlight">\(a_0\)</span>, and then at <span class="math notranslate nohighlight">\(2a_0\)</span>, from the
+ellipticity and position angle of the image’s second moments: the
+moments of the region around the starting centre that is brighter
+than the brightest tenth of a circle of radius <span class="math notranslate nohighlight">\(a\)</span>, the circle’s
+brightest samples being its crossings of the major axis. Masked and
+non-finite pixels are left out of the moments. Each attempt joins
+<code class="docutils literal notranslate"><span class="pre">first_isophote_retry_log</span></code> with <code class="docutils literal notranslate"><span class="pre">method=&quot;second_moments&quot;</span></code>, and a
+success sets <code class="docutils literal notranslate"><span class="pre">first_isophote_moment_rescue</span></code> and emits a
+<code class="docutils literal notranslate"><span class="pre">FIRST_ISOPHOTE_MOMENT_RESCUE</span></code> warning. The rescue runs only where
+the fit would otherwise have returned nothing, so every fit that
+succeeds without it is unchanged; it shares the switch of the
+retries (<code class="docutils literal notranslate"><span class="pre">max_retry_first_isophote</span> <span class="pre">=</span> <span class="pre">0</span></code> turns both off). On 288
+synthetic galaxies of ellipticity 0.6–0.95 fitted without a variance
+map, first-ring failures fell from 208 to 0 and good fits rose from
+77 to 284; on eight real edge-on disks failures fell from four to
+zero and on the 20 flattest SGA-2020 galaxies of the local sample
+from three to zero, and 240 normal galaxies were fitted identically
+ring for ring. The multi-band driver takes the moments from the
+reference band; on a two-band version of the synthetic set its
+failures fell from 165 to 0. The study behind it, with the mechanism
+and the options that were not adopted, is the research record
+<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-04-edge-on-isophotes.md</span></code>.</p>
+<p>A reasonable batch setting is <code class="docutils literal notranslate"><span class="pre">max_retry_first_isophote</span> <span class="pre">=</span> <span class="pre">5</span></code>. It
+reaches the near-circular and rotated-PA corners of the schedule,
+which are the ones that address a bad initial-geometry guess, while
+bounding the worst-case wall time per galaxy at a small multiple of
+the typical single-fit cost. What fraction of anchor failures it
+actually recovers has not been measured, and the demonstration that
+would measure it — a panel of failure-mode SGA-2020 galaxies — has not
+been performed. Two bounds on the
+schedule are worth knowing. Each perturbed <span class="math notranslate nohighlight">\(a_0\)</span> is clamped to at
+least one pixel and each perturbed ellipticity to <span class="math notranslate nohighlight">\([0, 0.99]\)</span>, so an
+aggressive factor cannot generate a degenerate trial geometry. And
+the schedule is finite: it contains ten entries, five fixed plus
+five extended, so although the config field accepts values up to
+<span class="math notranslate nohighlight">\(20\)</span>, anything above <span class="math notranslate nohighlight">\(10\)</span> requests attempts that do not exist and
+yields ten. There is no randomised continuation beyond the
+schedule — the retry sequence is fully deterministic, which is what
+makes a failed galaxy’s <code class="docutils literal notranslate"><span class="pre">first_isophote_retry_log</span></code> reproducible.</p>
+</section>
+<section id="permissive-geometry-propagation">
+<span id="1442-permissive-geometry-propagation"></span><h2>§1.4.4.2 Permissive geometry propagation<a class="headerlink" href="#permissive-geometry-propagation" title="Link to this heading">¶</a></h2>
+<p>The classical algorithm propagates the <em>converged</em> geometry of
+isophote <span class="math notranslate nohighlight">\(k\)</span> as the starting geometry of isophote <span class="math notranslate nohighlight">\(k + 1\)</span>. When
+isophote <span class="math notranslate nohighlight">\(k\)</span> fails to converge — gradient failure, too few sample
+points, sigma-clipping anomaly — the algorithm has no propagated
+geometry to use, and isophote <span class="math notranslate nohighlight">\(k + 1\)</span> has to be initialized from
+either the original anchor geometry or a fallback. In either case
+the propagation chain is broken at isophote <span class="math notranslate nohighlight">\(k\)</span>, and a
+single-isophote failure can cascade: <span class="math notranslate nohighlight">\(k + 1\)</span> has worse starting
+conditions than it would have had, fails more easily, and the
+failure can poison <span class="math notranslate nohighlight">\(k + 2\)</span> in turn.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">permissive_geometry</span> <span class="pre">=</span> <span class="pre">True</span></code> flag (default <code class="docutils literal notranslate"><span class="pre">False</span></code>) changes the
+propagation rule to use the <em>latest fitted geometry</em> even when the
+fit was not acceptable. The fit-loop bookkeeping that tracks the
+best-so-far geometry for the stop-code-<span class="math notranslate nohighlight">\(2\)</span> fallback (§1.1) is
+repurposed here: if isophote <span class="math notranslate nohighlight">\(k\)</span>’s converged result is
+unacceptable, the propagated geometry for isophote <span class="math notranslate nohighlight">\(k + 1\)</span> is the
+best-iteration geometry from <span class="math notranslate nohighlight">\(k\)</span>’s fit attempt, with its associated
+<span class="math notranslate nohighlight">\(|a_\max|\)</span> and stop code carried separately. The next isophote
+therefore starts from the closest-to-converged geometry the
+previous attempt reached, which is usually much better than the
+anchor geometry <span class="math notranslate nohighlight">\(k - j\)</span> steps removed.</p>
+<p>The flag’s name reflects the policy: ISOSTER becomes permissive
+about which iteration’s geometry counts as “propagated”. The
+classical strict policy (“only propagate from accepted stop codes”)
+is preserved as the default for the same backwards-compatibility
+reason as the rest of §1.4.4. For survey pipelines the cost of the
+permissive policy is negligible — there is no extra computation —
+and the gain is a substantially shorter failure cascade. The flag
+has one further effect inside the per-isophote fit: when the
+gradient error is unavailable, the gradient-quality check is skipped
+instead of counting as a strike, so fewer outward rings end with
+stop code <span class="math notranslate nohighlight">\(-1\)</span>.</p>
+</section>
+<section id="adaptive-integration">
+<span id="1443-adaptive-integration"></span><h2>§1.4.4.3 Adaptive integration<a class="headerlink" href="#adaptive-integration" title="Link to this heading">¶</a></h2>
+<p>The <code class="docutils literal notranslate"><span class="pre">integrator</span></code> config field selects the estimator used to reduce a
+ring of samples to a single number. Its most visible effect is on
+the intensity reported in the output dictionary’s <code class="docutils literal notranslate"><span class="pre">intens</span></code> field,
+but its scope is wider than that and worth stating up front: the
+same choice is passed to the gradient computation, so it also
+governs how the two ring statistics whose difference forms
+<span class="math notranslate nohighlight">\(dI/da\)</span> are located, and therefore which variance formula their
+uncertainty uses (§1.4.2.2). Switching to the median changes the
+gradient, and through the gradient the geometry updates and the
+<code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> gate — not only a reported column.
+The classical algorithm reports the mean of the ring’s samples after
+clipping (ISOSTER since 1.6.0; the harmonic-fit intercept <span class="math notranslate nohighlight">\(I_0\)</span>
+before, which equals it on a complete ring). The mean is the maximum-likelihood estimate of the average
+intensity along the ellipse under Gaussian noise; it is the right
+choice in the high-<span class="math notranslate nohighlight">\(S/N\)</span> regime where the residual distribution is
+approximately Gaussian.</p>
+<p>In the LSB regime the residual distribution is often <em>not</em>
+Gaussian. Faint companions, scattered light, and small unmasked
+defects produce asymmetric tails in the per-sample intensity
+distribution; the mean is sensitive to those tails while the
+median is not. The classical fix is to switch the integrator to
+<code class="docutils literal notranslate"><span class="pre">'median'</span></code> globally, which is correct in the LSB regime but loses
+a small amount of precision in the inner region where the mean is
+unbiased.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">'adaptive'</span></code> integrator combines the two. When the user supplies
+<code class="docutils literal notranslate"><span class="pre">integrator='adaptive'</span></code> together with a transition SMA in the
+<code class="docutils literal notranslate"><span class="pre">lsb_sma_threshold</span></code> field, ISOSTER uses the mean of the clipped
+samples (since 1.6.0; the harmonic fit’s constant term before) for
+isophotes with <span class="math notranslate nohighlight">\(a \le a_\mathrm{thresh}\)</span> and the median for
+isophotes with <span class="math notranslate nohighlight">\(a &gt; a_\mathrm{thresh}\)</span>. The cross-parameter
+validator rejects <code class="docutils literal notranslate"><span class="pre">integrator='adaptive'</span></code> without
+<code class="docutils literal notranslate"><span class="pre">lsb_sma_threshold</span></code>, forcing the user to make a deliberate choice
+of where the transition should be. Template-based forced photometry
+does not implement the switch: it treats <code class="docutils literal notranslate"><span class="pre">'adaptive'</span></code> as the mean,
+and it also ignores <code class="docutils literal notranslate"><span class="pre">sclip_low</span></code> / <code class="docutils literal notranslate"><span class="pre">sclip_high</span></code> (using the symmetric
+<code class="docutils literal notranslate"><span class="pre">sclip</span></code>) and the <code class="docutils literal notranslate"><span class="pre">fflag</span></code> limit.</p>
+<p>A natural pairing is <code class="docutils literal notranslate"><span class="pre">integrator='adaptive'</span></code> with
+<code class="docutils literal notranslate"><span class="pre">lsb_sma_threshold</span></code> placed where the profile actually enters the
+noise-dominated regime for the galaxy and imaging at hand — for
+instance where the surface brightness approaches the sky level, or
+where the gradient SNR falls toward the <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> gate. A fraction
+of <span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span> is a convenient stand-in but not a
+recommendation: <span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span> is a user-chosen fitting limit, not
+a property of the galaxy, so tying the integrator transition to it
+couples an estimator choice to an unrelated setting. The automatic LSB lock (§1.4.3) also
+takes a per-axis integrator switch through <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_integrator</span></code>
+(default <code class="docutils literal notranslate"><span class="pre">'median'</span></code>); when both <code class="docutils literal notranslate"><span class="pre">'adaptive'</span></code> integration and the
+auto-lock are active, the locked clone overrides the adaptive
+integrator with its own setting for the locked tail.</p>
+</section>
+<section id="gradient-snr-aware-damping">
+<span id="1444-gradient-snr-aware-damping"></span><h2>§1.4.4.4 Gradient-SNR-aware damping<a class="headerlink" href="#gradient-snr-aware-damping" title="Link to this heading">¶</a></h2>
+<p>The per-iteration geometry update is multiplied by a damping
+factor <code class="docutils literal notranslate"><span class="pre">geometry_damping</span></code> (default <span class="math notranslate nohighlight">\(0.7\)</span>) before being applied,
+which limits the per-step displacement and prevents the iteration
+from overshooting the converged geometry. This is a static damping:
+the same factor is used on every iteration of every isophote.</p>
+<p>In the LSB regime the radial gradient <span class="math notranslate nohighlight">\(dI/da\)</span> that enters the
+geometry-update conversion (§1.1) has a small absolute value and a
+large fractional uncertainty <span class="math notranslate nohighlight">\(\sigma_{dI/da} / |dI/da|\)</span>. The
+geometry-update step is proportional to <span class="math notranslate nohighlight">\(|a_\max| / |dI/da|\)</span>, so
+small fractional gradient errors translate to large absolute
+geometry corrections in that regime. The static damping factor
+<span class="math notranslate nohighlight">\(0.7\)</span> provides only a small safety margin against this dynamic
+range expansion.</p>
+<p>ISOSTER applies an additional <em>gradient-SNR-aware</em> damping factor
+when the local gradient SNR</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathrm{SNR}_\mathrm{grad}
+= \frac{\left|\widehat{dI/da}\right|}{\sigma_{dI/da}}\]</div>
+</div>
+<p>falls below a threshold (internally set to <span class="math notranslate nohighlight">\(3\)</span>). The geometry-update
+damping is then multiplied by an additional factor
+<span class="math notranslate nohighlight">\(\mathrm{clip}(\mathrm{SNR}_\mathrm{grad} / 3,\ 0.1,\ 1)\)</span> — linear
+in the gradient SNR with a floor of <span class="math notranslate nohighlight">\(0.1\)</span> — so that the
+iteration step shrinks in proportion to the gradient
+informativeness without ever vanishing entirely. The mechanism is
+purely defensive: it does not
+prevent the iteration from converging in the high-<span class="math notranslate nohighlight">\(S/N\)</span> regime
+(where <span class="math notranslate nohighlight">\(\mathrm{SNR}_\mathrm{grad} \gg 3\)</span> and the additional factor
+is essentially <span class="math notranslate nohighlight">\(1\)</span>), and it bounds the iteration step in the
+low-<span class="math notranslate nohighlight">\(S/N\)</span> regime by an amount that matches the noise level of the
+gradient itself.</p>
+<p>There is no config flag to disable the mechanism, because the
+alternative — uniform damping regardless of gradient informativeness
+— is strictly worse in the LSB regime and exactly equivalent in the
+high-<span class="math notranslate nohighlight">\(S/N\)</span> regime.</p>
+<p>It is not, however, unconditional, and the condition deserves
+naming because it bites in exactly the regime the mechanism targets.
+The extra damping is applied only when a gradient <em>uncertainty</em> is
+available; when <span class="math notranslate nohighlight">\(\sigma_{dI/da}\)</span> is unavailable the static
+<code class="docutils literal notranslate"><span class="pre">geometry_damping</span></code> alone is used. Unavailability is not a rare
+edge case. ISOSTER reports the gradient error as unavailable
+whenever a ring’s variance is non-finite, and — more importantly —
+whenever the gradient estimate itself has been rejected as anomalous
+and replaced by a fraction of the value from the previous iteration
+of the same isophote. That
+substitution is a real gradient measurement being discarded, so
+declining to attach an uncertainty to the surrogate is the honest
+choice; but it means the SNR-aware damping switches off at precisely
+the isophotes whose gradients were bad enough to need replacing. The
+hard step caps of §1.4.4.5 are the defence that remains active
+there, which is part of why they are on by default rather than
+opt-in.</p>
+</section>
+<section id="per-iteration-step-clipping">
+<span id="1445-per-iteration-step-clipping"></span><h2>§1.4.4.5 Per-iteration step clipping<a class="headerlink" href="#per-iteration-step-clipping" title="Link to this heading">¶</a></h2>
+<p>A complementary defence against runaway iteration steps operates
+through <em>hard caps</em> on the per-iteration geometry change. Three
+configuration fields set these caps:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">clip_max_shift</span></code> (default <span class="math notranslate nohighlight">\(5.0\,\mathrm{px}\)</span>): maximum allowed
+centre shift per iteration.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">clip_max_pa</span></code> (default <span class="math notranslate nohighlight">\(0.5\,\mathrm{rad} \approx 29^\circ\)</span>):
+maximum allowed PA change per iteration.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">clip_max_eps</span></code> (default <span class="math notranslate nohighlight">\(0.1\)</span>): maximum allowed ellipticity
+change per iteration.</p></li>
+</ul>
+<p>After the gradient-SNR-aware damping has been applied, each
+proposed update is clipped to lie within the corresponding hard
+cap. The clip is <em>direction-preserving</em>: a proposed shift of
+<span class="math notranslate nohighlight">\((8\,\mathrm{px}, 0)\)</span> becomes <span class="math notranslate nohighlight">\((5\,\mathrm{px}, 0)\)</span> rather than
+<span class="math notranslate nohighlight">\((5\,\mathrm{px}, 5\,\mathrm{px})\)</span>, so the iteration moves in the
+direction the harmonic decomposition prescribes but no further than
+the cap permits per step.</p>
+<p>The centre cap is not a flat five pixels in both update modes. Under
+the default <code class="docutils literal notranslate"><span class="pre">'largest'</span></code> mode, which moves one coordinate per
+iteration, the scalar displacement is clipped at <code class="docutils literal notranslate"><span class="pre">clip_max_shift</span></code>
+directly. Under <code class="docutils literal notranslate"><span class="pre">geometry_update_mode='simultaneous'</span></code>, which moves
+both centre axes at once, the <em>vector</em> shift is rescaled to a length
+of at most <span class="math notranslate nohighlight">\(\max(\mathtt{clip\_max\_shift},\ 0.05\,a)\)</span> — a
+radius-scaled floor. The reason is that a fixed five-pixel cap is a
+severe constraint on an isophote at <span class="math notranslate nohighlight">\(a = 300\,\mathrm{px}\)</span>, where it
+amounts to <span class="math notranslate nohighlight">\(1.7\%\)</span> of the semi-major axis and can effectively freeze
+the outer geometry; scaling the floor with radius keeps the cap
+meaningful as a <em>runaway</em> guard at all radii instead of becoming a
+de facto geometry lock in the outskirts. The two modes therefore
+apply the same field with different semantics, which is worth
+knowing before comparing their outputs.</p>
+<p>The defaults are conservative — wide enough that the cap is
+inactive in normal fits, but tight enough to bound the worst-case
+single-iteration excursion. The mechanism’s purpose is not to
+constrain the converged geometry (which is determined by the
+iteration as a whole, not by any single step) but to prevent
+catastrophic single-iteration excursions in pathological inputs:
+a defect band crossing the trial ellipse can produce an enormous
+spurious harmonic amplitude, which without clipping would be
+converted by the small-gradient denominator into an enormous
+geometry update, which would then cause the next iteration to
+sample a completely different region of the image and produce
+further pathological behaviour. The clip caps stop the cascade at
+its first step.</p>
+<p>Each field accepts <code class="docutils literal notranslate"><span class="pre">None</span></code> to disable that particular cap. The
+classical algorithm corresponds to all three set to <code class="docutils literal notranslate"><span class="pre">None</span></code>; the
+default ISOSTER values are the conservative caps described above.
+The <code class="docutils literal notranslate"><span class="pre">'simultaneous'</span></code> value of <code class="docutils literal notranslate"><span class="pre">geometry_update_mode</span></code> pairs naturally
+with somewhat smaller caps because all four parameters are updated
+each iteration; the <code class="docutils literal notranslate"><span class="pre">'largest'</span></code> default mode only updates one
+parameter per iteration and so the default caps are well-suited.</p>
+</section>
+<section id="background-noise-convergence-floor">
+<span id="1446-background-noise-convergence-floor"></span><h2>§1.4.4.6 Background-noise convergence floor<a class="headerlink" href="#background-noise-convergence-floor" title="Link to this heading">¶</a></h2>
+<p>The convergence criterion of §1.1, <span class="math notranslate nohighlight">\(|a_\max| &lt; c \cdot S(a) \cdot
+\sigma_\mathrm{eff}\)</span> (with <span class="math notranslate nohighlight">\(S(a)\)</span> the convergence-scale factor of
+§1.1), uses the effective standard deviation
+<span class="math notranslate nohighlight">\(\sigma_\mathrm{eff} = \max(\sigma_\mathrm{res}, \sigma_\mathrm{bg})\)</span>
+where <span class="math notranslate nohighlight">\(\sigma_\mathrm{res}\)</span> is the harmonic-fit residual RMS and
+<span class="math notranslate nohighlight">\(\sigma_\mathrm{bg}\)</span> is the user-supplied background noise level per
+pixel. The background floor is delivered through the <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> config
+field (default <code class="docutils literal notranslate"><span class="pre">None</span></code>, i.e. disabled, so <span class="math notranslate nohighlight">\(\sigma_\mathrm{eff} =
+\sigma_\mathrm{res}\)</span>).</p>
+<p>Both sides of the maximum are a per-sample noise. Interpolated samples
+average neighbouring pixels, so <span class="math notranslate nohighlight">\(\sigma_\mathrm{res}\)</span> of a
+noise-dominated ring sits below the pixel noise, and a threshold
+scaled by it asks the fit to resolve asymmetries the noise cannot
+carry. Until 1.6.0 the floor was <span class="math notranslate nohighlight">\(\sigma_\mathrm{bg}/\sqrt{N}\)</span>, the
+error of a ring mean, which a per-sample scatter of <span class="math notranslate nohighlight">\(N \ge 64\)</span>
+samples does not fall below: on the mocks of
+<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u3/f_sigma_bg_floor.py</span></code> (Sersic,
+pixel noise 1, <code class="docutils literal notranslate"><span class="pre">sigma_bg</span> <span class="pre">=</span> <span class="pre">1</span></code>) the old floor changed nothing
+outside the brightest rings (mean iterations 7.87 against 7.79
+there; review C20). With the per-sample floor, rings with
+a signal to noise per pixel above 3 took 7.47 iterations on average
+against 7.87 with the same geometry (median ellipticity error 0.0067 in
+both); between 0.3 and 3 the ellipticity error was 0.0091 against 0.0090
+and the centre offset 0.925 px against 0.892 px; below 0.3 the
+ellipticity error went from 0.0125 to 0.0099 and the intensity error
+from 0.3528 to 0.3189 of the truth (36 rings). The floor therefore
+saves iterations and does not degrade the geometry.</p>
+<p>Without a variance map the same value floors the noise behind every
+error: <span class="math notranslate nohighlight">\(\sigma_\mathrm{bg}^2\)</span> on the residual variance that scales the
+geometry errors, and <span class="math notranslate nohighlight">\(\sigma_\mathrm{bg}\)</span> on the scatter in
+<code class="docutils literal notranslate"><span class="pre">intens_err</span></code> (single-band and multi-band alike since 1.6.0). On the
+same mocks, with the geometry fixed at the truth, the spread of the
+reported intensity over 150 noise draws was 1.78 times the median
+reported <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> without the floor and 1.39 times with it (cubic
+reads; bilinear 1.96 and 1.12). The remaining excess under cubic reads
+comes from neighbouring samples sharing pixels.</p>
+<p>It is worth being careful about how strong a statement this is. The
+floor is an <em>operational heuristic</em>, not a proof that a smaller
+residual is physically impossible. Nothing forbids a particular
+ring’s post-fit residual from landing below the background noise
+scale: <span class="math notranslate nohighlight">\(\sigma_\mathrm{res}\)</span> is an estimate from a finite sample and
+fluctuates, and the five fitted parameters remove real degrees of
+freedom from it. What the floor asserts is only that ISOSTER should
+not <em>act</em> on such a value by tightening its convergence demand,
+because doing so trades a real risk (overfitting noise) against no
+real gain. Read as a statement about the algorithm’s behaviour it is
+sound; read as a statement about the data it would be wrong.</p>
+<p>When a variance map is supplied (§1.4.2), the WLS intensity error
+already encodes the per-pixel photon noise directly, and the
+<code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> field is typically left at its
+default. The <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> parameter is most useful in the
+no-variance-map OLS workflow on imaging where the sky noise is
+well-characterized externally (typical of surveys with documented
+sky-brightness models). The value to use is the sky noise of the
+image being fitted, in the image’s own intensity units, and it should
+be measured — from blank-sky regions of the frame, or from the
+survey’s own noise model — rather than taken from a table. We do not
+quote a per-survey default, because the correct value depends on
+coadd depth, the units the caller’s image is in, and the sky
+subtraction already applied.</p>
+</section>
+<section id="composition-and-defaults">
+<span id="1447-composition-and-defaults"></span><h2>§1.4.4.7 Composition and defaults<a class="headerlink" href="#composition-and-defaults" title="Link to this heading">¶</a></h2>
+<p>Each of the six primitives is independently configurable. Most
+defaults reproduce the classical algorithm, with two deliberate
+exceptions noted above: the first-isophote retry is enabled with a
+budget of three attempts, and gradient-SNR damping and step
+clipping are always on (their floors are loose enough to be
+inactive in normal fits). For most science use cases on small
+samples — a single
+target galaxy, a small panel of nearby objects — the defaults are
+the right choice and none of the primitives needs to be touched.</p>
+<p>For survey pipelines, a reasonable starting point enables the
+primitives whose cost is bounded and whose failure mode is benign.
+This is a suggested configuration, not a named preset: ISOSTER
+ships no <code class="docutils literal notranslate"><span class="pre">survey</span></code> profile, and the values below are a starting point
+to be tuned against a pilot sample rather than defaults validated
+across surveys. In particular <code class="docutils literal notranslate"><span class="pre">lsb_sma_threshold</span></code> is
+galaxy-and-survey dependent and the value shown is illustrative
+only.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">maxsma</span><span class="o">=</span><span class="mf">200.0</span><span class="p">,</span>
+    <span class="c1"># Operations-grade robustness</span>
+    <span class="n">max_retry_first_isophote</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+    <span class="n">permissive_geometry</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">integrator</span><span class="o">=</span><span class="s2">&quot;adaptive&quot;</span><span class="p">,</span>
+    <span class="n">lsb_sma_threshold</span><span class="o">=</span><span class="mf">80.0</span><span class="p">,</span>   <span class="c1"># illustrative; tune per survey</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The two primitives that are <em>always on</em> — gradient-SNR-aware
+damping and per-iteration step clipping — do not appear in the
+preset because their conservative defaults are already appropriate;
+they would only need to be tightened on a pipeline where step
+clipping is biting genuine large-step iterations (rare).</p>
+<p>The composability story for the robustness primitives is identical
+to that of every other ISOSTER feature: each primitive operates on
+a different layer of the fit (anchor retry at the image level,
+permissive geometry at the inter-isophote propagation level,
+adaptive integration at the per-isophote output, gradient-SNR
+damping at the per-iteration update, step clipping at the
+per-iteration cap, <span class="math notranslate nohighlight">\(\sigma_\mathrm{bg}\)</span> at the convergence test),
+and none of them shares mutable state with any other. Enabling all
+of them simultaneously is the suggested survey-pipeline starting
+point above; selectively enabling a subset (e.g. only
+<code class="docutils literal notranslate"><span class="pre">max_retry_first_isophote</span></code> on a small panel where the user happens
+to be running into anchor failures) is also fully supported.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.4.5-multiband.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.4.5 Multi-band joint free fit</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.4.3-lsb-outskirts.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.4.3 Low-surface-brightness outskirt strategy</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.4.4 Robustness primitives for batch and survey pipelines</a><ul>
+<li><a class="reference internal" href="#first-isophote-retry">§1.4.4.1 First-isophote retry</a></li>
+<li><a class="reference internal" href="#permissive-geometry-propagation">§1.4.4.2 Permissive geometry propagation</a></li>
+<li><a class="reference internal" href="#adaptive-integration">§1.4.4.3 Adaptive integration</a></li>
+<li><a class="reference internal" href="#gradient-snr-aware-damping">§1.4.4.4 Gradient-SNR-aware damping</a></li>
+<li><a class="reference internal" href="#per-iteration-step-clipping">§1.4.4.5 Per-iteration step clipping</a></li>
+<li><a class="reference internal" href="#background-noise-convergence-floor">§1.4.4.6 Background-noise convergence floor</a></li>
+<li><a class="reference internal" href="#composition-and-defaults">§1.4.4.7 Composition and defaults</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

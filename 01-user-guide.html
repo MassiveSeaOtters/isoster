@@ -1,0 +1,1642 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Configuration Reference" href="02-configuration-reference.html"><link rel="prev" title="ISOSTER Technical Specification" href="SPEC.html">
+        <link rel="prefetch" href="_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>ISOSTER User Guide - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="SPEC.html">Specification</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="isoster-user-guide">
+<h1>ISOSTER User Guide<a class="headerlink" href="#isoster-user-guide" title="Link to this heading">¶</a></h1>
+<p>This guide covers installation, configuration, common workflows, and stop-code interpretation.</p>
+<section id="installation">
+<h2>Installation<a class="headerlink" href="#installation" title="Link to this heading">¶</a></h2>
+<p>Use <code class="docutils literal notranslate"><span class="pre">uv</span></code> for environment and dependency workflow in this repository.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>sync<span class="w"> </span>--extra<span class="w"> </span>dev<span class="w"> </span>--extra<span class="w"> </span>docs
+uv<span class="w"> </span>run<span class="w"> </span>isoster<span class="w"> </span>--help
+</pre></div>
+</div>
+<section id="speed-and-numba">
+<h3>Speed and numba<a class="headerlink" href="#speed-and-numba" title="Link to this heading">¶</a></h3>
+<p>Since 1.4.1 each iteration of a ring fit is one compiled routine, which made the default fit
+about twice as fast (median time ratio 0.51 against 1.4.0, speed review record). It needs numba,
+a core dependency since that release; where numba cannot be imported, or with
+<code class="docutils literal notranslate"><span class="pre">NUMBA_DISABLE_JIT=1</span></code>, the fit still runs, more slowly: 3.58 times the time per fit in steady
+state on the compact timing fixture of the technical chapter (isoster 1.7.0, §1.6.5, which also
+gives the compilation cost and the number of fits at which the fallback stops paying off). The fast path
+needs a boolean mask (or none); since 1.6.0 <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> converts an integer or float mask itself
+(non-zero = bad), so only a direct call of <code class="docutils literal notranslate"><span class="pre">fit_isophote</span></code> needs <code class="docutils literal notranslate"><span class="pre">mask.astype(bool)</span></code>. With
+<code class="docutils literal notranslate"><span class="pre">sampling_interpolation=&quot;bilinear&quot;</span></code> it also needs a float64 image in the machine’s own byte
+order (<code class="docutils literal notranslate"><span class="pre">image.astype(np.float64)</span></code> for float32 data or an array read straight from a FITS file);
+the default cubic read takes any image. With and without numba the fit keeps the same samples and
+clips them by the same rule, but solves the ring’s linear fit in a different order, so the two
+agree to rounding (about 1e-13 of the reported errors) on rings that converge, not bit for bit.
+A ring that never converges (stop code 2, or a gradient failure) amplifies that difference: it
+can report a quite different value with and without numba, and so can the rings fitted after
+it from its geometry. On a half-masked test image the first such ring (sma 4.24, stop code 2
+after 50 iterations) read 486.34 with numba and 485.28 without, and a ring at sma 1.35 read
+696.5680 with numba, 696.5295 without, and 696.5436 with numba on the image multiplied by
+1 + 1e-13 (<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u7/fix8/</span></code>). Set <code class="docutils literal notranslate"><span class="pre">NUMBA_DISABLE_JIT=1</span></code> to reproduce the
+no-numba numbers.</p>
+<p>The multi-band fit has the same kind of compiled iteration since 1.5.1; a joint fit of two or
+three bands is now faster than fitting the bands separately (about half the time for g, r, z
+since 1.5.2). It applies with one mask, per-band masks and, since 1.5.3, <code class="docutils literal notranslate"><span class="pre">loose_validity=True</span></code>.
+See <code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code>, “Joint fit against separate single-band fits”.</p>
+</section>
+</section>
+<section id="what-changes-in-1-7-0">
+<span id="what-changes-in-170"></span><h2>What changes in 1.7.0<a class="headerlink" href="#what-changes-in-1-7-0" title="Link to this heading">¶</a></h2>
+<p>Release 1.7.0 changes multi-band fits only; single-band fits are unchanged.</p>
+<ul class="simple">
+<li><p><strong>Multi-band fits no longer depend on each band’s flux units.</strong> Up to 1.6.0, multiplying one
+band’s image by a constant moved the joint geometry (on five two-band mocks by up to 8.01e-02
+in ellipticity and 6.89 px in centre without variance maps, 2.81e-02 and 5.49 px with them).
+<code class="docutils literal notranslate"><span class="pre">fit_image_multiband</span></code> now divides each band by its own noise before the fit and multiplies
+the columns in that band’s flux units back afterwards (<code class="docutils literal notranslate"><span class="pre">band_noise_normalization=True</span></code>,
+the default). The noise comes from the variance map when given, else from the image (a
+robust estimate from differences of pixels two apart), or from the new <code class="docutils literal notranslate"><span class="pre">band_noise</span></code>
+option; the result records it in <code class="docutils literal notranslate"><span class="pre">band_noise_scales</span></code> and <code class="docutils literal notranslate"><span class="pre">band_noise_sources</span></code>, which are
+saved to FITS and ASDF. Without variance maps the bands are now weighted by the
+signal-to-noise of their gradients, as with maps: where the bands’ noise differs, the fit
+without maps is now as accurate as the fit with them. <code class="docutils literal notranslate"><span class="pre">band_noise_normalization=False</span></code>
+reproduces 1.6.0 exactly; it is a temporary switch. See
+<a class="reference internal" href="10-multiband.html#fits-independent-of-each-band-s-flux-units-1-7-0"><span class="std std-ref">Fits independent of each band’s flux units</span></a>.</p></li>
+<li><p><strong>Pooled multi-band columns are dimensionless.</strong> <code class="docutils literal notranslate"><span class="pre">rms</span></code> and the debug <code class="docutils literal notranslate"><span class="pre">grad</span></code> and
+<code class="docutils literal notranslate"><span class="pre">grad_error</span></code> of a multi-band row add numbers of different bands; they are now in units of
+each band’s noise. The per-band columns (<code class="docutils literal notranslate"><span class="pre">intens_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">rms_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">grad_&lt;b&gt;</span></code>, …) keep
+their band’s flux units.</p></li>
+<li><p><strong>Also normalized, and not.</strong> Forced photometry and <code class="docutils literal notranslate"><span class="pre">harmonic_combination='ref'</span></code> are
+normalized like a free fit (their per-band values change only by rounding, except <code class="docutils literal notranslate"><span class="pre">rms_&lt;b&gt;</span></code>
+of the non-reference bands under <code class="docutils literal notranslate"><span class="pre">ref</span></code>, which depended on the reference band’s units). A
+one-band call and a direct call of <code class="docutils literal notranslate"><span class="pre">fitting_mb.fit_isophote_mb</span></code> are not. The warning of
+<code class="docutils literal notranslate"><span class="pre">geometry_parameterized_solve=False</span></code> about intensities differing by more than a factor of 30
+now compares signal-to-noise, so bands that differ only in units no longer trigger it.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">band_weights</span></code> stay a relative preference.</strong> If you set them to <code class="docutils literal notranslate"><span class="pre">1/σ²</span></code> by hand to make up
+for different noise, set them back to 1: the noise is now counted already.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> per band.</strong> <code class="docutils literal notranslate"><span class="pre">IsosterConfigMB.sigma_bg</span></code> accepts one value per band (a list or a
+<code class="docutils literal notranslate"><span class="pre">{band:</span> <span class="pre">value}</span></code> dict, each in its band’s units); a single number keeps its meaning, the same
+raw value in every band.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">simultaneous_*</span></code> harmonics.</strong> The one amplitude these experimental modes share is fitted in
+noise units, so its raw columns now differ between bands (each band’s noise scale times the
+amplitude) instead of being identical. See <a class="reference internal" href="10-multiband.html#output-schema-schema-1"><span class="std std-ref">Output schema</span></a>.</p></li>
+<li><p><strong>Zero-filled areas no longer bias the noise estimate.</strong> Without variance maps, an unmasked
+area filled with zeros (off a survey footprint) or any constant used to pull a band’s
+noise estimate down (to 0.390 of the true noise with 39.7 % of a band zero-filled). Such
+blank runs are now left out, with a warning naming the band when they exceed 10 % of the
+image; masking them, or passing variance maps, is still better. A noise-free mock is
+read through its profile’s curvature, not as noise-free: pass <code class="docutils literal notranslate"><span class="pre">band_noise</span></code> for it. See
+<a class="reference internal" href="10-multiband.html#fits-independent-of-each-band-s-flux-units-1-7-0"><span class="std std-ref">Blank areas</span></a>.</p></li>
+<li><p><strong>Results saved by 1.6.0 load as the fit that ran.</strong> A multi-band FITS or ASDF result
+written before 1.7.0 loads with <code class="docutils literal notranslate"><span class="pre">band_noise_normalization=False</span></code>, so refitting from its
+config reproduces it. Your own YAML config without the key gets the new default, <code class="docutils literal notranslate"><span class="pre">True</span></code>.</p></li>
+</ul>
+</section>
+<section id="what-changes-in-1-6-0">
+<span id="what-changes-in-160"></span><h2>What changes in 1.6.0<a class="headerlink" href="#what-changes-in-1-6-0" title="Link to this heading">¶</a></h2>
+<p>Release 1.6.0 changes some reported numbers and adds columns. Each item links to the
+section that gives the details.</p>
+<ul class="simple">
+<li><p><strong>Intensity of a partial ring.</strong> <code class="docutils literal notranslate"><span class="pre">intens</span></code> is now the average of the samples that survive
+clipping (weighted by the inverse variance with a variance map; the median with
+<code class="docutils literal notranslate"><span class="pre">integrator='median'</span></code>), as photutils reports it. Before, it was the constant term of the
+harmonic fit, which on a ring that is partly masked or off the image extrapolates the fit
+over the missing part. On a complete ring the two agree. The old value is kept in the
+debug output as <code class="docutils literal notranslate"><span class="pre">intens_fit_intercept</span></code>. This is single-band only: a multi-band fit still
+reports each band’s intercept of the joint fit by default (<code class="docutils literal notranslate"><span class="pre">fit_per_band_intens_jointly=True</span></code>),
+so on a partial ring the two report different quantities; <code class="docutils literal notranslate"><span class="pre">fit_per_band_intens_jointly=False</span></code>
+gives the ring average. See <a class="reference internal" href="#per-isophote-fields-always-present">Per-isophote fields</a> and
+<a class="reference internal" href="10-multiband.html#per-band-intercept-mode"><span class="std std-ref">Per-band intercept mode</span></a>.</p></li>
+<li><p><strong>New columns.</strong> <code class="docutils literal notranslate"><span class="pre">usable_fraction</span></code> is the share of the ring behind <code class="docutils literal notranslate"><span class="pre">intens</span></code>.
+<code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> is an intensity error that also counts the pixels shared by
+neighbouring samples and the refit of the ellipse to the same noise; use it for error bars
+on a profile (see <a class="reference internal" href="#which-intensity-error-to-use">Which intensity error to use</a>).
+<code class="docutils literal notranslate"><span class="pre">minor_axis_below_one_pixel</span></code> marks rings too thin to resolve the light across their minor
+axis, whose ellipticity is biased low (see <a class="reference internal" href="#very-flat-edge-on-galaxies">Very flat galaxies</a>).
+<code class="docutils literal notranslate"><span class="pre">flag_cog_interpolated</span></code> marks curve-of-growth rows where a ring without a finite intensity
+was interpolated; before, one such ring made every later <code class="docutils literal notranslate"><span class="pre">cog</span></code> value <code class="docutils literal notranslate"><span class="pre">NaN</span></code> (see
+<a class="reference internal" href="#per-isophote-fields-curve-of-growth">Curve of growth</a>). Multi-band
+rows carry <code class="docutils literal notranslate"><span class="pre">usable_fraction_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">flag_cog_interpolated_&lt;b&gt;</span></code> and
+<code class="docutils literal notranslate"><span class="pre">minor_axis_below_one_pixel</span></code>, but no <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code>.</p></li>
+<li><p><strong>Default centre.</strong> When <code class="docutils literal notranslate"><span class="pre">x0</span></code> and <code class="docutils literal notranslate"><span class="pre">y0</span></code> are not given, the fit starts at the middle of the
+pixel grid, <code class="docutils literal notranslate"><span class="pre">((w</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">/</span> <span class="pre">2,</span> <span class="pre">(h</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">/</span> <span class="pre">2)</span></code>, half a pixel from the earlier <code class="docutils literal notranslate"><span class="pre">(w</span> <span class="pre">/</span> <span class="pre">2,</span> <span class="pre">h</span> <span class="pre">/</span> <span class="pre">2)</span></code>.
+See <a class="reference internal" href="02-configuration-reference.html#geometry-initialization"><span class="std std-ref">Geometry initialization</span></a>.</p></li>
+<li><p><strong>Central pixel.</strong> The <code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">=</span> <span class="pre">0</span></code> row is read at the centre of the innermost accepted ring
+(stop code 0, 1 or 2; any ring with <code class="docutils literal notranslate"><span class="pre">permissive_geometry=True</span></code>), the ring the inward growth
+would seed the next one from, not at the starting centre (which can be pixels away); with
+<code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code>, or when no ring was usable, at the starting centre. See <a class="reference internal" href="03-algorithm.html#pipeline-overview"><span class="std std-ref">Pipeline overview</span></a>.</p></li>
+<li><p><strong>Gradient rings.</strong> Both rings used to measure the radial intensity gradient are now
+sigma-clipped like the fitted ring (before, only the fitted ring was, and multi-band clipped
+neither). On very flat galaxies the unclipped ring could give the gradient the wrong sign.
+See <a class="reference internal" href="03-algorithm.html#per-isophote-fitting-loop"><span class="std std-ref">Per-isophote fitting loop</span></a>.</p></li>
+<li><p><strong>Multi-band errors.</strong> Each band’s error now comes from that band’s own noise (its variance
+map, or the scatter about its own harmonic fit), not from one value pooled over the bands.
+Band weights are relative: multiplying them all by one factor changes no error, and
+<code class="docutils literal notranslate"><span class="pre">per_band_count</span></code> normalization no longer inflates the errors. With <code class="docutils literal notranslate"><span class="pre">loose_validity=True</span></code>
+and no variance maps the intensity errors are no longer zero. A band that loose validity
+drops from a ring’s solve no longer enters the pooled gradient, so it no longer moves the
+geometry step, the <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> test or the LSB lock on that ring. See
+<a class="reference internal" href="10-multiband.html#error-model-1-6-0"><span class="std std-ref">Error model</span></a> and
+<a class="reference internal" href="10-multiband.html#joint-gradient-weighting"><span class="std std-ref">Joint gradient weighting</span></a>.</p></li>
+<li><p><strong>Multi-band rings with a fixed shape.</strong> When the centre, ellipticity and position angle are
+all fixed (by the user or by the automatic LSB lock), each band reports what a single-band
+fit of that band reports on the same ellipse. The opt-in raw-units solve
+(<code class="docutils literal notranslate"><span class="pre">geometry_parameterized_solve=False</span></code>) now warns when the bands’ intensities at the first
+accepted ring differ by more than a factor of 30. See
+<a class="reference internal" href="10-multiband.html#rings-whose-shape-is-fully-fixed-1-6-0-decision-4"><span class="std std-ref">Rings whose shape is fully fixed</span></a>.</p></li>
+<li><p><strong>The <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> floor.</strong> When <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> is set (it is off by default), the ring’s scatter
+is floored at <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> in the convergence test (before, at <code class="docutils literal notranslate"><span class="pre">sigma_bg</span> <span class="pre">/</span> <span class="pre">sqrt(N)</span></code>, which a
+ring’s scatter rarely fell below). Without a variance map the floor now also applies to
+<code class="docutils literal notranslate"><span class="pre">intens_err</span></code>, <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code>, the geometry errors and the higher-harmonic
+errors of in-loop ISOFIT; the default higher-harmonic errors (<code class="docutils literal notranslate"><span class="pre">a3_err</span></code>, <code class="docutils literal notranslate"><span class="pre">b4_err</span></code>, …) are
+not floored. See <a class="reference internal" href="02-configuration-reference.html#fitting-control"><span class="std std-ref">Fitting control</span></a>.</p></li>
+<li><p><strong>Stricter configuration.</strong> An unknown option name is an error (a misspelt option used to be
+dropped without a word), and setting a field after construction is checked like passing it
+to the constructor. Harmonic orders must be unique, and <code class="docutils literal notranslate"><span class="pre">x0</span></code>, <code class="docutils literal notranslate"><span class="pre">y0</span></code>, <code class="docutils literal notranslate"><span class="pre">pa</span></code>, <code class="docutils literal notranslate"><span class="pre">minsma</span></code> and
+<code class="docutils literal notranslate"><span class="pre">maxsma</span></code> must be finite (an infinite <code class="docutils literal notranslate"><span class="pre">maxsma</span></code> never ended the outward growth). The fit checks its configuration again when it starts, so a value set
+through <code class="docutils literal notranslate"><span class="pre">model_copy(update=...)</span></code>, which skips every check, is refused like any other. Files
+written by older versions still load; a saved configuration that no longer validates loads
+as <code class="docutils literal notranslate"><span class="pre">config=None</span></code> with a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> (it was only logged). See
+<a class="reference internal" href="02-configuration-reference.html#overview"><span class="std std-ref">Configuration overview</span></a>.</p></li>
+<li><p><strong>Input checks.</strong> <code class="docutils literal notranslate"><span class="pre">+inf</span></code> and <code class="docutils literal notranslate"><span class="pre">-inf</span></code> pixels are treated as bad pixels like <code class="docutils literal notranslate"><span class="pre">NaN</span></code>; integer
+images are fitted as float64; a boolean image is refused (it is a mask), and so is anything
+but a 2-D image (a list of images, a cube); any non-zero mask value marks a bad pixel (a float mask of 0.3 used to count as good); a NumPy masked array
+brings its own mask. See <a class="reference internal" href="#basic-fit-workflow">Basic fit workflow</a>.</p></li>
+<li><p><strong>Masked pixels.</strong> The values under the mask no longer enter the fit: a masked pixel is read
+as a <code class="docutils literal notranslate"><span class="pre">NaN</span></code> pixel, and a sample is dropped when any pixel of its 2 x 2 bilinear footprint is
+masked (single-band tested the nearest pixel only). Before, a cubic read was built over the
+masked values, so a saturated star under the mask still pulled nearby rings. Every fit with
+a mask changes slightly near the mask edges; fits without a mask are unchanged. A fit with
+a mask takes longer, mostly for the fill under the mask, which picks the nearest unmasked
+pixel by city-block distance: 15 % on 12 masked SGA-2020 cutouts with the default cubic
+read, 5 % with bilinear reads and 24 % for the two-band SGA fits (median of five
+alternating runs against the code before this change,
+<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u7/timing_taxicab_summary.out</span></code>). See
+<a class="reference internal" href="#basic-fit-workflow">Basic fit workflow</a>.</p></li>
+<li><p><strong>Forced photometry.</strong> A ring needs at least 6 usable samples (stop code 3 and
+<code class="docutils literal notranslate"><span class="pre">valid=False</span></code> otherwise), reports the same average as a free fit, clips with <code class="docutils literal notranslate"><span class="pre">sclip_low</span></code> and
+<code class="docutils literal notranslate"><span class="pre">sclip_high</span></code> like a free fit, and <code class="docutils literal notranslate"><span class="pre">integrator='adaptive'</span></code> now warns that it is treated as
+the mean. In multi-band forced photometry a band with fewer than 6 samples on a ring is
+<code class="docutils literal notranslate"><span class="pre">NaN</span></code> there while the other bands are measured. The debug column <code class="docutils literal notranslate"><span class="pre">nflag</span></code> of a forced row
+counts the samples clipping removed (it was always 0), and multi-band forced rows carry
+<code class="docutils literal notranslate"><span class="pre">ndata</span></code> and <code class="docutils literal notranslate"><span class="pre">nflag</span></code> without <code class="docutils literal notranslate"><span class="pre">debug=True</span></code>. See
+<a class="reference internal" href="#template-based-forced-photometry">Template-based forced photometry</a>.</p></li>
+<li><p><strong>Moment rescue.</strong> When every start of the first ring has failed, the fit tries once more
+from the shape of the image’s second moments. It rescues very flat galaxies; a fit that
+succeeds without it is unchanged. Like the retries, it keeps a fixed ellipticity or position
+angle (before 1.6.0 the retries perturbed them). See
+<a class="reference internal" href="#first-isophote-robustness">First isophote robustness</a>.</p></li>
+<li><p><strong>Multi-band first iteration.</strong> The first iteration of every ring now solves for geometry
+steps, as the later ones do. It solved for one harmonic amplitude in raw flux units shared
+by all bands, which on a clipped ring leaked a bright band’s harmonics into a much fainter
+band’s intensity whenever that iteration was the one reported (394 times the truth at a
+flux ratio of 10^6 in the review’s test). On a 57-ring two-band fit it costs 1.6 % without
+variance maps and 10.2 % with them (one extra gradient measurement per ring). See
+<a class="reference internal" href="10-multiband.html#geometry-parameterised-solve-default-since-2026-08-15"><span class="std std-ref">Geometry-parameterised solve</span></a>.</p></li>
+<li><p><strong>Rings that are not measurements.</strong> A ring whose harmonic solve is singular now ends with
+stop code 3, single- and multi-band; before, its placeholder zero harmonics passed the
+convergence test and the ring was reported as converged. A singular in-loop ISOFIT solve
+falls back to the five-term fit for that iteration. See
+<a class="reference internal" href="#stop-codes-canonical-reference">Stop codes</a>.</p></li>
+<li><p><strong>Geometry errors in small flux units.</strong> The errors of <code class="docutils literal notranslate"><span class="pre">x0</span></code>, <code class="docutils literal notranslate"><span class="pre">y0</span></code>, <code class="docutils literal notranslate"><span class="pre">eps</span></code> and <code class="docutils literal notranslate"><span class="pre">pa</span></code> are no
+longer set to zero when the image is in very small flux units: they were withheld below a
+fixed gradient of <code class="docutils literal notranslate"><span class="pre">1e-10</span></code> (in image units per pixel), which an image scaled down far enough
+reaches on real rings. Now only a zero or non-finite gradient withholds them. See
+<a class="reference internal" href="#per-isophote-fields-always-present">Per-isophote fields</a>.</p></li>
+<li><p><strong>Aperture sums.</strong> <code class="docutils literal notranslate"><span class="pre">tflux_e</span></code>, <code class="docutils literal notranslate"><span class="pre">tflux_c</span></code>, <code class="docutils literal notranslate"><span class="pre">npix_e</span></code> and <code class="docutils literal notranslate"><span class="pre">npix_c</span></code> leave out pixels that are
+not finite, as they leave out masked ones. See
+<a class="reference internal" href="#photometry-outputs">Photometry outputs</a>.</p></li>
+<li><p><strong>Saved multi-band results and plots.</strong> <code class="docutils literal notranslate"><span class="pre">harmonics_shared</span></code> is saved with a multi-band
+result and read back from the file, and forced multi-band photometry saves <code class="docutils literal notranslate"><span class="pre">False</span></code>.
+Before, a forced result reloaded from a file could be read as shared, and the QA plot then
+normalized its already normalized harmonics a second time. <code class="docutils literal notranslate"><span class="pre">plot_qa_summary_mb</span></code> refuses
+<code class="docutils literal notranslate"><span class="pre">sb_zeropoint</span></code> without <code class="docutils literal notranslate"><span class="pre">pixel_scale_arcsec</span></code> and the reverse, as the single-band plotters
+do. See <a class="reference internal" href="10-multiband.html#output-schema-schema-1"><span class="std std-ref">Output schema</span></a>.</p></li>
+<li><p><strong>Small fixes.</strong> The command line accepts an empty YAML configuration file together with
+options such as <code class="docutils literal notranslate"><span class="pre">--x0</span></code>. The multi-band central row reports <code class="docutils literal notranslate"><span class="pre">NaN</span></code> aperture sums and zero
+pixel counts under <code class="docutils literal notranslate"><span class="pre">full_photometry=True</span></code>, like every ring row. A one-band
+<code class="docutils literal notranslate"><span class="pre">IsosterConfigMB</span></code> accepts the median integrator and the median LSB lock (a one-band call
+is fitted by single-band isoster); with two or more bands they are still refused. See
+<a class="reference internal" href="#command-line">Command line</a> and <a class="reference internal" href="10-multiband.html"><span class="std std-doc">Multi-band</span></a>.</p></li>
+</ul>
+</section>
+<section id="basic-fit-workflow">
+<h2>Basic Fit Workflow<a class="headerlink" href="#basic-fit-workflow" title="Link to this heading">¶</a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">astropy.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">fits</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span><span class="p">,</span> <span class="n">isophote_results_to_fits</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="n">image</span> <span class="o">=</span> <span class="n">fits</span><span class="o">.</span><span class="n">getdata</span><span class="p">(</span><span class="s2">&quot;data/m51/M51.fits&quot;</span><span class="p">)</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+    <span class="n">minsma</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+    <span class="n">maxsma</span><span class="o">=</span><span class="mf">120.0</span><span class="p">,</span>
+    <span class="n">full_photometry</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">results</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+<span class="n">isophote_results_to_fits</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="s2">&quot;outputs/m51_isophotes.fits&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>What <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> and <code class="docutils literal notranslate"><span class="pre">fit_image_multiband</span></code> accept (1.6.0):</p>
+<ul class="simple">
+<li><p>The image must be 2-D. A list is read as an array; integer pixels are fitted as
+float64 (off-image samples of an integer image used to read as 0). <code class="docutils literal notranslate"><span class="pre">+inf</span></code> and <code class="docutils literal notranslate"><span class="pre">-inf</span></code>
+pixels are bad pixels, like <code class="docutils literal notranslate"><span class="pre">NaN</span></code>. The caller’s array is never changed.</p></li>
+<li><p>The mask must have the image’s shape. Any non-zero value is a bad pixel, in boolean,
+integer and float masks alike (a float mask of 0.3 used to count as good).</p></li>
+<li><p>A NumPy masked array brings its mask: it is merged with <code class="docutils literal notranslate"><span class="pre">mask</span></code>.</p></li>
+<li><p>A boolean image is refused with a <code class="docutils literal notranslate"><span class="pre">TypeError</span></code>: it is almost always a mask passed in the
+image’s place. Use <code class="docutils literal notranslate"><span class="pre">.astype(float)</span></code> if 0/1 pixel values are really meant.</p></li>
+<li><p>Pixel values under the mask enter no part of the fit (1.6.0). A masked pixel is read as a
+<code class="docutils literal notranslate"><span class="pre">NaN</span></code> pixel: the cubic read is built with it replaced by its nearest unmasked neighbour,
+and a sample is dropped when any of the 2 x 2 pixels a bilinear read would blend at its
+position is masked, in single-band and multi-band alike. Before, a cubic read was built
+over the masked values themselves (a saturated star under the mask moved a nearby ring by
+658 error bars in the review’s test) and a bilinear read blended them into samples whose
+nearest pixel was good; a masked array’s default fill value of 1e20 made the fit fail.
+Variance-map values under the mask are not read either: they are set to <code class="docutils literal notranslate"><span class="pre">NaN</span></code> without a
+check, so a negative or <code class="docutils literal notranslate"><span class="pre">NaN</span></code> variance there no longer triggers the invalid-variance
+warning.</p></li>
+</ul>
+<section id="command-line">
+<h3>Command Line<a class="headerlink" href="#command-line" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>isoster<span class="w"> </span>image.fits<span class="w"> </span>--config<span class="w"> </span>config.yaml<span class="w"> </span>--output<span class="w"> </span>isophotes.fits
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">image</span></code>: input FITS image (primary HDU, or extension 1 when the primary is empty).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--mask</span></code>: FITS mask, non-zero = bad pixel.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--config</span></code>: YAML file; accepts any <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> field.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--output</span></code>: output table, default <code class="docutils literal notranslate"><span class="pre">isophotes.csv</span></code>. A <code class="docutils literal notranslate"><span class="pre">.fits</span></code> or <code class="docutils literal notranslate"><span class="pre">.asdf</span></code> name writes the
+full results file; any other name writes the isophote table alone.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--x0</span></code>, <code class="docutils literal notranslate"><span class="pre">--y0</span></code>, <code class="docutils literal notranslate"><span class="pre">--sma0</span></code>, <code class="docutils literal notranslate"><span class="pre">--fix_center</span></code>, <code class="docutils literal notranslate"><span class="pre">--fix_eps</span></code>, <code class="docutils literal notranslate"><span class="pre">--fix_pa</span></code>: override the YAML values.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--template</span></code>: saved results file whose geometry is applied (forced photometry).</p></li>
+</ul>
+<p>There is no flag for a variance map; use the Python API for weighted fits. The multi-band
+fitter has its own entry point, <code class="docutils literal notranslate"><span class="pre">isoster-mb</span></code> (see <code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code>).</p>
+</section>
+</section>
+<section id="mode-selection">
+<h2>Mode Selection<a class="headerlink" href="#mode-selection" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">fit_image</span></code> mode priority:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">template</span></code> provided -&gt; template-based forced photometry.</p></li>
+<li><p>Otherwise -&gt; regular iterative fitting.</p></li>
+</ol>
+<section id="template-based-forced-photometry">
+<h3>Template-Based Forced Photometry<a class="headerlink" href="#template-based-forced-photometry" title="Link to this heading">¶</a></h3>
+<p>Forced photometry (multiband analysis) is performed by passing the <code class="docutils literal notranslate"><span class="pre">template</span></code> argument. It accepts a results dict, a path to a saved FITS or ASDF results file, or a list of isophote dicts.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">()</span>
+
+<span class="c1"># Fit reference band (geometry discovery)</span>
+<span class="n">results_g</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image_g</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask_g</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+
+<span class="c1"># Apply g-band geometry to r-band (forced photometry)</span>
+<span class="n">results_r</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span>
+    <span class="n">image_r</span><span class="p">,</span>
+    <span class="n">mask</span><span class="o">=</span><span class="n">mask_r</span><span class="p">,</span>
+    <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
+    <span class="n">template</span><span class="o">=</span><span class="n">results_g</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>To perform forced photometry with a fixed geometry at specific SMAs, provide a list of dicts to <code class="docutils literal notranslate"><span class="pre">template</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">template</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">{</span><span class="s1">&#39;sma&#39;</span><span class="p">:</span> <span class="n">s</span><span class="p">,</span> <span class="s1">&#39;x0&#39;</span><span class="p">:</span> <span class="mf">128.0</span><span class="p">,</span> <span class="s1">&#39;y0&#39;</span><span class="p">:</span> <span class="mf">128.0</span><span class="p">,</span> <span class="s1">&#39;eps&#39;</span><span class="p">:</span> <span class="mf">0.3</span><span class="p">,</span> <span class="s1">&#39;pa&#39;</span><span class="p">:</span> <span class="mf">0.2</span><span class="p">}</span>
+    <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">80</span><span class="p">]</span>
+<span class="p">]</span>
+<span class="n">results</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">template</span><span class="o">=</span><span class="n">template</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Forced mode treats <code class="docutils literal notranslate"><span class="pre">integrator='adaptive'</span></code> as <code class="docutils literal notranslate"><span class="pre">'mean'</span></code> (with a warning since 1.6.0) and
+ignores <code class="docutils literal notranslate"><span class="pre">fflag</span></code>. It clips the samples as a free fit does, <code class="docutils literal notranslate"><span class="pre">sclip_low</span></code>/<code class="docutils literal notranslate"><span class="pre">sclip_high</span></code>
+included (1.6.0; before, forced mode applied the symmetric <code class="docutils literal notranslate"><span class="pre">sclip</span></code> to both sides, so with
+asymmetric thresholds forced and free fits of the same ellipse differed), counts the clipped
+samples in the debug column <code class="docutils literal notranslate"><span class="pre">nflag</span></code> (it was always 0), and reports the same average of the
+clipped samples as a free fit (1.6.0; before, with a variance map, the inverse-variance
+weighted mean whatever the integrator). A ring with fewer than 6 samples gets stop code 3
+and <code class="docutils literal notranslate"><span class="pre">valid=False</span></code>. In multi-band forced photometry a band with fewer than 6 samples on a
+ring is reported as <code class="docutils literal notranslate"><span class="pre">NaN</span></code> on that ring while the other bands are measured; when every band
+is short the ring gets stop code 3 (see <code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code>).</p>
+<section id="higher-harmonics-in-forced-mode">
+<h4>Higher harmonics in forced mode<a class="headerlink" href="#higher-harmonics-in-forced-mode" title="Link to this heading">¶</a></h4>
+<p>With <code class="docutils literal notranslate"><span class="pre">compute_deviations=True</span></code>, forced photometry measures <code class="docutils literal notranslate"><span class="pre">a_n</span></code> / <code class="docutils literal notranslate"><span class="pre">b_n</span></code> on
+each fixed ring, exactly as regular fitting does after convergence. The
+geometry is not fitted, but the harmonic solve and its Bender normalization by
+<code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">*</span> <span class="pre">|dI/da|</span></code> are the same, so forced and regular values are directly
+comparable. Since 1.4.0 both divide by the centred gradient <code class="docutils literal notranslate"><span class="pre">grad_harmonic</span></code>,
+measured once on the reported ellipse, so the lazy gradient no longer enters:
+on a Sersic mock with a planted <code class="docutils literal notranslate"><span class="pre">b4</span></code> (57 rings, 1.6.0) free and forced values
+agree to 8.6e-12 relative with the default <code class="docutils literal notranslate"><span class="pre">use_lazy_gradient=True</span></code> and to
+8.3e-12 with <code class="docutils literal notranslate"><span class="pre">False</span></code>. (The 0.7 % difference quoted here before belonged to
+1.3.x, when the regular fit normalized by a gradient that the lazy update could
+have reused from an earlier iteration.) One rule differs: a regular fit stores 0.0 for the
+harmonics of a ring whose stop code is not 0 or 2, or whose relative gradient
+error exceeds <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>; forced mode does not apply that rule and reports the
+measured value.</p>
+<p>In forced mode a harmonic is reported only when everything it depends on was measured.
+<code class="docutils literal notranslate"><span class="pre">NaN</span></code> is returned — never <code class="docutils literal notranslate"><span class="pre">0.0</span></code> — whenever:</p>
+<ul class="simple">
+<li><p>the ring falls outside the image, or is fully masked;</p></li>
+<li><p>no comparison ring is available, so the radial gradient could not be
+measured and a fallback value was substituted;</p></li>
+<li><p>the harmonic solve is singular or has too few samples for its three
+parameters.</p></li>
+</ul>
+<p>Zero is the correct measured answer for a perfect ellipse, so forced mode never
+uses it as a placeholder for a missing one. <code class="docutils literal notranslate"><span class="pre">NaN</span></code> also propagates, instead of
+quietly biasing any average taken along a profile. (Regular fitting does store
+0.0 on unmeasured rings; there a zero error column marks the placeholder.)</p>
+<p><code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code> does not apply in forced mode: the simultaneous
+solve fits the geometry harmonics and the higher orders as one system during
+the iteration, and forced mode imposes the geometry rather than fitting it.
+<code class="docutils literal notranslate"><span class="pre">fit_image</span></code> emits a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> and measures the higher orders independently
+per order. Use <code class="docutils literal notranslate"><span class="pre">compute_deviations=True</span></code> to request that explicitly.</p>
+<div class="note admonition">
+<p class="admonition-title">Fixed before the 1.0.0 release</p>
+<p>During development, forced photometry emitted <code class="docutils literal notranslate"><span class="pre">a_n</span> <span class="pre">=</span> <span class="pre">b_n</span> <span class="pre">=</span> <span class="pre">0.0</span></code> for every
+isophote — the columns were written but the harmonic solve never ran. If
+you produced forced-mode harmonics from a pre-release checkout, they are
+fabricated zeros and should be recomputed. See <code class="docutils literal notranslate"><span class="pre">docs/04-architecture.md</span></code>
+for the exact contract.</p>
+</div>
+</section>
+</section>
+<section id="automatic-lsb-geometry-lock">
+<h3>Automatic LSB Geometry Lock<a class="headerlink" href="#automatic-lsb-geometry-lock" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">fit_image</span></code> can be run in a mode that starts with free geometry and automatically switches to fixed geometry once the outward fit enters the low-surface-brightness regime. It combines the strengths of free fitting (true isophotal shapes in the high-S/N region) with fixed-geometry fitting (no centroid drift in the LSB outskirts) in a single pass — no post-hoc stitching.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+    <span class="n">maxsma</span><span class="o">=</span><span class="mf">200.0</span><span class="p">,</span>
+    <span class="n">lsb_auto_lock</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                   <span class="c1"># enable automatic LSB lock</span>
+    <span class="n">lsb_auto_lock_maxgerr</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span>            <span class="c1"># lock when grad_r_error &gt; 0.3</span>
+    <span class="n">lsb_auto_lock_debounce</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>             <span class="c1"># for 2 outward isophotes in a row</span>
+    <span class="n">lsb_auto_lock_integrator</span><span class="o">=</span><span class="s2">&quot;median&quot;</span><span class="p">,</span>    <span class="c1"># use median in the LSB region</span>
+    <span class="n">debug</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                           <span class="c1"># required for the gradient diagnostics</span>
+<span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">variance_map</span><span class="o">=</span><span class="n">variance</span><span class="p">)</span>
+
+<span class="n">transition</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="s2">&quot;lsb_auto_lock_sma&quot;</span><span class="p">]</span>
+<span class="n">locked_n</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="s2">&quot;lsb_auto_lock_count&quot;</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Lock committed at sma = </span><span class="si">{</span><span class="n">transition</span><span class="si">}</span><span class="s2">; </span><span class="si">{</span><span class="n">locked_n</span><span class="si">}</span><span class="s2"> locked isophotes&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>How the detector works:</p>
+<ol class="arabic simple">
+<li><p>Free outward growth runs exactly like <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=False</span></code>.</p></li>
+<li><p>After each outward isophote, the relative gradient error <code class="docutils literal notranslate"><span class="pre">|grad_error</span> <span class="pre">/</span> <span class="pre">grad|</span></code> is inspected. A trigger fires when <code class="docutils literal notranslate"><span class="pre">grad_r_error</span> <span class="pre">&gt;</span> <span class="pre">lsb_auto_lock_maxgerr</span></code>, OR the measured gradient is non-negative (<code class="docutils literal notranslate"><span class="pre">grad</span> <span class="pre">&gt;=</span> <span class="pre">0</span></code>, i.e. the profile no longer declines outward), OR the isophote returned <code class="docutils literal notranslate"><span class="pre">stop_code</span> <span class="pre">=</span> <span class="pre">-1</span></code>. The threshold is more sensitive than <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> so the lock commits <em>before</em> a gradient failure.</p></li>
+<li><p>Triggers are debounced: <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_debounce</span></code> consecutive triggered isophotes are required. A clean isophote in the streak resets the counter.</p></li>
+<li><p>When the lock commits, the anchor is the isophote <strong>immediately before</strong> the streak — not the trigger isophote itself — and its geometry (<code class="docutils literal notranslate"><span class="pre">x0</span></code>, <code class="docutils literal notranslate"><span class="pre">y0</span></code>, <code class="docutils literal notranslate"><span class="pre">eps</span></code>, <code class="docutils literal notranslate"><span class="pre">pa</span></code>) is carried forward. The integrator switches to <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_integrator</span></code> for the remaining outward isophotes.</p></li>
+<li><p>The transition is <strong>one-way</strong> per fit. Inward growth and the central pixel are unchanged.</p></li>
+</ol>
+<p><code class="docutils literal notranslate"><span class="pre">debug=True</span></code> is required because the detector reads <code class="docutils literal notranslate"><span class="pre">grad</span></code> and <code class="docutils literal notranslate"><span class="pre">grad_error</span></code> from each outward isophote dict. If the caller leaves <code class="docutils literal notranslate"><span class="pre">debug=False</span></code>, isoster emits a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> and internally flips the flag for the duration of the fit.</p>
+<p>The following fields are conflict-checked and raise <code class="docutils literal notranslate"><span class="pre">ValidationError</span></code>:
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code> cannot be combined with <code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_pa=True</span></code>, or <code class="docutils literal notranslate"><span class="pre">fix_eps=True</span></code>.</p>
+<p>The lock is wired only into the regular-mode driver. When combined with template-based forced photometry (<code class="docutils literal notranslate"><span class="pre">template=[...]</span></code>), <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> emits a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> and the lock is silently inactive. The same applies to all sampling and harmonic variants — the lock is agnostic to <code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span></code>, <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics</span></code>, and the isofit-style modes, because it only inspects the per-isophote gradient diagnostics, not the geometry update path.</p>
+</section>
+<section id="outer-region-center-regularization">
+<h3>Outer Region Center Regularization<a class="headerlink" href="#outer-region-center-regularization" title="Link to this heading">¶</a></h3>
+<p>The automatic LSB lock is a hard switch: once the detector trips, the geometry is frozen. The outer regularization is a <em>soft</em> complement that never freezes anything. On every outward ring it shrinks each geometry step (center, ellipticity, position angle) according to how well that ring’s own data can measure the parameter. A bright ring moves freely; a ring lost in the noise stays close to the ring before it. (The name of the switch is historical: all three parameters are damped. To leave one of them undamped, set its entry in <code class="docutils literal notranslate"><span class="pre">outer_reg_tolerance</span></code> to <code class="docutils literal notranslate"><span class="pre">float(&quot;inf&quot;)</span></code>.)</p>
+<p><strong>When to turn it on.</strong> The feature is disabled by default. Turn it on when the geometry of the faint outer rings wanders because of noise. On 200 SGA-2020 galaxies the default strength cut the outer wander of the ellipticity and position angle by a third or more and that of the centre by about a fifth, while changing the image residual about as little as two fits that should agree already differ; on mocks with a known answer it reduced the ellipticity and position-angle errors of the faint rings to about 0.6 of the free fit’s, did no harm to the bright rings, and raised the intensity error of the noise-dominated rings a little (1.07 times the free fit’s). Measured on isoster 1.7.0; tables in <code class="docutils literal notranslate"><span class="pre">docs/08-outer-regularization.md</span></code>, section 6.</p>
+<p><strong>When it is the wrong tool.</strong> It does not stop a center drift caused by bright neighbours, scattered light or blends. The data report such a drift with high confidence, and a rule scaled by the noise lets it through. Use a better mask, <code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code>, or <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code> for that.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+    <span class="n">maxsma</span><span class="o">=</span><span class="mf">200.0</span><span class="p">,</span>
+    <span class="c1"># Outer regularization: one switch, default strength 3</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>       <span class="c1"># switched on anyway; stating it avoids a warning</span>
+    <span class="c1"># Automatic LSB lock (optional, can be combined)</span>
+    <span class="n">lsb_auto_lock</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">debug</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">variance_map</span><span class="o">=</span><span class="n">variance</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The stronger setting is <code class="docutils literal notranslate"><span class="pre">outer_reg_strength=10.0</span></code>. It roughly halves the outer wander, at a small cost in the inner residual.</p>
+<p>How it works:</p>
+<ol class="arabic simple">
+<li><p>On each iteration of an outward ring, the fit takes the 1-sigma error of the geometry harmonic amplitudes on that ring and converts it into a 1-sigma uncertainty of each geometry parameter.</p></li>
+<li><p>That uncertainty is divided by a tolerance (<code class="docutils literal notranslate"><span class="pre">outer_reg_tolerance</span></code>; default 0.05 of the semi-major axis for the center, 0.05 for the ellipticity, 0.1 rad for the position angle). Call the ratio <code class="docutils literal notranslate"><span class="pre">s</span></code>.</p></li>
+<li><p>The step of that parameter is multiplied by <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">(1</span> <span class="pre">+</span> <span class="pre">outer_reg_strength</span> <span class="pre">*</span> <span class="pre">s**2)</span></code>. A smaller tolerance damps that parameter more; a tolerance of <code class="docutils literal notranslate"><span class="pre">float(&quot;inf&quot;)</span></code> gives <code class="docutils literal notranslate"><span class="pre">s</span> <span class="pre">=</span> <span class="pre">0</span></code> and leaves it undamped.</p></li>
+<li><p>Both numbers in the ratio have the same units, so the fit does not change when the image is multiplied by a constant. (Up to 1.2.4 it did.)</p></li>
+<li><p>When <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code> fires, the geometry of the remaining rings is fixed and the regularization has nothing left to damp.</p></li>
+</ol>
+<p>A variance map is recommended: without one the ring’s noise is estimated from its scatter about the harmonic model, which also contains real structure the model does not describe.</p>
+<p>The top-level result gains one key:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">result</span><span class="p">[</span><span class="s2">&quot;use_outer_center_regularization&quot;</span><span class="p">]</span>  <span class="c1"># True</span>
+</pre></div>
+</div>
+<p>Interaction with existing flags:</p>
+<ul class="simple">
+<li><p><strong>Independent from <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock</span></code></strong>: either can run alone or both together.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span></code></strong> (optional, default <code class="docutils literal notranslate"><span class="pre">None</span></code>): a radius in pixels at which the feature ramps on. It is not needed, because the noise scaling already leaves bright rings free. If it is set below <code class="docutils literal notranslate"><span class="pre">sma0</span></code>, a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> is emitted.</p></li>
+<li><p><strong>Fixed geometry flags</strong>: a parameter held by <code class="docutils literal notranslate"><span class="pre">fix_center</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_pa</span></code>, or <code class="docutils literal notranslate"><span class="pre">fix_eps</span></code> never moves, so there is no step to damp for it. No warning is emitted.</p></li>
+<li><p><strong>Forced photometry (<code class="docutils literal notranslate"><span class="pre">template=[...]</span></code>)</strong>: the feature is wired only into the regular-mode driver. When combined with a template, <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> emits a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> and the feature is silently inactive.</p></li>
+<li><p><strong>Sampling / harmonic modes</strong>: no interaction with <code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span></code>. With <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code> the feature is skipped for the whole fit, and a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> is emitted at config time.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">geometry_convergence</span></code></strong>: enabling the feature sets <code class="docutils literal notranslate"><span class="pre">geometry_convergence=True</span></code>, with a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> if it was left at <code class="docutils literal notranslate"><span class="pre">False</span></code>.</p></li>
+</ul>
+<p><strong>Coming from 1.2.x.</strong> <code class="docutils literal notranslate"><span class="pre">outer_reg_mode</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_ref_sma_factor</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_weights</span></code> and the result keys <code class="docutils literal notranslate"><span class="pre">outer_reg_x0_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_y0_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_eps_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_pa_ref</span></code> were removed in 1.3.0; passing a removed option raises an error. The strength has a new meaning and an old value does not carry over. See <code class="docutils literal notranslate"><span class="pre">docs/08-outer-regularization.md</span></code> for the formula, the evidence and the migration table.</p>
+</section>
+<section id="using-variance-maps-wls-fitting">
+<h3>Using Variance Maps (WLS Fitting)<a class="headerlink" href="#using-variance-maps-wls-fitting" title="Link to this heading">¶</a></h3>
+<p>When a per-pixel variance map is available (e.g., from survey pipelines like DESI Legacy Survey), pass it to <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> to enable Weighted Least Squares fitting:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">astropy.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">fits</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="n">image</span> <span class="o">=</span> <span class="n">fits</span><span class="o">.</span><span class="n">getdata</span><span class="p">(</span><span class="s2">&quot;galaxy-image-r.fits.fz&quot;</span><span class="p">)</span>
+<span class="n">invvar</span> <span class="o">=</span> <span class="n">fits</span><span class="o">.</span><span class="n">getdata</span><span class="p">(</span><span class="s2">&quot;galaxy-invvar-r.fits.fz&quot;</span><span class="p">)</span>
+
+<span class="c1"># Convert inverse variance to variance; invvar == 0 pixels become</span>
+<span class="c1"># NaN, which ISOSTER marks invalid and drops from the fit</span>
+<span class="n">variance_map</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">invvar</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">/</span> <span class="n">invvar</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span><span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">maxsma</span><span class="o">=</span><span class="mf">100.0</span><span class="p">)</span>
+<span class="n">results</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">variance_map</span><span class="o">=</span><span class="n">variance_map</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>WLS benefits:</p>
+<ul class="simple">
+<li><p><strong>Error bars traceable to a stated noise model</strong>: they come from the supplied variance
+map rather than from fit residuals, so they can be checked against the survey’s own
+noise estimate. This is <em>not</em> the same as being exact — the covariance is calibrated
+only to the extent the variance map is, and ring samples drawn by interpolation from
+a shared pixel grid are not strictly independent, which biases the reported
+uncertainties low at high sampling density.</p></li>
+<li><p><strong>Outlier down-weighting, when the map identifies the outlier</strong>: a sample whose
+variance is large relative to its neighbours carries proportionally little weight, so
+cosmic rays and hot pixels are suppressed without the caller masking them by hand.
+A defect the variance map does not flag is <em>not</em> down-weighted.</p></li>
+<li><p><strong>Pure photon-noise gradient error</strong>: cleanly separated from galaxy structure scatter (arms, dust, bars).</p></li>
+<li><p><strong>Byte-identical fallback</strong>: when <code class="docutils literal notranslate"><span class="pre">variance_map=None</span></code> (default), the code path is identical to OLS.</p></li>
+</ul>
+<p>Note on error-bar size: WLS errors are <strong>not</strong> systematically larger or smaller than
+OLS. Under the textbook model — independent samples with a common, correctly specified
+variance — the two have the same expected covariance. They diverge when those
+assumptions fail, and the direction depends on how: unmodelled azimuthal structure
+(arms, dust, orders n &gt;= 3) inflates the OLS residual-scatter estimate, making OLS
+errors the <em>larger</em> ones in that regime. See
+<a class="reference internal" href="technical/1.4.2-variance-aware-fitting.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">technical/1.4.2</span></code></span></a>.</p>
+<p>Input requirements and safeguards:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">variance_map</span></code> must have the same shape as <code class="docutils literal notranslate"><span class="pre">image</span></code> (raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> otherwise).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">NaN</span></code> and <code class="docutils literal notranslate"><span class="pre">inf</span></code> values are invalid: the corresponding sample is dropped during sampling (not kept with a substitute value) and a <code class="docutils literal notranslate"><span class="pre">RuntimeWarning</span></code> is emitted.</p></li>
+<li><p>Non-positive values (zeros, negatives) are also invalid and dropped the same way, with a warning. Consider masking these pixels explicitly if the exclusion is intended. (An earlier version of isoster instead substituted <code class="docutils literal notranslate"><span class="pre">1e30</span></code> for non-finite entries and clamped non-positive entries to <code class="docutils literal notranslate"><span class="pre">1e-30</span></code>; both have been retired because they kept the flagged sample in the statistic while distorting its weight — see <code class="docutils literal notranslate"><span class="pre">docs/04-architecture.md</span></code>, section “Invalid-variance policy”.)</p></li>
+<li><p>The caller’s array is never mutated (copy-on-write).</p></li>
+<li><p>For inverse-variance maps, convert with <code class="docutils literal notranslate"><span class="pre">variance</span> <span class="pre">=</span> <span class="pre">1.0</span> <span class="pre">/</span> <span class="pre">invvar</span></code> and handle zero-invvar pixels appropriately: leave them as <code class="docutils literal notranslate"><span class="pre">inf</span></code> or <code class="docutils literal notranslate"><span class="pre">nan</span></code> (ISOSTER marks these invalid and drops the sample automatically), or add them to the <code class="docutils literal notranslate"><span class="pre">mask</span></code> array explicitly. Do not substitute a large finite value such as <code class="docutils literal notranslate"><span class="pre">1e30</span></code> — it passes the validity check and stays in the ring, inflating the reported gradient error by orders of magnitude instead of removing the pixel’s influence.</p></li>
+</ul>
+<p>Compatibility:</p>
+<ul class="simple">
+<li><p>WLS works with all constraint modes: <code class="docutils literal notranslate"><span class="pre">fix_center</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_pa</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_eps</span></code>, and <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics</span></code> (isofit).</p></li>
+<li><p>WLS error bars are <strong>not</strong> systematically larger or smaller than OLS. Under independent samples with a common, correctly specified variance the two have the same expected covariance; they diverge only where those assumptions fail, and the direction depends on how. Unmodelled azimuthal structure (arms, dust, orders n &gt;= 3) inflates the OLS residual-scatter estimate, making OLS the larger one in that regime.</p></li>
+</ul>
+</section>
+</section>
+<section id="key-configuration-options">
+<h2>Key Configuration Options<a class="headerlink" href="#key-configuration-options" title="Link to this heading">¶</a></h2>
+<section id="sampling-and-stability">
+<h3>Sampling and Stability<a class="headerlink" href="#sampling-and-stability" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly=True</span></code>: harmonics are fitted in <code class="docutils literal notranslate"><span class="pre">psi</span></code>, and the geometry update consumes those <code class="docutils literal notranslate"><span class="pre">psi</span></code>-basis coefficients <strong>directly</strong> — there is no conversion back to <code class="docutils literal notranslate"><span class="pre">phi</span></code>. That is correct rather than approximate, because the Jedrzejewski corrections are themselves derived from an eccentric-anomaly parametrisation (see <a class="reference internal" href="03-algorithm.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">03-algorithm.md</span></code></span></a>). <strong>Recommended for edge-on and other very flat galaxies</strong> (see <a class="reference internal" href="#very-flat-edge-on-galaxies">Very flat (edge-on) galaxies</a>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">permissive_geometry=True</span></code>: allows geometry propagation through weaker gradient diagnostics.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>: controls tolerance for gradient relative error checks.</p></li>
+</ul>
+</section>
+<section id="harmonics">
+<h3>Harmonics<a class="headerlink" href="#harmonics" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">compute_deviations=True</span></code>: enables higher-order deviation outputs (<code class="docutils literal notranslate"><span class="pre">a{n}</span></code>, <code class="docutils literal notranslate"><span class="pre">b{n}</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">harmonic_orders=[3,</span> <span class="pre">4,</span> <span class="pre">...]</span></code>: harmonic orders to compute.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code>: true ISOFIT (Ciambur 2015) — fits higher-order harmonics jointly with geometry harmonics inside the iteration loop via a single extended design matrix. Accounts for cross-correlations and produces cleaner RMS estimates. Falls back to 5-param fit when insufficient sample points for the full design matrix.</p></li>
+</ul>
+</section>
+<section id="first-isophote-robustness">
+<h3>First Isophote Robustness<a class="headerlink" href="#first-isophote-robustness" title="Link to this heading">¶</a></h3>
+<p>When the first isophote at <code class="docutils literal notranslate"><span class="pre">sma0</span></code> fails and cannot be recovered, the fit returns only the central
+pixel, with a <code class="docutils literal notranslate"><span class="pre">FIRST_FEW_ISOPHOTE_FAILURE</span></code> <code class="docutils literal notranslate"><span class="pre">RuntimeWarning</span></code>. Three steps make this less likely,
+in this order:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">max_retry_first_isophote</span></code> (default <code class="docutils literal notranslate"><span class="pre">3</span></code>; <code class="docutils literal notranslate"><span class="pre">0</span></code> disables; at most 10 are used): number of retry attempts with
+perturbed <code class="docutils literal notranslate"><span class="pre">sma0</span></code> and initial geometry (<code class="docutils literal notranslate"><span class="pre">eps</span></code>, <code class="docutils literal notranslate"><span class="pre">pa</span></code>; a fixed one is left at its value since
+1.6.0, it was perturbed and then held at the perturbed value). Each attempt tries a different
+combination from a fixed schedule to find an acceptable starting isophote. Because
+retries only run when the first isophote fails, the default adds near-zero overhead
+when it already succeeds. Set to <code class="docutils literal notranslate"><span class="pre">5</span></code> for robust batch processing.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">first_isophote_fail_count</span></code> (default <code class="docutils literal notranslate"><span class="pre">3</span></code>): the first isophote and the next
+<code class="docutils literal notranslate"><span class="pre">first_isophote_fail_count</span> <span class="pre">-</span> <span class="pre">1</span></code> growth steps are tried from the starting geometry; all of
+them must fail before the fit is declared a failure.</p></li>
+<li><p><strong>Moment rescue</strong> (1.6.0): when all of the above failed, the first ring is refitted from the
+shape of the image’s second moments around the starting centre, at <code class="docutils literal notranslate"><span class="pre">sma0</span></code> and then at
+<code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">*</span> <span class="pre">sma0</span></code> (not beyond <code class="docutils literal notranslate"><span class="pre">maxsma</span></code>). It recovers very flat galaxies, whose first ring fails
+from a round start (next section). It runs only after every other attempt has failed, so a
+fit that succeeds without it is unchanged, bit for bit. It is part of the retries:
+<code class="docutils literal notranslate"><span class="pre">max_retry_first_isophote</span> <span class="pre">=</span> <span class="pre">0</span></code> turns it off too. Like the retries, it keeps a fixed
+ellipticity or position angle (<code class="docutils literal notranslate"><span class="pre">fix_eps</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_pa</span></code>) at its configured value and takes only
+the free one from the moments; with both fixed it does not run. When it supplies the first ring, a
+<code class="docutils literal notranslate"><span class="pre">FIRST_ISOPHOTE_MOMENT_RESCUE</span></code> <code class="docutils literal notranslate"><span class="pre">RuntimeWarning</span></code> gives the shape it started from, and
+<code class="docutils literal notranslate"><span class="pre">result[&quot;first_isophote_moment_rescue&quot;]</span></code> is <code class="docutils literal notranslate"><span class="pre">True</span></code>.</p>
+<p>The rescue does not check that the source is a galaxy: it fits whatever elongated light
+sits at the starting centre. On images with no galaxy it fitted a satellite trail through
+the centre (45 good rings, median eps 0.950) and a cosmic-ray track (43 good rings, eps
+0.949); pure noise, a flat image and a sky gradient still fail, and so do a half-masked
+thin galaxy and a start 8 px off its centre. In batch runs, inspect or reject every fit with
+<code class="docutils literal notranslate"><span class="pre">first_isophote_moment_rescue</span> <span class="pre">=</span> <span class="pre">True</span></code> (<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u7/item9/rescue_attack.log</span></code>).</p>
+</li>
+</ul>
+<p>The result dict records what happened:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">result[&quot;first_isophote_failure&quot;]</span></code> = <code class="docutils literal notranslate"><span class="pre">True</span></code> when every attempt failed</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">result[&quot;first_isophote_moment_rescue&quot;]</span></code> = <code class="docutils literal notranslate"><span class="pre">True</span></code> when the moment rescue supplied the first ring</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">result[&quot;first_isophote_retry_log&quot;]</span></code> (list of attempt dicts, only when retries were
+attempted; moment-rescue attempts carry <code class="docutils literal notranslate"><span class="pre">method=&quot;second_moments&quot;</span></code>, and <code class="docutils literal notranslate"><span class="pre">eps</span></code>, <code class="docutils literal notranslate"><span class="pre">pa</span></code> and
+<code class="docutils literal notranslate"><span class="pre">stop_code</span></code> are <code class="docutils literal notranslate"><span class="pre">None</span></code> where the moments were undefined)</p></li>
+</ul>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span><span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">max_retry_first_isophote</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+
+<span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;first_isophote_failure&quot;</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;First isophote fitting failed — check sma0 and initial geometry&quot;</span><span class="p">)</span>
+<span class="k">elif</span> <span class="n">result</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;first_isophote_moment_rescue&quot;</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;First isophote found from the image moments — check the inner profile&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="very-flat-edge-on-galaxies">
+<h3>Very flat (edge-on) galaxies<a class="headerlink" href="#very-flat-edge-on-galaxies" title="Link to this heading">¶</a></h3>
+<p><strong>Why the first ring failed.</strong> With the default start (<code class="docutils literal notranslate"><span class="pre">eps=0.2</span></code>, <code class="docutils literal notranslate"><span class="pre">pa=0</span></code>), the first ring of a
+galaxy with ellipticity 0.7 or more usually ended with stop code −1 after two iterations,
+before the geometry update could walk to the right shape. The gradient error is estimated from
+the scatter of the ring’s own samples; on a trial ellipse much rounder than the galaxy that
+scatter is the galaxy crossing the ring, not noise, so the test measures how wrong the trial
+shape is. A variance map replaces the scatter with the pixel noise and largely removes the
+failure; so does a starting <code class="docutils literal notranslate"><span class="pre">eps</span></code> and <code class="docutils literal notranslate"><span class="pre">pa</span></code> close to the galaxy’s. Since 1.6.0 the moment
+rescue does it without either. On 288 synthetic flat galaxies (ellipticity 0.6–0.95, four
+profile types) fitted without a variance map, first-ring failures fell from 208 to 0 and good
+fits rose from 77 to 284; on 8 real edge-on disks failures fell from 4 to 0, and on the 20
+flattest SGA-2020 galaxies in the local sample from 3 to 0. Fits of 240 normal galaxies are
+identical ring for ring. The study and the numbers are in
+<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-04-edge-on-isophotes.md</span></code>.</p>
+<p><strong>Use eccentric-anomaly sampling</strong> (<code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly=True</span></code>). Real edge-on isophotes are
+not ellipses (a round bulge plus a thin disk), and the ellipticity reported for them depends on
+how the samples are spread around the ring. Uniform in polar angle (the default), the samples
+crowd onto the minor axis, so the fit follows the rounder inner light. On 8 real edge-on disks
+(SGA-2020 catalogue ellipticity 0.79–0.88) the median |eps − catalogue| at 0.3–0.7 of the
+catalogue radius is 0.096 with the default sampling and 0.025 with eccentric anomaly. It is
+not the default because it also changes the fits of normal galaxies, which are fine as they
+are.</p>
+<p><strong>Rings thinner than a pixel.</strong> A ring whose minor axis <code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">*</span> <span class="pre">(1</span> <span class="pre">-</span> <span class="pre">eps)</span></code> is below 1 pixel
+cannot resolve the light across the disk: its samples near the minor axis average disk and
+sky, and the fit is pulled round. On synthetic thin disks fitted from the true shape with the
+default sampling, eps is low by 0.210–0.258 where the minor axis is below 0.5 px and by
+0.014–0.042 at 0.5–1 px. Such
+rows carry <code class="docutils literal notranslate"><span class="pre">minor_axis_below_one_pixel</span> <span class="pre">=</span> <span class="pre">True</span></code> (every row, single- and multi-band, also in
+forced photometry). Leave them out of shape measurements; their intensities are still the
+average light on that ellipse.</p>
+<p><strong>Other things to know.</strong> The PSF rounds the inner isophotes of a thin disk; that is in the
+image, not a fitting error. Major- and minor-axis cuts (averaging the light in strips along
+the fitted major and minor axes and reading the radius where each reaches an isophote’s
+intensity, as AstroPhot offers) are a complementary measure of an edge-on disk’s flattening:
+they need no iteration and cannot fail, and on the real edge-ons they sit close to the
+catalogue axis ratio, but they describe the extent along the two axes, not the best-fitting
+ellipse. isoster does not provide them.</p>
+</section>
+<section id="photometry-outputs">
+<h3>Photometry Outputs<a class="headerlink" href="#photometry-outputs" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">full_photometry=True</span></code>: adds <code class="docutils literal notranslate"><span class="pre">tflux_e</span></code>, <code class="docutils literal notranslate"><span class="pre">tflux_c</span></code>, <code class="docutils literal notranslate"><span class="pre">npix_e</span></code>, <code class="docutils literal notranslate"><span class="pre">npix_c</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">compute_cog=True</span></code>: adds CoG fields (<code class="docutils literal notranslate"><span class="pre">cog</span></code>, <code class="docutils literal notranslate"><span class="pre">cog_annulus</span></code>, <code class="docutils literal notranslate"><span class="pre">area_annulus</span></code>, crossing flags) in regular mode.</p></li>
+</ul>
+</section>
+</section>
+<section id="model-reconstruction">
+<h2>Model Reconstruction<a class="headerlink" href="#model-reconstruction" title="Link to this heading">¶</a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_isoster_model</span>
+
+<span class="c1"># Auto-detect harmonic orders and EA mode from isophote results</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">build_isoster_model</span><span class="p">(</span>
+    <span class="n">image</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span>
+    <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">],</span>
+    <span class="n">use_harmonics</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">build_isoster_model</span></code> parameters for harmonic reconstruction:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">harmonic_orders</span></code> (default <code class="docutils literal notranslate"><span class="pre">None</span></code>): When <code class="docutils literal notranslate"><span class="pre">None</span></code>, auto-detects which harmonic orders are present by scanning isophote dicts for <code class="docutils literal notranslate"><span class="pre">a{n}</span></code> keys (n &gt;= 3). Pass an explicit list like <code class="docutils literal notranslate"><span class="pre">[3,</span> <span class="pre">4]</span></code> to restrict to specific orders.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span></code> (default <code class="docutils literal notranslate"><span class="pre">None</span></code>): When <code class="docutils literal notranslate"><span class="pre">None</span></code>, auto-detects from the <code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span></code> flag stored in isophote dicts by <code class="docutils literal notranslate"><span class="pre">fit_isophote()</span></code>. When <code class="docutils literal notranslate"><span class="pre">True</span></code>, evaluates harmonics in eccentric anomaly (psi) space; when <code class="docutils literal notranslate"><span class="pre">False</span></code>, uses position angle (phi) space. Must match the angle space used during fitting for correct reconstruction.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">harmonic_min_snr</span></code> (default <code class="docutils literal notranslate"><span class="pre">2.0</span></code>): draws harmonic order n of a ring only where its amplitude signal-to-noise √(aₙ² + bₙ²) / √((σ_aₙ² + σ_bₙ²) / 2) reaches this value; weaker harmonics are noise and would add it to the model. <code class="docutils literal notranslate"><span class="pre">0</span></code> draws every harmonic. The isophote list is not changed. The cut needs the <code class="docutils literal notranslate"><span class="pre">a{n}_err</span></code> and <code class="docutils literal notranslate"><span class="pre">b{n}_err</span></code> columns: an order whose errors are missing from any ring is drawn uncut, with a warning, and a ring whose signal-to-noise cannot be computed (a non-finite error, or zero amplitude with zero error, as on the placeholder rows) is withheld. A negative value raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>.</p></li>
+<li><p>After that cut, the harmonics of a ring whose summed amplitude Σₙ √(aₙ² + bₙ²) is 1 or more are ignored, with a warning: they could drive the corrected radius to zero.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">interp_kind</span></code> (default <code class="docutils literal notranslate"><span class="pre">'linear'</span></code>): how the intensity is interpolated between rings. <code class="docutils literal notranslate"><span class="pre">'linear'</span></code> is linear in intensity; <code class="docutils literal notranslate"><span class="pre">'cubic'</span></code> is a cubic spline; <code class="docutils literal notranslate"><span class="pre">'log_linear'</span></code> is linear in log intensity, exact for an exponential profile and far less biased than <code class="docutils literal notranslate"><span class="pre">'linear'</span></code> on a steep profile. With <code class="docutils literal notranslate"><span class="pre">'log_linear'</span></code>, an interval that touches a ring with intensity &lt;= 0 (noisy outskirts) is interpolated linearly and the other intervals stay log-linear (1.2.3).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fill</span></code> (default <code class="docutils literal notranslate"><span class="pre">0.0</span></code>): value of the pixels outside the largest isophote.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">radius_tolerance</span></code> (default <code class="docutils literal notranslate"><span class="pre">1e-4</span></code>, pixels): accuracy of each pixel’s solved elliptical radius. The model intensity is accurate to about this value times the local intensity gradient per pixel. Smaller values cost render time; a value &lt;= 0 raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>. The radius is found by fixed-point steps, and by bisection for the pixels those steps leave unsolved, where the geometry twists quickly with radius (1.2.1).</p></li>
+</ul>
+<p>Rows with <code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> and finite intensity and geometry are used whatever their stop code.</p>
+</section>
+<section id="serialization-helpers">
+<h2>Serialization Helpers<a class="headerlink" href="#serialization-helpers" title="Link to this heading">¶</a></h2>
+<section id="fits">
+<h3>FITS<a class="headerlink" href="#fits" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">isophote_results_to_fits</span></code> writes a 4-HDU FITS file:</p>
+<ul class="simple">
+<li><p><strong>HDU 0</strong> — <code class="docutils literal notranslate"><span class="pre">PrimaryHDU</span></code>: empty, no data.</p></li>
+<li><p><strong>HDU 1</strong> — <code class="docutils literal notranslate"><span class="pre">BinTableHDU</span></code> named <code class="docutils literal notranslate"><span class="pre">ISOPHOTES</span></code>: one row per fitted isophote, columns matching the isophote dict keys.</p></li>
+<li><p><strong>HDU 2</strong> — <code class="docutils literal notranslate"><span class="pre">BinTableHDU</span></code> named <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code>: two columns (<code class="docutils literal notranslate"><span class="pre">PARAM</span></code>, <code class="docutils literal notranslate"><span class="pre">VALUE</span></code>) with the full <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> serialized as JSON strings, one row per field.</p></li>
+<li><p><strong>HDU 3</strong> — <code class="docutils literal notranslate"><span class="pre">BinTableHDU</span></code> named <code class="docutils literal notranslate"><span class="pre">META</span></code>: the same <code class="docutils literal notranslate"><span class="pre">PARAM</span></code>/<code class="docutils literal notranslate"><span class="pre">VALUE</span></code> JSON layout, carrying the remaining top-level keys of the results dict (<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock*</span></code>, <code class="docutils literal notranslate"><span class="pre">first_isophote_*</span></code>, outer-regularization references, and so on).</p></li>
+</ul>
+<p>This layout avoids <code class="docutils literal notranslate"><span class="pre">HIERARCH</span></code> warnings that occurred when config was written as FITS header keywords. Files written by older versions (config in header keywords, no <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code> extension) are still readable, but the reader returns <code class="docutils literal notranslate"><span class="pre">config=None</span></code> for them — no header-keyword reconstruction is performed.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">isophote_results_to_fits</span><span class="p">,</span> <span class="n">isophote_results_from_fits</span>
+
+<span class="c1"># Save</span>
+<span class="n">isophote_results_to_fits</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="s2">&quot;outputs/galaxy_isophotes.fits&quot;</span><span class="p">)</span>
+
+<span class="c1"># Load</span>
+<span class="n">loaded</span> <span class="o">=</span> <span class="n">isophote_results_from_fits</span><span class="p">(</span><span class="s2">&quot;outputs/galaxy_isophotes.fits&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="asdf">
+<h3>ASDF<a class="headerlink" href="#asdf" title="Link to this heading">¶</a></h3>
+<p>ASDF (Advanced Scientific Data Format) is supported as an optional alternative. It preserves Python types natively and avoids FITS column-type limitations.</p>
+<p>Install the optional dependency:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>sync<span class="w"> </span>--extra<span class="w"> </span>asdf
+</pre></div>
+</div>
+<p>Usage:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">isophote_results_to_asdf</span><span class="p">,</span> <span class="n">isophote_results_from_asdf</span>
+
+<span class="c1"># Save to ASDF (requires the `asdf` extra)</span>
+<span class="n">isophote_results_to_asdf</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="s1">&#39;galaxy.asdf&#39;</span><span class="p">)</span>
+
+<span class="c1"># Load from ASDF</span>
+<span class="n">loaded</span> <span class="o">=</span> <span class="n">isophote_results_from_asdf</span><span class="p">(</span><span class="s1">&#39;galaxy.asdf&#39;</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="astropy-table-export">
+<h3>Astropy table export<a class="headerlink" href="#astropy-table-export" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">isophote_results_to_astropy_tables</span></code>: returns the isophote list as a single <code class="docutils literal notranslate"><span class="pre">astropy.table.Table</span></code> for downstream analysis without writing to disk.</p></li>
+</ul>
+</section>
+</section>
+<section id="output-reference">
+<h2>Output Reference<a class="headerlink" href="#output-reference" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">fit_image()</span></code> returns a result dict with two mandatory keys and optional metadata keys. Each entry in <code class="docutils literal notranslate"><span class="pre">results[&quot;isophotes&quot;]</span></code> is a dict with the fields described below.</p>
+<section id="top-level-result-dict">
+<h3>Top-Level Result Dict<a class="headerlink" href="#top-level-result-dict" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Always Present</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">isophotes</span></code></p></td>
+<td><p>list[dict]</p></td>
+<td><p>Yes</p></td>
+<td><p>Per-isophote results, sorted by ascending SMA</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">config</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code></p></td>
+<td><p>Yes</p></td>
+<td><p>The configuration object used for the fit</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">first_isophote_failure</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p>First N isophotes all failed, and the moment rescue too (see <a class="reference internal" href="#first-isophote-robustness">First Isophote Robustness</a>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">first_isophote_moment_rescue</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p>The first ring was fitted from the image’s second moments after every other attempt failed (1.6.0)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">first_isophote_retry_log</span></code></p></td>
+<td><p>list[dict]</p></td>
+<td><p>Only when retries ran</p></td>
+<td><p>Detailed log of retry attempts when <code class="docutils literal notranslate"><span class="pre">max_retry_first_isophote</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>; moment-rescue attempts carry <code class="docutils literal notranslate"><span class="pre">method=&quot;second_moments&quot;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sampling_switch_sma</span></code></p></td>
+<td><p>float or None</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">sampling_interpolation=&quot;cubic&quot;</span></code> (the default)</p></td>
+<td><p>Radius at which the optional noise-driven switch from cubic to bilinear ring reads fired; <code class="docutils literal notranslate"><span class="pre">None</span></code> when the switch is off or never fired. In forced mode, the value carried by the template</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lsb_auto_lock</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code></p></td>
+<td><p>Echoes that automatic LSB geometry lock was used</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_sma</span></code></p></td>
+<td><p>float or None</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code></p></td>
+<td><p>SMA at which the lock committed; <code class="docutils literal notranslate"><span class="pre">None</span></code> if the detector never triggered</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_anchor_sma</span></code></p></td>
+<td><p>float or None</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code></p></td>
+<td><p>SMA of the true geometry anchor (the last clean isophote before the debounce streak, whose geometry the lock froze to); <code class="docutils literal notranslate"><span class="pre">None</span></code> if never committed</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_count</span></code></p></td>
+<td><p>int</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code></p></td>
+<td><p>Number of outward isophotes fit under locked geometry</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">use_outer_center_regularization</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>Only when <code class="docutils literal notranslate"><span class="pre">use_outer_center_regularization=True</span></code></p></td>
+<td><p>Echoes that the outer regularization was used. It adds no other key</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="per-isophote-fields-always-present">
+<h3>Per-Isophote Fields: Always Present<a class="headerlink" href="#per-isophote-fields-always-present" title="Link to this heading">¶</a></h3>
+<p>These fields are included in every isophote dict regardless of configuration, with two exceptions: the central-pixel row has no <code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span></code>, and a ring that stops with code 1 before any iteration completed carries only the geometry, <code class="docutils literal notranslate"><span class="pre">intens</span></code>, <code class="docutils literal notranslate"><span class="pre">rms</span></code>, <code class="docutils literal notranslate"><span class="pre">intens_err</span></code>, <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> (all <code class="docutils literal notranslate"><span class="pre">NaN</span></code>), <code class="docutils literal notranslate"><span class="pre">usable_fraction</span></code>, the aperture fields, <code class="docutils literal notranslate"><span class="pre">stop_code</span></code>, <code class="docutils literal notranslate"><span class="pre">niter</span></code> and <code class="docutils literal notranslate"><span class="pre">minor_axis_below_one_pixel</span></code> (with <code class="docutils literal notranslate"><span class="pre">debug=True</span></code> also the debug columns, all <code class="docutils literal notranslate"><span class="pre">NaN</span></code> except <code class="docutils literal notranslate"><span class="pre">ndata</span></code> and <code class="docutils literal notranslate"><span class="pre">nflag</span></code>).</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sma</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Semi-major axis length (pixels)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">x0</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Center x-coordinate (pixels)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">y0</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Center y-coordinate (pixels)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">eps</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Ellipticity (0 ≤ eps &lt; 1)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pa</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Position angle (radians, 0 ≤ pa &lt; π)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">intens</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Average of the samples left after clipping: the mean (inverse-variance weighted with a variance map) or, with <code class="docutils literal notranslate"><span class="pre">integrator='median'</span></code>, the median (1.6.0; the constant term of the harmonic fit before, now <code class="docutils literal notranslate"><span class="pre">intens_fit_intercept</span></code> in the debug output)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rms</span></code></p></td>
+<td><p>float</p></td>
+<td><p>RMS scatter of intensity residuals</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">intens_err</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Intensity uncertainty: rms/√N without a variance map (×√(π/2) for the median; rms floored at <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> when that is set), the error of the weighted mean <code class="docutils literal notranslate"><span class="pre">1/√(Σ</span> <span class="pre">1/σ²)</span></code> with one (the median’s own error under the median integrator)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Error of <code class="docutils literal notranslate"><span class="pre">intens</span></code> at fixed sma that matches its actual scatter over noise draws (1.6.0). It adds what <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> leaves out: neighbouring samples share pixels through the interpolation, and the ellipse is refitted to the same noise. Use it for error bars on a profile; see “Which intensity error to use” below. Fixed-geometry part only in forced photometry and when the geometry is fixed or locked; <code class="docutils literal notranslate"><span class="pre">NaN</span></code> with fewer than six samples, and on the central pixel without a variance map</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">usable_fraction</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Share of the ring behind <code class="docutils literal notranslate"><span class="pre">intens</span></code> (1.6.0): samples kept after masking, the image edge and clipping over the <code class="docutils literal notranslate"><span class="pre">max(64,</span> <span class="pre">int(2π·sma))</span></code> sample positions of the full ring. Clipped samples count as unusable. 1.0 (or 0.0 when unusable) for the central pixel</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">x0_err</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Center x uncertainty (0.0 when <code class="docutils literal notranslate"><span class="pre">compute_errors=False</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">y0_err</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Center y uncertainty (0.0 when <code class="docutils literal notranslate"><span class="pre">compute_errors=False</span></code>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">eps_err</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Ellipticity uncertainty (0.0 when <code class="docutils literal notranslate"><span class="pre">compute_errors=False</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pa_err</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Position angle uncertainty (0.0 when <code class="docutils literal notranslate"><span class="pre">compute_errors=False</span></code>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tflux_e</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Total flux within elliptical aperture (NaN unless <code class="docutils literal notranslate"><span class="pre">full_photometry=True</span></code> or <code class="docutils literal notranslate"><span class="pre">debug=True</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tflux_c</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Total flux within circular aperture (NaN unless <code class="docutils literal notranslate"><span class="pre">full_photometry=True</span></code> or <code class="docutils literal notranslate"><span class="pre">debug=True</span></code>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">npix_e</span></code></p></td>
+<td><p>int</p></td>
+<td><p>Pixel count in elliptical aperture (0 unless <code class="docutils literal notranslate"><span class="pre">full_photometry=True</span></code> or <code class="docutils literal notranslate"><span class="pre">debug=True</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">npix_c</span></code></p></td>
+<td><p>int</p></td>
+<td><p>Pixel count in circular aperture (0 unless <code class="docutils literal notranslate"><span class="pre">full_photometry=True</span></code> or <code class="docutils literal notranslate"><span class="pre">debug=True</span></code>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">stop_code</span></code></p></td>
+<td><p>int</p></td>
+<td><p>Fitting termination status (see <a class="reference internal" href="#stop-codes-canonical-reference">Stop Codes</a>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">niter</span></code></p></td>
+<td><p>int</p></td>
+<td><p>Number of iterations performed</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>Whether eccentric anomaly sampling was used</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">minor_axis_below_one_pixel</span></code></p></td>
+<td><p>bool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">*</span> <span class="pre">(1</span> <span class="pre">-</span> <span class="pre">eps)</span> <span class="pre">&lt;</span> <span class="pre">1</span></code> px (1.6.0): the ring is too thin to resolve the light across its minor axis, and its eps is biased low (see <a class="reference internal" href="#very-flat-edge-on-galaxies">Very flat (edge-on) galaxies</a>). Always <code class="docutils literal notranslate"><span class="pre">True</span></code> on the central pixel; <code class="docutils literal notranslate"><span class="pre">False</span></code> where eps is <code class="docutils literal notranslate"><span class="pre">NaN</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The central pixel (sma=0) and every forced-photometry row additionally include:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">valid</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>Central pixel: whether it is unmasked, finite and within image bounds. Forced row: whether the ring had at least 6 usable samples (1.6.0; any usable sample before)</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The central pixel is the image value at the pixel nearest the centre of the innermost accepted ring (stop code 0, 1 or 2, or any ring with <code class="docutils literal notranslate"><span class="pre">permissive_geometry=True</span></code>; 1.6.0; before, the pixel under the starting centre), or at the given centre with <code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code>. Its <code class="docutils literal notranslate"><span class="pre">x0</span></code> and <code class="docutils literal notranslate"><span class="pre">y0</span></code> say which pixel was read.</p>
+<section id="which-intensity-error-to-use">
+<h4>Which intensity error to use<a class="headerlink" href="#which-intensity-error-to-use" title="Link to this heading">¶</a></h4>
+<p><code class="docutils literal notranslate"><span class="pre">intens_err</span></code> is the photutils error: the scatter of the ring’s samples divided by √N, or the error of the weighted mean of a variance map. It assumes that the samples are independent and that the ellipse is known. Neither holds. Neighbouring samples are less than a pixel apart and blend the same pixels, and the fit moves the ellipse in response to the same noise that moves the average. Over 200 noise draws of a Sersic mock, <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> is 0.36–0.57 of the actual scatter of <code class="docutils literal notranslate"><span class="pre">intens</span></code> at fixed sma on complete, star-masked and edge-cut rings, 0.16–0.26 with a quarter of the image masked and 0.05–0.08 with half masked. <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> is 1.02–1.19 of it in all those cases, for bilinear and cubic reads, the mean and the median, with and without a variance map (<code class="docutils literal notranslate"><span class="pre">docs/03-algorithm.md</span></code>, “Intensity error with the geometry refit”).</p>
+<ul class="simple">
+<li><p>For error bars on a surface-brightness profile, and for anything that compares rings or galaxies, use <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code>.</p></li>
+<li><p>Use <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> to compare with photutils or IRAF <code class="docutils literal notranslate"><span class="pre">ellipse</span></code>, which report it.</p></li>
+<li><p>The two differ most on masked rings, where the fitted centre is poorly constrained.</p></li>
+<li><p>The QA figures (<code class="docutils literal notranslate"><span class="pre">plot_qa_summary</span></code>, <code class="docutils literal notranslate"><span class="pre">plot_qa_summary_extended</span></code>, <code class="docutils literal notranslate"><span class="pre">plot_comparison_qa_figure</span></code>, <code class="docutils literal notranslate"><span class="pre">plot_qa_summary_mb</span></code>) draw <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> (<code class="docutils literal notranslate"><span class="pre">intens_err_&lt;b&gt;</span></code>) as the error bars of the surface-brightness panel; plot <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> yourself for a publication figure.</p></li>
+</ul>
+<p>Without a variance map the noise level comes from the ring’s own residuals, so unresolved structure (a steep core, bars, arms) counts as noise: the error is then too large, not too small. Correlated pixel noise, as in resampled coadds, is not modelled and makes both columns too small.</p>
+<p>Where <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> is too large (60 noise draws per case, 1.6.0; <code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u7/item9/</span></code>):</p>
+<ul class="simple">
+<li><p><strong>Rings inside about 3 px.</strong> The geometry part assumes a converged, well-constrained ellipse, which a ring of a few pixels is not. Without a variance map it reads up to 8.09 times the actual scatter with cubic reads (sma 1.5) and 61.4 times with bilinear reads (sma 0.5); the median over rings below 3 px is 43 times on a 201-px Sersic mock, and 17 times with half the image masked and the median integrator.</p></li>
+<li><p><strong>Edge-cut rings.</strong> On a galaxy cut by the image edge, the ratio grows outward from 1.10–1.15 at sma 21–26 to 4.43 and 10.2 at sma 38 and 42 with in-loop ISOFIT harmonics, and to 1.66 at sma 42 with the default fit.</p></li>
+<li><p><strong>Thin galaxies in eccentric anomaly</strong> (eps 0.8): 3.98 times at the median over sma 3–30.</p></li>
+<li><p><strong>Median integrator with half the image masked</strong>: 1.65 times beyond sma 30.</p></li>
+</ul>
+<p>In all these cases the column errs on the large side (conservative), not the small side.</p>
+</section>
+</section>
+<section id="per-isophote-fields-higher-order-harmonics">
+<h3>Per-Isophote Fields: Higher-Order Harmonics<a class="headerlink" href="#per-isophote-fields-higher-order-harmonics" title="Link to this heading">¶</a></h3>
+<p>Present when <code class="docutils literal notranslate"><span class="pre">compute_deviations=True</span></code> or <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code>. For each order <em>n</em> in <code class="docutils literal notranslate"><span class="pre">harmonic_orders</span></code> (default <code class="docutils literal notranslate"><span class="pre">[3,</span> <span class="pre">4]</span></code>):</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">a{n}</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Sine harmonic coefficient (normalized by sma × |gradient|)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">b{n}</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Cosine harmonic coefficient (normalized by sma × |gradient|)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">a{n}_err</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Uncertainty in <code class="docutils literal notranslate"><span class="pre">a{n}</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">b{n}_err</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Uncertainty in <code class="docutils literal notranslate"><span class="pre">b{n}</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>With the default <code class="docutils literal notranslate"><span class="pre">harmonic_orders=[3,</span> <span class="pre">4]</span></code>, this produces: <code class="docutils literal notranslate"><span class="pre">a3</span></code>, <code class="docutils literal notranslate"><span class="pre">b3</span></code>, <code class="docutils literal notranslate"><span class="pre">a3_err</span></code>, <code class="docutils literal notranslate"><span class="pre">b3_err</span></code>, <code class="docutils literal notranslate"><span class="pre">a4</span></code>, <code class="docutils literal notranslate"><span class="pre">b4</span></code>, <code class="docutils literal notranslate"><span class="pre">a4_err</span></code>, <code class="docutils literal notranslate"><span class="pre">b4_err</span></code>.</p>
+<p><strong>When a value is 0.0.</strong> In regular fitting, harmonics are reported only for rings with stop code 0 or 2 whose relative gradient error is within <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> (1.2.0); every other ring, and the central pixel, stores 0.0 for <code class="docutils literal notranslate"><span class="pre">a{n}</span></code>, <code class="docutils literal notranslate"><span class="pre">b{n}</span></code> and their errors. A measured harmonic never has a zero error, so the error columns tell the two apart. With <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code> and <code class="docutils literal notranslate"><span class="pre">isofit_mode='original'</span></code> the columns are filled only when <code class="docutils literal notranslate"><span class="pre">compute_deviations=True</span></code>. The values are measured on the samples and gradient of the best iteration, the one whose geometry and intensity the ring reports (1.2.4). Forced photometry uses <code class="docutils literal notranslate"><span class="pre">NaN</span></code>, not 0.0, for an unmeasured harmonic and does not apply the <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> rule.</p>
+<p><strong>Normalization convention.</strong> Stored <code class="docutils literal notranslate"><span class="pre">a{n}</span></code>/<code class="docutils literal notranslate"><span class="pre">b{n}</span></code> are the raw harmonic amplitudes divided by <code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">×</span> <span class="pre">|gradient|</span></code> (absolute value of the radial intensity gradient), making them dimensionless fractional-radius perturbations. This coincides with the Bender et al. form <code class="docutils literal notranslate"><span class="pre">-A_n/(a</span> <span class="pre">·</span> <span class="pre">dI/da)</span></code> because the gradient is always negative where harmonics are stored: since 1.4.0 a ring whose harmonic gradient is not a finite negative number (for example a rising profile in the LSB regime) stores no harmonics (0.0 in a free fit, <code class="docutils literal notranslate"><span class="pre">NaN</span></code> in forced photometry), so no stored value has the opposite sign to the Bender form. Since 1.4.0 the gradient of this division is measured for the purpose: a centred difference between the rings at <code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">/</span> <span class="pre">(1</span> <span class="pre">+</span> <span class="pre">astep)</span></code> and <code class="docutils literal notranslate"><span class="pre">sma</span> <span class="pre">*</span> <span class="pre">(1</span> <span class="pre">+</span> <span class="pre">astep)</span></code> on the reported ellipse (debug column <code class="docutils literal notranslate"><span class="pre">grad_harmonic</span></code>), not the fit’s own one-sided gradient (<code class="docutils literal notranslate"><span class="pre">grad</span></code>). Up to 1.3.0, and in photutils and IRAF <code class="docutils literal notranslate"><span class="pre">ellipse</span></code>, the one-sided gradient is used, which is too shallow on a profile that flattens outward: the harmonics came out 13 % too large at the effective radius of a de Vaucouleurs profile and more further out. isoster’s values are therefore smaller than photutils’ on the same image, by <code class="docutils literal notranslate"><span class="pre">grad</span> <span class="pre">/</span> <span class="pre">grad_harmonic</span></code> per ring (no fixed factor). A ring whose harmonic gradient cannot be measured stores 0.0 (free fit) or <code class="docutils literal notranslate"><span class="pre">NaN</span></code> (forced photometry). Multi-band fits do the same per band since 1.5.0 (debug column <code class="docutils literal notranslate"><span class="pre">grad_harmonic_&lt;b&gt;</span></code>; see <a class="reference internal" href="10-multiband.html"><span class="std std-doc">Multi-band</span></a>). See “Gradient of the harmonic normalization” in the algorithm notes.</p>
+</section>
+<section id="per-isophote-fields-curve-of-growth">
+<h3>Per-Isophote Fields: Curve of Growth<a class="headerlink" href="#per-isophote-fields-curve-of-growth" title="Link to this heading">¶</a></h3>
+<p>Present only when <code class="docutils literal notranslate"><span class="pre">compute_cog=True</span></code> (regular fitting mode only).</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cog</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Cumulative flux from center to this SMA</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cog_annulus</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Flux in the annulus between previous and current SMA</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">area_annulus</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Area this ring adds beyond the largest ellipse inside it (never negative)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">flag_cross</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>True when the previous (inner) isophote is not entirely inside this one: the two ellipses intersect, or do not enclose one another. Computed from centre, ellipticity and position angle. A diagnostic of the fitted rings; it does not constrain the fit.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">flag_negative_area</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>The ellipse area decreases from the previous ring to this one (geometry divergence indicator)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">flag_cog_interpolated</span></code></p></td>
+<td><p>bool</p></td>
+<td><p>The ring had no finite intensity; the curve used one interpolated in SMA between its measured neighbours, or, for a ring inside the first measured ring (a masked central pixel, a failed inner ring), that ring’s intensity, a flat core (1.6.0). Rings beyond the last measured ring stay <code class="docutils literal notranslate"><span class="pre">NaN</span></code> and are not flagged</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="per-isophote-fields-automatic-lsb-geometry-lock">
+<h3>Per-Isophote Fields: Automatic LSB Geometry Lock<a class="headerlink" href="#per-isophote-fields-automatic-lsb-geometry-lock" title="Link to this heading">¶</a></h3>
+<p>Present on every isophote when <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code>. Inward isophotes and the central pixel always carry <code class="docutils literal notranslate"><span class="pre">False</span></code> (the lock only engages during outward growth); the uniform schema keeps FITS round-trips exact.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lsb_locked</span></code></p></td>
+<td><p>bool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> if this isophote was fit under locked geometry (post-transition), <code class="docutils literal notranslate"><span class="pre">False</span></code> otherwise</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_anchor</span></code></p></td>
+<td><p>bool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> on the <strong>committing trigger</strong> row — the first locked isophote, where the lock was committed — and <code class="docutils literal notranslate"><span class="pre">False</span></code> elsewhere. Despite the name this is <em>not</em> the isophote whose geometry was frozen: that one is identified by the top-level <code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_anchor_sma</span></code>, and is the last clean isophote <em>before</em> the debounce streak. Useful as a marker in QA overlays</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="per-isophote-fields-debug-diagnostics">
+<h3>Per-Isophote Fields: Debug Diagnostics<a class="headerlink" href="#per-isophote-fields-debug-diagnostics" title="Link to this heading">¶</a></h3>
+<p>Present only when <code class="docutils literal notranslate"><span class="pre">debug=True</span></code>. Enabling debug mode also populates the <code class="docutils literal notranslate"><span class="pre">tflux_*</span></code>/<code class="docutils literal notranslate"><span class="pre">npix_*</span></code> aperture photometry fields (equivalent to <code class="docutils literal notranslate"><span class="pre">full_photometry=True</span></code>).</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ndata</span></code></p></td>
+<td><p>int</p></td>
+<td><p>Number of valid (unmasked, unclipped) sample points</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">nflag</span></code></p></td>
+<td><p>int</p></td>
+<td><p>Number of sigma-clipped sample points (masked points are removed before counting)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">intens_err_fixed_geometry</span></code></p></td>
+<td><p>float</p></td>
+<td><p>The part of <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> that remains when the ellipse is held fixed: shared pixels only (1.6.0)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">intens_fit_intercept</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Constant term <code class="docutils literal notranslate"><span class="pre">I0</span></code> of the harmonic fit of the reported iteration (the reported <code class="docutils literal notranslate"><span class="pre">intens</span></code> before 1.6.0); equals <code class="docutils literal notranslate"><span class="pre">intens</span></code> on a complete ring under OLS, extrapolates over the missing arc on a partial one. NaN for the central pixel and forced rows</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">grad</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Radial intensity gradient dI/da used by the fit (one-sided, outward)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">grad_error</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Gradient uncertainty</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">grad_r_error</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Relative gradient error (grad_error /</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">grad_harmonic</span></code></p></td>
+<td><p>float</p></td>
+<td><p>Centred gradient that normalizes <code class="docutils literal notranslate"><span class="pre">a{n}</span></code>, <code class="docutils literal notranslate"><span class="pre">b{n}</span></code> (1.4.0); NaN where the harmonics are not measured</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="config-flags-and-output-control">
+<h3>Config Flags and Output Control<a class="headerlink" href="#config-flags-and-output-control" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Config Flag</p></th>
+<th class="head"><p>Effect on Output</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">compute_errors</span></code></p></td>
+<td><p>When <code class="docutils literal notranslate"><span class="pre">False</span></code>, the geometry errors (<code class="docutils literal notranslate"><span class="pre">x0_err</span></code>, <code class="docutils literal notranslate"><span class="pre">y0_err</span></code>, <code class="docutils literal notranslate"><span class="pre">eps_err</span></code>, <code class="docutils literal notranslate"><span class="pre">pa_err</span></code>) are set to 0.0; <code class="docutils literal notranslate"><span class="pre">intens_err</span></code> and the harmonic errors are still computed</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">compute_deviations</span></code></p></td>
+<td><p>When <code class="docutils literal notranslate"><span class="pre">True</span></code>, adds <code class="docutils literal notranslate"><span class="pre">a{n}</span></code>, <code class="docutils literal notranslate"><span class="pre">b{n}</span></code>, <code class="docutils literal notranslate"><span class="pre">a{n}_err</span></code>, <code class="docutils literal notranslate"><span class="pre">b{n}_err</span></code> fields</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics</span></code></p></td>
+<td><p>When <code class="docutils literal notranslate"><span class="pre">True</span></code>, also adds harmonic fields (fitted jointly during iteration; with <code class="docutils literal notranslate"><span class="pre">isofit_mode='original'</span></code> they are filled only when <code class="docutils literal notranslate"><span class="pre">compute_deviations=True</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">full_photometry</span></code></p></td>
+<td><p>When <code class="docutils literal notranslate"><span class="pre">True</span></code>, populates <code class="docutils literal notranslate"><span class="pre">tflux_e</span></code>, <code class="docutils literal notranslate"><span class="pre">tflux_c</span></code>, <code class="docutils literal notranslate"><span class="pre">npix_e</span></code>, <code class="docutils literal notranslate"><span class="pre">npix_c</span></code> with computed values</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">compute_cog</span></code></p></td>
+<td><p>When <code class="docutils literal notranslate"><span class="pre">True</span></code>, adds CoG fields (regular fitting mode only)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">debug</span></code></p></td>
+<td><p>When <code class="docutils literal notranslate"><span class="pre">True</span></code>, adds diagnostic fields and implicitly enables <code class="docutils literal notranslate"><span class="pre">full_photometry</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">harmonic_orders</span></code></p></td>
+<td><p>Controls which harmonic orders produce <code class="docutils literal notranslate"><span class="pre">a{n}</span></code>/<code class="docutils literal notranslate"><span class="pre">b{n}</span></code> fields (default <code class="docutils literal notranslate"><span class="pre">[3,</span> <span class="pre">4]</span></code>)</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="filtering-by-stop-code">
+<h3>Filtering by Stop Code<a class="headerlink" href="#filtering-by-stop-code" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">good</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">]</span>
+<span class="n">usable</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="ow">in</span> <span class="p">{</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">}]</span>
+<span class="n">failed</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="qa-figures-and-benchmark-comparisons">
+<h2>QA Figures and Benchmark Comparisons<a class="headerlink" href="#qa-figures-and-benchmark-comparisons" title="Link to this heading">¶</a></h2>
+<p>Use <code class="docutils literal notranslate"><span class="pre">isoster.plot_qa_summary()</span></code> or
+<code class="docutils literal notranslate"><span class="pre">isoster.plot_comparison_qa_figure()</span></code> when auditing a fit visually.
+The public QA standard is documented in <code class="docutils literal notranslate"><span class="pre">docs/06-qa-functions.md</span></code>:
+figures should use the same persisted profile/model artifacts that feed
+metrics, show image/model/residual context, keep profile-axis
+conventions consistent, and display stop-code or quality-state markers
+where available.</p>
+<p>For cross-arm or cross-tool campaigns, use the exhausted benchmark
+guide in <code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code>. The benchmark separates
+within-tool <code class="docutils literal notranslate"><span class="pre">composite_score</span></code> from cross-tool <code class="docutils literal notranslate"><span class="pre">cross_tool_score</span></code>:
+within-tool rankings may include method-specific health terms, while
+cross-tool rankings use tool-neutral residual and runtime terms.</p>
+<p>Surface-brightness QA defaults to <code class="docutils literal notranslate"><span class="pre">log10</span></code>/magnitude behavior. Use
+<code class="docutils literal notranslate"><span class="pre">sb_profile_scale=&quot;asinh&quot;</span></code> when low-S/N outskirts, zero crossings, or
+negative-intensity samples need to remain visible. With a photometric
+zeropoint and pixel scale, the calibrated asinh profile matches the
+log10 magnitude profile at high S/N and shows a dashed <code class="docutils literal notranslate"><span class="pre">I</span> <span class="pre">=</span> <span class="pre">0</span></code>
+reference line.</p>
+</section>
+<section id="troubleshooting">
+<h2>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Too many <code class="docutils literal notranslate"><span class="pre">stop_code=1</span></code>: look for unmasked contaminants and inspect the clipping settings (<code class="docutils literal notranslate"><span class="pre">fflag</span></code>, <code class="docutils literal notranslate"><span class="pre">sclip</span></code>, <code class="docutils literal notranslate"><span class="pre">nclip</span></code>); masked pixels do not count toward this limit.</p></li>
+<li><p>Many <code class="docutils literal notranslate"><span class="pre">stop_code=-1</span></code> outward: reduce <code class="docutils literal notranslate"><span class="pre">maxsma</span></code> or relax <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> after validation.</p></li>
+<li><p>Many <code class="docutils literal notranslate"><span class="pre">stop_code=3</span></code>: increase <code class="docutils literal notranslate"><span class="pre">minsma</span></code> and inspect masked/edge regions.</p></li>
+<li><p>Unstable high-ellipticity fits: enable <code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly=True</span></code>.</p></li>
+</ul>
+</section>
+<section id="stop-codes-canonical-reference">
+<h2>Stop Codes (Canonical Reference)<a class="headerlink" href="#stop-codes-canonical-reference" title="Link to this heading">¶</a></h2>
+<p>This section is the canonical stop-code reference for the current <code class="docutils literal notranslate"><span class="pre">isoster</span></code> implementation.</p>
+<section id="code-table">
+<h3>Code Table<a class="headerlink" href="#code-table" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Code</p></th>
+<th class="head"><p>Current Meaning</p></th>
+<th class="head"><p>Primary Trigger in Core Code</p></th>
+<th class="head"><p>Typical Action</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
+<td><p>Success</p></td>
+<td><p>Converged fit, or successful forced extraction</p></td>
+<td><p>Keep</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p>Too many sigma-clipped samples</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">actual_points</span> <span class="pre">&lt;</span> <span class="pre">total_points</span> <span class="pre">*</span> <span class="pre">(1.0</span> <span class="pre">-</span> <span class="pre">fflag)</span></code>, both counted after masked samples are removed</p></td>
+<td><p>Mask the contaminant or adjust clipping; treat cautiously</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p>Max-iteration fallback</p></td>
+<td><p>Reached <code class="docutils literal notranslate"><span class="pre">maxit</span></code> without convergence criterion</p></td>
+<td><p>Keep with caution; geometry is best-so-far</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">3</span></code></p></td>
+<td><p>Ran out of usable samples</p></td>
+<td><p>An iteration kept <code class="docutils literal notranslate"><span class="pre">&lt;</span> <span class="pre">6</span></code> samples after masking, the image edge and clipping, or its harmonic solve was singular (1.6.0); the ring stops there. The code says how the ring ended, not that the reported row is short of samples: see the note below</p></td>
+<td><p>Discard this radius</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">-1</span></code></p></td>
+<td><p>Gradient failure</p></td>
+<td><p>Gradient checks fail (or zero gradient)</p></td>
+<td><p>Treat as boundary/failure</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="notes-by-path">
+<h3>Notes by Path<a class="headerlink" href="#notes-by-path" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Regular mode (<code class="docutils literal notranslate"><span class="pre">fit_isophote</span></code>) emits <code class="docutils literal notranslate"><span class="pre">0</span></code>, <code class="docutils literal notranslate"><span class="pre">1</span></code>, <code class="docutils literal notranslate"><span class="pre">2</span></code>, <code class="docutils literal notranslate"><span class="pre">3</span></code>, <code class="docutils literal notranslate"><span class="pre">-1</span></code>.</p></li>
+<li><p><strong>What a code-3 row reports</strong> (C18, 1.6.0). The trial ellipse of a later iteration can
+walk into a mask or off the image after an earlier iteration had become the best one.
+The row then reports that earlier iteration: a finite <code class="docutils literal notranslate"><span class="pre">intens</span></code>, its own <code class="docutils literal notranslate"><span class="pre">ndata</span></code> (at
+least 6; debug output) and <code class="docutils literal notranslate"><span class="pre">usable_fraction</span></code>. Without such an iteration the row is NaN,
+and its <code class="docutils literal notranslate"><span class="pre">usable_fraction</span></code> is the share of the ring that was usable when the ring
+stopped. Measured on single-band Sersic mocks whose rings run into masks or the image
+edge (<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u3/e_stop3_quality.py</span></code>, 197 code-3 rows with an
+intensity), these rows lie a median 7.4 % from the true intensity (converged rows 0.71 %,
+code-2 rows at similar radii 12.3 %) and a median 238 error bars away (converged rows
+7.0): their geometry is a snapshot of a fit that was still moving and their <code class="docutils literal notranslate"><span class="pre">intens_err</span></code>
+does not know it. The label was therefore kept as a failure code; it is not one of the
+acceptable codes that seed the next ring.</p></li>
+<li><p>In regular <code class="docutils literal notranslate"><span class="pre">fit_image</span></code> growth, stop codes <code class="docutils literal notranslate"><span class="pre">0</span></code>, <code class="docutils literal notranslate"><span class="pre">1</span></code>, and <code class="docutils literal notranslate"><span class="pre">2</span></code> are treated as acceptable for outward/inward propagation.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fit_central_pixel</span></code> emits <code class="docutils literal notranslate"><span class="pre">0</span></code> for a usable center and <code class="docutils literal notranslate"><span class="pre">-1</span></code> for a masked, non-finite or out-of-image center.</p></li>
+<li><p>Forced extraction (<code class="docutils literal notranslate"><span class="pre">extract_forced_photometry</span></code>) emits <code class="docutils literal notranslate"><span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">3</span></code>. Since 1.6.0 it applies
+the free fit’s rule: fewer than six usable samples after clipping give <code class="docutils literal notranslate"><span class="pre">3</span></code> and
+<code class="docutils literal notranslate"><span class="pre">valid=False</span></code>; the ring’s statistic is still reported, its harmonics are <code class="docutils literal notranslate"><span class="pre">NaN</span></code>, and a
+single sample has <code class="docutils literal notranslate"><span class="pre">intens_err=NaN</span></code>.</p></li>
+</ul>
+</section>
+<section id="gradient-failure-detail-1">
+<span id="gradient-failure-detail--1"></span><h3>Gradient-Failure Detail (<code class="docutils literal notranslate"><span class="pre">-1</span></code>)<a class="headerlink" href="#gradient-failure-detail-1" title="Link to this heading">¶</a></h3>
+<p>In outward fitting (<code class="docutils literal notranslate"><span class="pre">going_inwards=False</span></code>), gradient quality checks are applied with a two-strike rule:</p>
+<ul class="simple">
+<li><p>first exceedance sets an internal flag (<code class="docutils literal notranslate"><span class="pre">lexceed=True</span></code>),</p></li>
+<li><p>second exceedance sets stop code <code class="docutils literal notranslate"><span class="pre">-1</span></code>.</p></li>
+</ul>
+<p>A direct <code class="docutils literal notranslate"><span class="pre">gradient</span> <span class="pre">==</span> <span class="pre">0</span></code> also produces <code class="docutils literal notranslate"><span class="pre">-1</span></code>.</p>
+</section>
+<section id="minimal-filtering-patterns">
+<h3>Minimal Filtering Patterns<a class="headerlink" href="#minimal-filtering-patterns" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">good</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">]</span>
+<span class="n">usable</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="ow">in</span> <span class="p">{</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">}]</span>
+<span class="n">failed</span> <span class="o">=</span> <span class="p">[</span><span class="n">iso</span> <span class="k">for</span> <span class="n">iso</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="s2">&quot;isophotes&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">iso</span><span class="p">[</span><span class="s2">&quot;stop_code&quot;</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="related-docs">
+<h2>Related Docs<a class="headerlink" href="#related-docs" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">docs/04-architecture.md</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">docs/03-algorithm.md</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">docs/06-qa-functions.md</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code></p></li>
+</ul>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="02-configuration-reference.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Configuration Reference</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="SPEC.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">ISOSTER Technical Specification</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">ISOSTER User Guide</a><ul>
+<li><a class="reference internal" href="#installation">Installation</a><ul>
+<li><a class="reference internal" href="#speed-and-numba">Speed and numba</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#what-changes-in-1-7-0">What changes in 1.7.0</a></li>
+<li><a class="reference internal" href="#what-changes-in-1-6-0">What changes in 1.6.0</a></li>
+<li><a class="reference internal" href="#basic-fit-workflow">Basic Fit Workflow</a><ul>
+<li><a class="reference internal" href="#command-line">Command Line</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#mode-selection">Mode Selection</a><ul>
+<li><a class="reference internal" href="#template-based-forced-photometry">Template-Based Forced Photometry</a><ul>
+<li><a class="reference internal" href="#higher-harmonics-in-forced-mode">Higher harmonics in forced mode</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#automatic-lsb-geometry-lock">Automatic LSB Geometry Lock</a></li>
+<li><a class="reference internal" href="#outer-region-center-regularization">Outer Region Center Regularization</a></li>
+<li><a class="reference internal" href="#using-variance-maps-wls-fitting">Using Variance Maps (WLS Fitting)</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#key-configuration-options">Key Configuration Options</a><ul>
+<li><a class="reference internal" href="#sampling-and-stability">Sampling and Stability</a></li>
+<li><a class="reference internal" href="#harmonics">Harmonics</a></li>
+<li><a class="reference internal" href="#first-isophote-robustness">First Isophote Robustness</a></li>
+<li><a class="reference internal" href="#very-flat-edge-on-galaxies">Very flat (edge-on) galaxies</a></li>
+<li><a class="reference internal" href="#photometry-outputs">Photometry Outputs</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#model-reconstruction">Model Reconstruction</a></li>
+<li><a class="reference internal" href="#serialization-helpers">Serialization Helpers</a><ul>
+<li><a class="reference internal" href="#fits">FITS</a></li>
+<li><a class="reference internal" href="#asdf">ASDF</a></li>
+<li><a class="reference internal" href="#astropy-table-export">Astropy table export</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#output-reference">Output Reference</a><ul>
+<li><a class="reference internal" href="#top-level-result-dict">Top-Level Result Dict</a></li>
+<li><a class="reference internal" href="#per-isophote-fields-always-present">Per-Isophote Fields: Always Present</a><ul>
+<li><a class="reference internal" href="#which-intensity-error-to-use">Which intensity error to use</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#per-isophote-fields-higher-order-harmonics">Per-Isophote Fields: Higher-Order Harmonics</a></li>
+<li><a class="reference internal" href="#per-isophote-fields-curve-of-growth">Per-Isophote Fields: Curve of Growth</a></li>
+<li><a class="reference internal" href="#per-isophote-fields-automatic-lsb-geometry-lock">Per-Isophote Fields: Automatic LSB Geometry Lock</a></li>
+<li><a class="reference internal" href="#per-isophote-fields-debug-diagnostics">Per-Isophote Fields: Debug Diagnostics</a></li>
+<li><a class="reference internal" href="#config-flags-and-output-control">Config Flags and Output Control</a></li>
+<li><a class="reference internal" href="#filtering-by-stop-code">Filtering by Stop Code</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#qa-figures-and-benchmark-comparisons">QA Figures and Benchmark Comparisons</a></li>
+<li><a class="reference internal" href="#troubleshooting">Troubleshooting</a></li>
+<li><a class="reference internal" href="#stop-codes-canonical-reference">Stop Codes (Canonical Reference)</a><ul>
+<li><a class="reference internal" href="#code-table">Code Table</a></li>
+<li><a class="reference internal" href="#notes-by-path">Notes by Path</a></li>
+<li><a class="reference internal" href="#gradient-failure-detail-1">Gradient-Failure Detail (<code class="docutils literal notranslate"><span class="pre">-1</span></code>)</a></li>
+<li><a class="reference internal" href="#minimal-filtering-patterns">Minimal Filtering Patterns</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#related-docs">Related Docs</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script src="_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

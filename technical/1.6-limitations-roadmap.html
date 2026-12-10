@@ -1,0 +1,1194 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Algorithm walkthrough" href="../reference/algorithm-walkthrough.html"><link rel="prev" title="§1.5 Comparison to existing tools" href="1.5-comparison.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.6 Limitations and roadmap - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="limitations-and-roadmap">
+<span id="16-limitations-and-roadmap"></span><h1>§1.6 Limitations and roadmap<a class="headerlink" href="#limitations-and-roadmap" title="Link to this heading">¶</a></h1>
+<p>The technical chapter closes with an honest accounting of where
+ISOSTER currently falls short and where the development effort is
+heading. The limitations described below are not failures relative
+to a putative ideal tool; they are the boundaries of what ISOSTER
+covers in the version this paper documents. Some are intrinsic to
+the algorithmic scope (2-D images, non-parametric isophote
+analysis); some are operational (compute cost on cold starts,
+calibration of LSB-regime defaults); some are deferred (GPU
+kernels, IFU cube support). The roadmap items at the end of the
+subsection name the development directions we anticipate
+addressing in subsequent releases, without committing to a release
+schedule.</p>
+<p>The honest-accounting framing matters for the same reason the
+per-feature demonstration sections in §1.4 say plainly which of
+their cases have been run and which are still specifications: a tool that overstates its scope produces application
+failures downstream, and a tool that understates its scope is
+under-used. The aim of this subsection is to leave the reader with
+an accurate map of what ISOSTER will and will not do on a given
+problem.</p>
+<section id="algorithm-level-scope-what-isoster-is-not">
+<span id="161-algorithm-level-scope-what-isoster-is-not"></span><h2>§1.6.1 Algorithm-level scope: what ISOSTER is not<a class="headerlink" href="#algorithm-level-scope-what-isoster-is-not" title="Link to this heading">¶</a></h2>
+<p>ISOSTER is a non-parametric elliptical-isophote fitter for 2-D
+images. Three classes of analysis are out of scope by design and
+will remain so:</p>
+<ul class="simple">
+<li><p><strong>Parametric model fitting</strong> — Sérsic, double-Sérsic, exponential</p>
+<ul>
+<li><p>bulge, multi-component fits, GALFIT-style <span class="math notranslate nohighlight">\(\chi^2\)</span> minimization
+over component parameters. ISOSTER’s output is a non-parametric
+description of the isophotal structure; users who need
+parametric decomposition should pair ISOSTER with a dedicated
+tool (<code class="docutils literal notranslate"><span class="pre">GALFIT</span></code>, <code class="docutils literal notranslate"><span class="pre">imfit</span></code>, <code class="docutils literal notranslate"><span class="pre">pysersic</span></code>, <code class="docutils literal notranslate"><span class="pre">astropy.modeling</span></code>). The
+output schemas are not incompatible — ISOSTER’s results
+dictionary contains enough information to seed a parametric
+fit at the initial-guess level — but the parametric fit itself
+is a separate analysis.</p></li>
+</ul>
+</li>
+<li><p><strong>PSF deconvolution and PSF-aware fitting.</strong> The harmonic fit
+operates on the observed image without modeling the PSF. The
+consequences are well-known: in the regime where the galaxy is
+small relative to the PSF FWHM, the fitted geometry is biased
+by the PSF convolution; in the regime where the galaxy is large
+but the PSF wings extend across many isophotes, the outer
+isophotes inherit a small wing-contribution bias. ISOSTER
+reports the geometry of the <em>observed</em> isophotes; converting to
+intrinsic geometries requires an external PSF model. For nearby
+galaxies with extended PSF wings (very nearby NGC objects, the
+inner halos of bright ellipticals, the wings of saturated stars
+near the target), this is the dominant scientific limitation.</p></li>
+<li><p><strong>3-D spectral cubes and multi-wavelength model fitting.</strong> The
+multi-band joint free fit of §1.4.5 operates on co-aligned 2-D
+images, one per band. A spectroscopic IFU cube (MaNGA, SAMI,
+Mauve, the LSST 4MOST follow-up cubes) is <em>not</em> a 2-D image
+with extra bands; it is a <span class="math notranslate nohighlight">\((x, y, \lambda)\)</span> data structure
+whose isophote analysis would generalize the per-isophote loop
+along the wavelength axis. The single-band sampling stack
+generalizes naturally, but the corresponding driver, fitting
+loop, and output schema do not yet exist. IFU support is on the
+roadmap (§1.6.6) but is not in the current release.</p></li>
+</ul>
+<p>A fourth out-of-scope class is <em>time-domain photometry</em> on
+variable sources — supernova light-curve fitting, AGN
+variability monitoring, transient followup. ISOSTER is not the
+right tool for any of these.</p>
+</section>
+<section id="features-whose-defaults-are-still-being-calibrated">
+<span id="162-features-whose-defaults-are-still-being-calibrated"></span><h2>§1.6.2 Features whose defaults are still being calibrated<a class="headerlink" href="#features-whose-defaults-are-still-being-calibrated" title="Link to this heading">¶</a></h2>
+<p>Several §1.4 features are in active use but with default
+parameter values that we describe as <em>heuristic recommendations</em>
+rather than survey-tested defaults. The list:</p>
+<ul>
+<li><p><strong>Outer regularization (§1.4.3.1)</strong> — redesigned in 1.3.0 as a
+step damping measured against each ring’s own noise. It no longer
+depends on the image’s flux units, which was the main reason the
+earlier defaults did not transfer between surveys, and it needs no
+onset radius. The defaults (<code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span> <span class="pre">=</span> <span class="pre">3</span></code>, tolerances
+<span class="math notranslate nohighlight">\(0.05\,a\)</span>, <span class="math notranslate nohighlight">\(0.05\)</span>, <span class="math notranslate nohighlight">\(0.1\)</span> rad) were chosen on mocks with a known
+answer and on 200 Legacy Survey galaxies, and checked on nine HSC
+images. That is a narrower base than a survey-tested default
+deserves; the multi-band path uses the same rule and has only been
+run with it on two galaxies, with mixed results
+(<code class="docutils literal notranslate"><span class="pre">docs/08-outer-regularization.md</span></code>, section 7).</p></li>
+<li><p><strong>The outer regularization does not handle contamination
+(§1.4.3.3)</strong> — a center drift toward a bright neighbour is a
+confident measurement, and a noise-scaled damping lets it through
+(median drift <span class="math notranslate nohighlight">\(15.55\)</span> px against <span class="math notranslate nohighlight">\(17.82\)</span> px for the free fit on
+nine HSC edge cases, and more drift than the free fit on six of
+them; isoster 1.7.0, <code class="docutils literal notranslate"><span class="pre">docs/08-outer-regularization.md</span></code>). Masking,
+<code class="docutils literal notranslate"><span class="pre">fix_center</span></code>, or the automatic lock are the tools for that case.</p></li>
+<li><p><strong>Automatic LSB lock trigger threshold (§1.4.3.2)</strong> — the
+<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock_maxgerr</span> <span class="pre">=</span> <span class="pre">0.30</span></code> default was chosen to fire
+before the gradient-acceptability check at <code class="docutils literal notranslate"><span class="pre">maxgerr</span> <span class="pre">=</span> <span class="pre">0.50</span></code>
+would have produced a stop code <span class="math notranslate nohighlight">\(-1\)</span>, with a debounce count of
+<span class="math notranslate nohighlight">\(2\)</span>. On bright galaxies in clean fields the lock essentially
+never fires (its purpose is to handle LSB regimes the
+bright-galaxy fit doesn’t enter). On the deep LSB regime the
+defaults are tuned for HSC-scale imaging; the trigger threshold
+may need adjustment for surveys with substantially different
+per-pixel photon noise characteristics.</p></li>
+<li><p><strong>Multi-band loose-validity participation thresholds (§1.4.5.4)</strong> —
+<code class="docutils literal notranslate"><span class="pre">loose_validity_min_per_band_count</span></code> and
+<code class="docutils literal notranslate"><span class="pre">loose_validity_min_per_band_frac</span></code> set the participation cuts
+below which a band is dropped from the joint fit on a given
+isophote. The defaults are lenient (a band is dropped only when
+it keeps fewer than 6 samples or under 20% of the rectangular
+sample count) but the
+optimal values depend on the typical per-band mask asymmetry of
+the input data. Surveys with consistently good per-band masking
+may want tighter cuts; surveys with
+patchy per-band masking may need to relax the cuts.</p></li>
+<li><p><strong>Lazy-gradient stall detector (§1.3.2)</strong> — the three-iteration
+stall threshold at which the gradient is re-evaluated is a
+heuristic. It is set tight enough that the gradient is
+refreshed on essentially any case where the iteration is
+meaningfully slowing, and loose enough that ordinary
+convergence does not trigger a redundant re-evaluation. The
+default works well across the validated samples but is not
+individually configurable; users with pathological iteration
+trajectories may benefit from a future configurable threshold.</p>
+<p>This entry is a calibration item, but the underlying feature is
+also a genuine accuracy limitation and belongs on the list as
+such. As §1.3.2 quantifies, the lazy gradient is a fast
+approximation, not an exact reformulation: converged geometries
+differ from the <code class="docutils literal notranslate"><span class="pre">use_lazy_gradient=False</span></code> reference by a median of
+well under one percent of the fitted uncertainty, but with a tail
+that grows as the data get noisier — reaching <span class="math notranslate nohighlight">\(2.5\sigma\)</span> on the worst isophote of a <span class="math notranslate nohighlight">\(S/N = 10\)</span> test sequence. The regime where the
+approximation is loosest is the LSB outskirt regime of §1.4.3,
+which is also where several of ISOSTER’s science cases live. Users
+measuring per-isophote geometry in that regime should consider
+paying the roughly 32% surcharge for the exact path (§1.3.2;
+archived with isoster 1.7.0 on 2026-12-05). A better
+resolution — refreshing the gradient adaptively on a gradient-SNR
+criterion rather than on a fixed stall count, so the approximation
+tightens automatically where it is weakest — is on the roadmap.</p>
+</li>
+<li><p><strong>The outer regularization does not compose with ISOFIT
+(§1.4.3.3)</strong> — the step damping is applied where a
+five-parameter harmonic fit becomes a geometry step, and was
+never connected to the wider ISOFIT joint fit. Requesting
+<code class="docutils literal notranslate"><span class="pre">use_outer_center_regularization=True</span></code> together with
+<code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code> therefore skips the regularization
+for the whole fit. ISOSTER warns at configuration time, so the gap is
+announced rather than hidden, but it is the one place in §1.4
+where two features do not give the union of their effects. Closing
+it means carrying the amplitude noise and the step coefficients
+through the wider fit;
+it is a bounded piece of work that has simply not been done.</p></li>
+<li><p><strong>Without a variance map, the outer regularization’s noise
+estimate includes model misfit (§1.4.3.4)</strong> — under OLS the
+amplitude noise is taken from the scatter of the ring about its
+harmonic model, which also contains real structure the model does
+not describe. Such a ring looks noisier than it is, and the first
+steps of a badly started ring are damped. (The earlier limitation
+listed here, per-parameter weights that acted as a binary switch,
+belonged to the 1.2.x rule and went away with it; the weights
+themselves were removed in 1.3.0, and the behaviour away from the
+default tolerances has not been measured.)</p></li>
+<li><p><strong>One-sided radial gradient in the fit.</strong> The fit’s gradient
+is the difference between the ring at <span class="math notranslate nohighlight">\(a\)</span> and the ring one radius
+step outward, as in <code class="docutils literal notranslate"><span class="pre">photutils</span></code>. On a profile that flattens outward
+that underestimates <span class="math notranslate nohighlight">\(\lvert dI/da\rvert\)</span>, and it still sets the
+geometry steps and the geometry errors. Since 1.4.0 the
+single-band harmonics no longer divide by it: they use a centred
+difference on the reported ellipse, which is within 1% of the true
+slope on Sersic mocks while the logarithmic slope is below 3, where
+the one-sided gradient made the harmonics 15 to 19% too large. The
+multi-band fitter does the same per band since 1.5.0. Harmonics are
+therefore no longer on the same scale as <code class="docutils literal notranslate"><span class="pre">photutils</span></code>’ (§1.4.6.2).</p></li>
+<li><p><strong>Forced photometry is not a free fit with the geometry held.</strong>
+Template-based forced photometry does not apply the 1.2.0 <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>
+rule for stored harmonics (it reports the measured value, or <code class="docutils literal notranslate"><span class="pre">NaN</span></code>
+where the measurement failed); it treats <code class="docutils literal notranslate"><span class="pre">integrator='adaptive'</span></code> as
+the mean (with a warning since 1.6.0) and ignores <code class="docutils literal notranslate"><span class="pre">sclip_low</span></code> /
+<code class="docutils literal notranslate"><span class="pre">sclip_high</span></code> and <code class="docutils literal notranslate"><span class="pre">fflag</span></code>; and a ring with fewer than 6 samples gets
+stop code 3 and <code class="docutils literal notranslate"><span class="pre">valid=False</span></code> (1.6.0). Its intensity is the same
+average of the clipped samples a free fit reports (1.6.0; before,
+with a variance map, the weighted mean whatever the integrator).
+Free and forced harmonics on the same ellipse agree to rounding
+since 1.4.0, lazy gradient or not, because both divide by the
+centred gradient measured on that ellipse (8.6e-12 relative on 57
+rings of a mock with a planted <code class="docutils literal notranslate"><span class="pre">b4</span></code>, isoster 1.6.0).</p></li>
+<li><p><strong>Model reconstruction where rings cross.</strong> Where fitted rings
+cross, more than one radius is consistent with a pixel and the
+renderer’s bisection returns one of them; it does not average over
+them.</p></li>
+<li><p><strong>Very flat (edge-on) galaxies.</strong> Without a variance map the
+gradient error is the scatter of a ring’s own samples, and on a trial
+ellipse much rounder than the galaxy that scatter is the galaxy
+crossing the ring. The first ring of a galaxy with ellipticity of 0.7
+or more then fails from the default start, at any signal-to-noise
+(research record <code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-04-edge-on-isophotes.md</span></code>).
+Since 1.6.0 a moment rescue refits the first ring from the image’s
+second moments after every other attempt has failed (§1.4.4.1). It
+repairs the failures in every test set we have (288 synthetic flat
+galaxies, 8 real edge-on disks, 20 flat SGA-2020 galaxies, and the
+two-band version of the synthetic set) without touching a fit that
+worked; but it is a start, and the inner profile of a rescued fit
+deserves a look. The principled repair, a gradient error from the
+pixel noise estimated from the image, would change every fit and was
+not adopted. Three accuracy limits remain. On real edge-on isophotes,
+which are not ellipses, the reported ellipticity depends on how the
+samples are spread around the ring: on the eight edge-ons the median
+offset from the catalogue is 0.096 with the default polar-angle
+sampling and 0.025 with eccentric-anomaly sampling, which the user
+guide recommends for such systems but which is not the default
+because it also changes normal fits. Rings whose minor axis is below
+one pixel are biased round (by 0.21–0.26 in ellipticity below half a
+pixel on synthetic disks with the default sampling) and carry the flag
+<code class="docutils literal notranslate"><span class="pre">minor_axis_below_one_pixel</span></code>. And major- and minor-axis cuts, a
+complementary measure of a disk’s flattening that cannot fail, are
+not part of ISOSTER.</p></li>
+</ul>
+<p>The calibration status is documented in
+<code class="docutils literal notranslate"><span class="pre">docs/02-configuration-reference.md</span></code> for each of the configuration
+fields above. The
+parameters are user-configurable, and the recommended values are
+the <em>current</em> recommendations — they may be revised in subsequent
+releases as the validation samples grow.</p>
+</section>
+<section id="mask-and-variance-map-quality-dependence">
+<span id="163-mask-and-variance-map-quality-dependence"></span><h2>§1.6.3 Mask and variance-map quality dependence<a class="headerlink" href="#mask-and-variance-map-quality-dependence" title="Link to this heading">¶</a></h2>
+<p>ISOSTER inherits a substantial amount of upstream-pipeline state
+through its <code class="docutils literal notranslate"><span class="pre">mask</span></code> and <code class="docutils literal notranslate"><span class="pre">variance_map</span></code> arguments. The fit’s
+<em>algorithmic</em> correctness does not depend on these inputs; an
+unmasked image with no variance map produces a correct
+five-parameter harmonic fit by definition. The <em>quality</em> of the
+fit on real survey data depends on them substantially.</p>
+<p><strong>Mask quality.</strong> A mask that misses bad pixels (defects, cosmic
+rays, hot pixels, secondary sources) produces a harmonic fit
+contaminated by those pixels. The variance-aware fit (§1.4.2)
+provides automatic down-weighting of high-variance pixels, but it
+does not provide masking — a survival weight of <span class="math notranslate nohighlight">\(10^{-6}\)</span> from a
+bad pixel with <span class="math notranslate nohighlight">\(\sigma^2 = 10^{6}\)</span> is small but not zero, and a
+band of bad pixels across an early isophote can swing the
+harmonic amplitude by an amount that survives the WLS weighting.
+The user is responsible for providing a mask that covers known
+bad pixels; ISOSTER does not derive a mask from the image.</p>
+<p><strong>Variance-map quality.</strong> The WLS path of §1.4.2 weights each
+sample by the user-supplied <span class="math notranslate nohighlight">\(1 / \sigma_i^2\)</span>. If the
+variance map underestimates the true photon noise — typical of
+coadded imaging where pixel-to-pixel noise is correlated and the
+naive per-pixel variance does not reflect the effective noise per
+resolution element — WLS produces over-confident error bars.
+ISOSTER cannot diagnose this from the variance map alone; the
+caller is responsible for upstream correction (a noise-rescaling
+factor estimated from blank sky, a covariance-matrix model of the
+coaddition). On survey data where the variance map is the
+pipeline default, this is a known systematic that the benchmark
+chapters discuss in detail.</p>
+<p><strong>Background model quality.</strong> The <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> field (§1.4.4.6),
+when set, floors the per-sample scatter: in the convergence test and,
+without a variance map, in the intensity errors, the geometry errors and
+the in-loop ISOFIT harmonic errors (1.6.0), but not in the default
+higher-harmonic errors. A
+poorly characterized background — under-subtracted sky, residual
+gradients across the image, scattered light — biases the fit’s
+LSB-regime behaviour even when the variance map is correct.
+ISOSTER provides no background subtraction; the user supplies the
+sky-subtracted image and the documented <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> value.</p>
+<p>In all three cases the limitation is upstream from ISOSTER’s
+algorithm and ISOSTER cannot resolve it on its own. A survey
+pipeline that consumes ISOSTER’s output should therefore treat
+mask quality, variance-map accuracy, and background subtraction
+as <em>prerequisites</em> rather than as outputs of the ISOSTER fit.</p>
+</section>
+<section id="scattered-light-and-extended-psf-regimes">
+<span id="164-scattered-light-and-extended-psf-regimes"></span><h2>§1.6.4 Scattered light and extended-PSF regimes<a class="headerlink" href="#scattered-light-and-extended-psf-regimes" title="Link to this heading">¶</a></h2>
+<p>A specific failure mode worth flagging separately is the regime
+where the <em>extended PSF wings</em> of a bright source dominate the
+outskirt isophotes of a faint nearby target. This includes:</p>
+<ul class="simple">
+<li><p><strong>Very nearby NGC galaxies</strong> observed with HSC, DECam, or
+similar wide-field instruments where the PSF wings carry
+measurable flux out to <span class="math notranslate nohighlight">\(10\)</span>–<span class="math notranslate nohighlight">\(20\,\mathrm{arcmin}\)</span>.</p></li>
+<li><p><strong>The inner halos of bright ellipticals</strong> in galaxy clusters,
+where the BCG’s PSF wings contribute to the apparent isophote
+structure of nearby cluster members.</p></li>
+<li><p><strong>Saturated foreground stars</strong> whose diffraction spikes
+intersect the target’s outer isophotes; the binary mask removes
+the spike core but the wing structure is harder to characterize.</p></li>
+</ul>
+<p>For these cases the automatic lock of §1.4.3 limits the
+geometry drift from the radius where it commits (the soft
+regularization does not act on contamination), but neither addresses the underlying scattered-light
+contamination of the intensity profile. The fitted geometry
+may converge to a sensible value
+while the intensity profile in the outer SMAs carries a
+scattered-light bias that biases color gradients, mass-to-light
+profile estimates, and intracluster-light measurements.</p>
+<p>The proper resolution is upstream: a scattered-light model
+appropriate to the instrument and exposure that is subtracted
+from the image before ISOSTER is called. ISOSTER does not provide
+such a model — there is no general-purpose scattered-light model
+that works across instruments — and integrates with whichever
+external scattered-light pipeline the survey provides.</p>
+<p>Users analyzing nearby galaxies in crowded fields or BCGs in
+cluster environments should consider this regime carefully when
+interpreting outer-isophote intensities; the geometry may be
+robust to the contamination while the intensity is not.</p>
+</section>
+<section id="computational-considerations">
+<span id="165-computational-considerations"></span><h2>§1.6.5 Computational considerations<a class="headerlink" href="#computational-considerations" title="Link to this heading">¶</a></h2>
+<div class="note admonition">
+<p class="admonition-title">Status of the numbers (2026-12-05)</p>
+<p>The timings and counts in §1.6.5 come from
+<code class="docutils literal notranslate"><span class="pre">benchmarks/draft_timings/reference_timings.json</span></code>, archived with isoster
+1.7.0 on 2026-12-05 (package code at git <code class="docutils literal notranslate"><span class="pre">7f72433</span></code>) on an Apple M1 Ultra
+(Mac13,2, 20 CPUs, shared with other users’ jobs). Three things changed
+with this archive besides the code. The sampling columns of the
+<span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span> table now count the reads made inside the compiled ring
+iteration of 1.4.1 as well as those of the reference read; the earlier
+script saw only the latter. The band-scaling table now times the whole
+default multi-band fit; the earlier one timed the joint-solve function
+on its own, which the default fit has not called since 1.5.1. And the
+cost of the cubic read and its prefilter is now measured by the same
+script. Old against new for every number:
+<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-05-technical-chapter-timings-1-7-0.md</span></code>.</p>
+</div>
+<p>Three computational considerations affect when ISOSTER is the
+right tool to deploy.</p>
+<p><strong>Cold-start cost.</strong> Three separate costs are routinely conflated as
+“the JIT cost”, and they call for different responses. Measured on
+the reference machine: importing the stack (Numba included) costs
+<span class="math notranslate nohighlight">\(1.03\,\mathrm{s}\)</span> (IQR <span class="math notranslate nohighlight">\(1.02\)</span>–<span class="math notranslate nohighlight">\(1.04\)</span>); the first fit against a
+<em>populated</em> Numba cache costs <span class="math notranslate nohighlight">\(0.136\,\mathrm{s}\)</span> (IQR <span class="math notranslate nohighlight">\(0.134\)</span>–<span class="math notranslate nohighlight">\(0.137\)</span>) more than a subsequent fit, which is the cache being
+read from disk rather than anything being compiled; and the first fit
+against an <em>empty</em> cache costs a further <span class="math notranslate nohighlight">\(6.73\,\mathrm{s}\)</span> (IQR <span class="math notranslate nohighlight">\(6.70\)</span>–<span class="math notranslate nohighlight">\(6.75\)</span>), which is the genuine compilation. Each is an
+across-session median over the archived run’s empty-cache /
+populated-cache pairs — the measurement cannot be batched, since
+every observation costs an interpreter start — quoted to the
+precision its own spread supports. What matters is the ordering and
+the proportions.</p>
+<p>The compilation cost is paid once per <em>compatible cache</em>, not once
+per installation. Upgrading Numba or ISOSTER invalidates the cached
+objects, and an environment that cannot write the cache directory
+pays it on every process. The everyday cold-start penalty a user
+meets — a fresh process on a machine whose cache is already
+populated — is the import plus the cache load, about <span class="math notranslate nohighlight">\(1.2\,\mathrm{s}\)</span> in total, of which none is compilation. On a survey pipeline
+processing thousands of
+galaxies the cost is amortized to negligibility; on a one-galaxy
+analysis it is added to every cold-process run.</p>
+<p>The pure-NumPy fallback (forced with <code class="docutils literal notranslate"><span class="pre">NUMBA_DISABLE_JIT=1</span></code>) avoids
+the compilation cost at the price of a slowdown on the hot kernels,
+so which is cheaper depends on how many fits a process performs. On
+the same small fixture as above the fallback is about <span class="math notranslate nohighlight">\(3.58\times\)</span> slower per fit in steady state. What it avoids is the compiled path’s
+<em>whole</em> excess over its own steady state on a cache-less run — the
+compilation and the cache load together, not the compilation term
+alone, since a fallback process performs neither — and dividing the
+two puts the break-even at about 118 fits per process (IQR 117–119
+across the archived sessions). That crossing point is for an <em>empty</em>
+cache, as on the first run after installing or upgrading: a user
+fitting one galaxy, or a few dozen, in such a process is better off
+with the fallback, and a pipeline fitting hundreds is not. With a
+populated cache — the everyday case above — the compiled path’s only
+start-up excess is the cache load, which the fallback’s penalty
+outweighs within a few fits, so there the compiled path is the better
+choice for all but the smallest jobs.</p>
+<p>Two things qualify that number. Its spread across sessions is small:
+sessions ranged from 115 to 121 fits. But it is
+one fixture on one machine, with both terms sensitive to the
+workload — the per-fit penalty depends on what fraction of a fit is
+spent inside the compiled kernels, which varies with image size and
+ring count, and the start-up cost varies with how much of the
+library a given configuration touches. The ordering of the
+recommendation is robust; the threshold should be re-measured on any
+workload it is being applied to.</p>
+<p><strong>Multi-band cost scaling.</strong> The default joint multi-band fit of
+§1.4.5 costs close to linearly in the number of bands <span class="math notranslate nohighlight">\(B\)</span>. Since 1.5.1
+each of its iterations is one compiled call (<code class="docutils literal notranslate"><span class="pre">joint_ring_iteration</span></code>)
+that reads the ring in every band, clips, and accumulates the normal
+equations of the <span class="math notranslate nohighlight">\(B + 4\)</span> unknowns sample by sample, which is
+<span class="math notranslate nohighlight">\(\mathrm{O}(BN)\)</span> work, and then solves one <span class="math notranslate nohighlight">\((B + 4) \times (B + 4)\)</span>
+system, which is small at these band counts. Since 1.6.0 every
+iteration, the first included, solves in geometry steps, with per-band
+gradients measured on the ring’s starting ellipse (§1.4.5.2). Measured
+on the whole default fit, on <span class="math notranslate nohighlight">\(B\)</span> copies of the compact fixture
+(<span class="math notranslate nohighlight">\(900 \times 900\)</span> pixels) that differ only in their noise realisation,
+beside the single-band fit of one of them; WLS fits are given each
+band’s noise variance:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p><span class="math notranslate nohighlight">\(B\)</span></p></th>
+<th class="head"><p>OLS</p></th>
+<th class="head"><p>ratio to previous</p></th>
+<th class="head"><p>WLS</p></th>
+<th class="head"><p>ratio to previous</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>1 (single-band <code class="docutils literal notranslate"><span class="pre">fit_image</span></code>)</p></td>
+<td><p>44.7 ms</p></td>
+<td><p>—</p></td>
+<td><p>50.1 ms</p></td>
+<td><p>—</p></td>
+</tr>
+<tr class="row-odd"><td><p>3</p></td>
+<td><p>94.6 ms</p></td>
+<td><p>—</p></td>
+<td><p>106.5 ms</p></td>
+<td><p>—</p></td>
+</tr>
+<tr class="row-even"><td><p>6</p></td>
+<td><p>162.6 ms</p></td>
+<td><p>1.72×</p></td>
+<td><p>186.0 ms</p></td>
+<td><p>1.75×</p></td>
+</tr>
+<tr class="row-odd"><td><p>12</p></td>
+<td><p>294.9 ms</p></td>
+<td><p>1.81×</p></td>
+<td><p>342.2 ms</p></td>
+<td><p>1.84×</p></td>
+</tr>
+<tr class="row-even"><td><p>24</p></td>
+<td><p>576.4 ms</p></td>
+<td><p>1.96×</p></td>
+<td><p>665.9 ms</p></td>
+<td><p>1.95×</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Each doubling of <span class="math notranslate nohighlight">\(B\)</span> a little less than doubles the time, because part
+of every fit (the sequence of rings and iterations, the geometry
+updates) is shared by all bands: over eighteen sessions the OLS step from <span class="math notranslate nohighlight">\(B = 12\)</span> to <span class="math notranslate nohighlight">\(24\)</span> has a median ratio of <span class="math notranslate nohighlight">\(1.95\)</span> (IQR <span class="math notranslate nohighlight">\(1.93\)</span>–<span class="math notranslate nohighlight">\(1.96\)</span>), and the WLS step a median of <span class="math notranslate nohighlight">\(1.96\)</span>. The sharing also makes a joint fit cheaper per band than a
+single-band fit: it costs <span class="math notranslate nohighlight">\(0.70\)</span> of a single-band fit per band at <span class="math notranslate nohighlight">\(B = 3\)</span> and <span class="math notranslate nohighlight">\(0.54\)</span> at <span class="math notranslate nohighlight">\(B = 24\)</span>. Every band’s image is
+prefiltered once for the cubic read (§1.3.2), which is a large part of
+these times on an image of this size.</p>
+<p>This table replaces one that timed the separate joint-solve function
+(<code class="docutils literal notranslate"><span class="pre">fit_first_and_second_harmonics_joint</span></code>) on 700 synthetic samples per
+band and found its cost about five times larger from <span class="math notranslate nohighlight">\(B = 12\)</span> to <span class="math notranslate nohighlight">\(24\)</span>
+(isoster 1.1.0 archive, git <code class="docutils literal notranslate"><span class="pre">a8063d7</span></code>). The default fit has not called
+that function since 1.5.1. It still runs where the compiled iteration
+does not — decoupled intercepts (<code class="docutils literal notranslate"><span class="pre">fit_per_band_intens_jointly=False</span></code>,
+which the median integrator requires), an environment without Numba,
+and an iteration the compiled call hands back — and there it solves a
+dense <span class="math notranslate nohighlight">\((BN) \times (B + 4)\)</span> system whose cost carries further factors
+of <span class="math notranslate nohighlight">\(B\)</span>. Those paths, and the loose-validity fit of §1.4.5.4 (which has
+its own compiled iteration since 1.5.3), are not timed here.</p>
+<p>For typical survey-scale <span class="math notranslate nohighlight">\(B \in \{3, 4, 5, 6\}\)</span> the joint fit costs a
+small multiple of one single-band fit. For <span class="math notranslate nohighlight">\(B\)</span> in the tens of bands
+(eventual narrowband-survey applications: J-PAS, J-PLUS, PAU) its cost
+grows in proportion to <span class="math notranslate nohighlight">\(B\)</span> up to the 24 bands measured; beyond that we
+have not measured.</p>
+<p><strong>Wall-time on large images.</strong> The per-isophote cost is
+asymptotically sublinear in image area, which enters only through the
+interpolation kernel of the ring read (§1.3.3), so the dependence of fit time on image
+size is mild. However, the <em>total</em> fit time depends on the SMA
+range, which depends on image size when the target is well
+resolved — but two quantities scale differently here and conflating
+them is what produced the <span class="math notranslate nohighlight">\(4\times\)</span> claim in an earlier version of
+this section. Under the default <em>geometric</em> SMA stepping the ring
+<em>count</em> grows only logarithmically: doubling <span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span> adds
+<span class="math notranslate nohighlight">\(\log 2 / \log(1 + \mathtt{astep})\)</span> rings, about seven at the default
+<code class="docutils literal notranslate"><span class="pre">astep</span> <span class="pre">=</span> <span class="pre">0.1</span></code>. But each ring carries
+<span class="math notranslate nohighlight">\(N = \max(64, \lfloor 2\pi a \rfloor)\)</span> samples, so the <em>aggregate
+sampling work</em> still grows roughly linearly in <span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span>.
+Measured on a galaxy chosen so that <em>every</em> ring converges out to
+400 px — which matters more than it sounds, and is discussed below
+the table:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p><span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span></p></th>
+<th class="head"><p>rings</p></th>
+<th class="head"><p>sampling calls</p></th>
+<th class="head"><p>points sampled</p></th>
+<th class="head"><p>wall time</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>100 px</p></td>
+<td><p>56</p></td>
+<td><p>579</p></td>
+<td><p>83 414</p></td>
+<td><p>147.0 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p>200 px</p></td>
+<td><p>63</p></td>
+<td><p>649</p></td>
+<td><p>148 668</p></td>
+<td><p>155.0 ms</p></td>
+</tr>
+<tr class="row-even"><td><p>400 px</p></td>
+<td><p>70</p></td>
+<td><p>723</p></td>
+<td><p>284 885</p></td>
+<td><p>176.8 ms</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>All rings return stop code 0 at all three limits, with a median of
+seven iterations, so the three fits are doing comparable work per
+ring and the comparison is about the ring sequence rather than about
+convergence behaviour. The sampling columns are <em>instrumented</em> —
+counted from the actual reads, which include every iteration and the
+extra rings read for gradients — not inferred from one nominal
+pass per output ring, which undercounts by roughly an order of
+magnitude. They count two kinds of read: those made inside the compiled
+ring iteration, whose sample counts come from the compiled call’s own
+return value, and those of the reference read, which the fit still uses
+for the gradient rings and the centred harmonic gradient; at 100 px, 410 of the 579 reads are made inside the
+compiled iteration. (The script behind the previous archive counted only
+the second kind, which since 1.4.1 has missed most reads.)</p>
+<p>Two trends, stated separately because the measurement does not
+connect them. Ring count grows logarithmically (56 → 63 → 70), as
+geometric stepping requires. Points sampled grows almost exactly
+linearly (factors of 1.78 then 1.92 per doubling). Wall time lands
+between the two, rising by about <span class="math notranslate nohighlight">\(1.1\times\)</span> per doubling.</p>
+<p>One term in that wall time does not depend on <span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span> at
+all. Since 1.1.0 the default cubic read prefilters the whole image
+once per fit, which costs <span class="math notranslate nohighlight">\(19.9\,\mathrm{ms}\)</span> per megapixel and <span class="math notranslate nohighlight">\(115\,\mathrm{ms}\)</span> on this <span class="math notranslate nohighlight">\(2400\,\mathrm{px}\)</span> fixture, independent
+of how many rings are fitted. That constant offset is a large part of
+the wall time at every limit in the table and flattens the wall-time
+ratios; the growth of the sampling work itself is better read from the
+points-sampled column, and a galaxy fitted inside a large frame pays
+for the frame.</p>
+<p>Two things this does <em>not</em> establish. The first is a general scaling
+law for the wall-time growth. Over eighteen sessions the two step
+ratios are <span class="math notranslate nohighlight">\(1.07\)</span> (IQR <span class="math notranslate nohighlight">\(1.06\)</span>–<span class="math notranslate nohighlight">\(1.08\)</span>) for <span class="math notranslate nohighlight">\(100 \to 200\,\mathrm{px}\)</span>
+and <span class="math notranslate nohighlight">\(1.13\)</span> (IQR <span class="math notranslate nohighlight">\(1.12\)</span>–<span class="math notranslate nohighlight">\(1.15\)</span>) for <span class="math notranslate nohighlight">\(200 \to 400\,\mathrm{px}\)</span>. The
+gap between them is real on this fixture, as the paired comparison
+below shows; what the benchmark cannot do is generalise it, because
+<strong>it was not designed to test acceleration</strong> and varies neither the
+galaxy nor the SMA grid.</p>
+<p>It is worth being exact about what the comparison supports, since the
+temptation is to compare the two intervals by eye. Comparing marginal
+spreads would be the wrong test anyway — the two ratios are measured
+on the <em>same</em> sessions, so they are paired, and the paired difference
+is the quantity with any power. That difference is positive in 18 of 18 sessions with a median of <span class="math notranslate nohighlight">\(+0.06\)</span>, the smallest of them <span class="math notranslate nohighlight">\(+0.02\)</span>.
+That is evidence of mild acceleration for this fixture on this
+machine; an unbroken sweep is not something to wave away. What it
+does not establish is a general scaling law across galaxies,
+configurations or hardware — one galaxy and one SMA grid cannot
+separate a property of the algorithm from a property of the fixture,
+and this benchmark varies neither. (Those figures are archived
+alongside the rest, so they are checked rather than transcribed.)
+Establishing the general claim would need an experiment built for it:
+several fixtures, a pre-registered paired criterion, and enough
+sessions for the outliers to stop dominating.
+(An earlier version of this paragraph asserted that the medians
+differ by less than either spread. They do not — the difference,
+<span class="math notranslate nohighlight">\(0.063\)</span>, exceeds both IQR widths, <span class="math notranslate nohighlight">\(0.014\)</span> and <span class="math notranslate nohighlight">\(0.025\)</span> — and the
+comparison was the wrong one to make regardless.) And it does not attribute the growth to
+the sampling term, because the benchmark measures totals only — it
+does not partition runtime into sampling, solving and per-iteration
+overhead. A component profile would settle both questions and has not
+been run. What the table does establish is the distinction the
+<span class="math notranslate nohighlight">\(4\times\)</span> claim missed: rings and sampled points scale differently,
+and only the latter is proportional to <span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span>. That
+<span class="math notranslate nohighlight">\(4\times\)</span> figure would be right under <em>linear</em> SMA stepping, where
+the ring count itself grows in proportion.</p>
+<p>A caution about this measurement, because getting it wrong is easy
+and we did. An earlier version used a compact fixture on which six of
+the seven rings beyond 200 px failed with stop code <span class="math notranslate nohighlight">\(-1\)</span> after two or
+three iterations. Those rings are cheap precisely <em>because</em> they
+fail, and the resulting <span class="math notranslate nohighlight">\(1.16\times\)</span> was an artefact of early
+termination rather than evidence about sampling cost. Any scaling
+measurement of this kind has to report its stop codes.</p>
+<p>We do not quote a per-galaxy runtime floor or a survey-scale
+extrapolation here. Both depend on image size, SMA grid, galaxy
+extent and configuration in ways a single number would misrepresent,
+and the benchmark chapters measure them on the actual campaign
+samples.</p>
+<p><strong>Measurement protocol.</strong> Every timing in this chapter — the
+lazy-gradient comparison of §1.3.2, the eccentric-anomaly and ISOFIT
+table of §1.4.1.4, the cost of the cubic read and its prefilter, the
+cold-start figures above and the multi-band and <span class="math notranslate nohighlight">\(a_\mathrm{max}\)</span>
+tables above — is produced by
+<code class="docutils literal notranslate"><span class="pre">benchmarks/draft_timings/run_draft_timings.py</span></code>, committed alongside
+the source, as are the two measurements there that are not timings:
+the lazy-gradient accuracy table of §1.3.2 and the NumPy-fallback
+break-even above. Six properties of that harness are what make the
+numbers worth quoting:</p>
+<ul class="simple">
+<li><p><strong>Batching.</strong> Sub-millisecond operations are repeated to a floor
+duration before the clock is read, because timing such a call
+individually measures the timer as much as the work.</p></li>
+<li><p><strong>Interleaving with a shuffled order.</strong> Repetitions of the arms
+being compared are interleaved rather than run in blocks. The order
+within each repetition is reshuffled from a recorded seed, because
+a fixed visiting order leaves whichever arm always runs last
+absorbing any within-repetition drift — which, in the
+band-count comparison, would be the largest fit. Adding the shuffle measurably tightened the
+lazy-gradient ratio.</p></li>
+<li><p><strong>Spread, not just a median.</strong> Every raw repetition is retained and
+an interquartile range is reported beside each median. Some of
+these ratios are noisy enough that a single median would invite
+false precision, and the draft says so where that is the case.</p></li>
+<li><p><strong>Sessions in separate processes.</strong> A single session shares its
+Python imports, module state, warmed allocators and arm ordering, so
+repeating blocks within one understates the variability.
+<code class="docutils literal notranslate"><span class="pre">--sessions</span> <span class="pre">N</span></code> fans out N interpreters, each with its own
+arm-ordering seed, and archives every one. The chapter’s aggregates
+come from an eighteen-session run, and they are reported as a
+<strong>median with an interquartile range</strong> rather than as a minimum and
+a maximum. That choice is empirical: across independent sets the
+medians and quartiles reproduce to within about a percentage point,
+while the extremes do not reproduce at all — one session in eighteen
+returned a negative lazy-gradient saving, an outlier we did not
+diagnose. An earlier version of this
+harness repeated passes inside one process and quoted min-to-max
+from three of them, which made its intervals look far tighter than
+they were and required revising them three times.
+Process isolation has limits worth naming: the operating system’s
+filesystem page cache is machine-wide, and so is the machine’s
+thermal and load state, so what separate sessions vary is process
+state, not the environment the process runs in.</p></li>
+<li><p><strong>Two exemptions, stated.</strong> Two blocks run in child processes
+because what they measure is fixed at interpreter start, so neither
+can be batched: cold start (three independent
+empty-cache/populated-cache pairs per session, aggregated across
+the eighteen sessions as a median with an interquartile range)
+and the NumPy-fallback comparison, which selects the fallback from
+the environment. The accuracy sweep behind the §1.3.2 table is the
+other kind of exemption: it measures a difference between two
+converged fits rather than a duration, so batching and interleaving
+have nothing to act on, and the quantity is fixed once the image is.
+What varies there is the <em>noise realisation</em>, so each session draws
+its own and the reported spread is a spread over realisations. Every
+other block follows the points above.</p></li>
+<li><p><strong>Two fixtures.</strong> A compact seeded Sérsic (<span class="math notranslate nohighlight">\(n = 2\)</span>,
+<span class="math notranslate nohighlight">\(R_e = 30\,\mathrm{px}\)</span>, <span class="math notranslate nohighlight">\(\varepsilon = 0.4\)</span>, <span class="math notranslate nohighlight">\(S/N = 50\)</span>) for the
+whole-fit comparisons, and a wider, higher-<span class="math notranslate nohighlight">\(S/N\)</span> one for the
+<code class="docutils literal notranslate"><span class="pre">maxsma</span></code> block, which needs every ring out to 400 px to converge.
+The accuracy sweep reuses the compact fixture with its noise level
+varied, so its middle row and the lazy-gradient timing describe the
+same galaxy; the multi-band block uses up to 24 copies of it with
+independent noise; the prefilter is timed on both fixtures.</p></li>
+</ul>
+<p>The environment (Python, NumPy, Numba, BLAS) is recorded with the
+results, and so is their provenance: the isoster version and the path
+it was imported from, the git commits of the scripts and of the
+package, the date, the machine, and the load average with the busiest
+processes at the start and the end of the run. The archive is refused
+when either the package or the scripts have uncommitted changes, and
+the checker below requires each page’s statement of the archive’s
+version and date to match the archive. Absolute times are
+machine-specific and should not be compared across hardware — an
+independent reviewer reproduced the ratios of the earlier band-scaling
+table on different hardware while the absolute times differed by about
+a factor of two. The ratios are what the arguments in this chapter
+rest on.</p>
+<p>Every harness-derived timing quoted in this chapter comes from one
+archived run, committed as
+<code class="docutils literal notranslate"><span class="pre">benchmarks/draft_timings/reference_timings.json</span></code>, so those figures
+have a fixed provenance rather than depending on whichever invocation
+last overwrote the scratch output.
+A companion script, <code class="docutils literal notranslate"><span class="pre">check_draft_numbers.py</span></code>, rebuilds each quoted
+table row and summary clause from that archive and asserts the prose
+contains it verbatim, so a table that drifts out of step fails
+loudly instead of silently looking measured.</p>
+<p>To be precise about the scope: what the checker guards is everything
+the harness produces — the tables and their summary clauses in
+§1.3.2, §1.4.1.4 and §1.6.5, including the lazy-gradient accuracy
+table and the restatement of its worst case in the limitations list
+above. Other numbers in this chapter come from elsewhere
+(configuration values, cross-references, and results from the
+benchmark campaigns) and the checker does not speak for them; its
+<code class="docutils literal notranslate"><span class="pre">--self-test</span></code> mode lists them so the boundary is visible rather than
+assumed.</p>
+<p>Within that scope the checker matches whole rows and whole clauses
+rather than fragments, and <code class="docutils literal notranslate"><span class="pre">--self-test</span></code> perturbs each quoted number
+<em>individually</em>, requiring at least one check to fail for every one.
+Both properties exist because earlier versions lacked them. The
+original checker validated an interquartile range by searching for
+the bare substrings <code class="docutils literal notranslate"><span class="pre">23</span></code> and <code class="docutils literal notranslate"><span class="pre">25</span></code>, which occur throughout the prose,
+and so passed against a draft whose figures had been deliberately
+altered; its successor mutated all digits simultaneously, which
+demonstrates only that each implemented check is sensitive to
+something, not that a claim has a check at all. A verification script
+that has never been shown to fail is not evidence.</p>
+</section>
+<section id="roadmap">
+<span id="166-roadmap"></span><h2>§1.6.6 Roadmap<a class="headerlink" href="#roadmap" title="Link to this heading">¶</a></h2>
+<p>The development directions we anticipate addressing in subsequent
+releases, in approximate order of priority:</p>
+<p><strong>GPU acceleration of hot kernels.</strong> The §1.3.2 inner kernels —
+design-matrix construction (single-band and joint multi-band),
+ellipse-coordinate construction, harmonic-model evaluation — are
+natural candidates
+for GPU acceleration through CuPy, JAX, or a vectorized PyTorch
+backend. The vectorized sampling step (<code class="docutils literal notranslate"><span class="pre">scipy.ndimage.map_coordinates</span></code>)
+has analogous GPU implementations available. We have not
+prototyped this and offer no speedup estimate: the achievable gain
+depends on whether the per-SMA loop can be restructured to give the
+device enough work per launch, which is the open design question
+rather than a detail. The kernels themselves are small, and a naive
+port that keeps the current one-isophote-at-a-time control flow
+would be dominated by launch overhead; the interesting version fuses
+the invocations across SMAs and across galaxies in a batch.</p>
+<p>The motivation for the GPU roadmap is <em>survey scale</em>. LSST-class
+photometric surveys with <span class="math notranslate nohighlight">\(\mathrm{O}(10^6)\)</span> resolved galaxies per
+visit deliver more data than CPU-bound ISOSTER can comfortably
+process in real time. The GPU path makes the per-galaxy cost low
+enough that survey-pipeline integration is mechanical rather than
+performance-engineering.</p>
+<p><strong>Spectral / IFU cube support.</strong> The per-isophote loop generalizes
+naturally to a per-(isophote, wavelength) loop on a 3-D
+<span class="math notranslate nohighlight">\((x, y, \lambda)\)</span> cube. The wavelength axis enters through the
+sampling stack (sampling needs to interpolate along <span class="math notranslate nohighlight">\(\lambda\)</span> in
+addition to <span class="math notranslate nohighlight">\((x, y)\)</span>) and through the output schema (the
+results dictionary needs a wavelength dimension). The
+single-band sampling stack already encapsulates the
+implementation that the cube extension would build on, so the
+extension is a generalization rather than a rewrite. We
+anticipate IFU support landing in a paper-II release alongside
+applications to MaNGA, SAMI, and Mauve cubes.</p>
+<p><strong>Tighter PSF-aware modes.</strong> A PSF-aware fitting mode would
+deconvolve the PSF from the image before isophote sampling, or
+equivalently convolve the harmonic-fit model with the PSF before
+comparison to the observed isophote. The former requires
+deconvolution machinery; the latter requires a forward-model
+generalization of the harmonic decomposition. The forward-model
+approach is more numerically stable and is the direction we
+anticipate pursuing. Initial development targets the small-galaxy
+regime where the PSF FWHM is a non-trivial fraction of the
+galaxy’s effective radius; the large-galaxy regime with extended
+PSF wings remains an upstream-pipeline problem.</p>
+<p><strong>Cross-tool QA comparison plumbing.</strong> The AutoProf coefficient scale
+of §1.4.6.2 and §1.5.3 has been measured: AutoProf divides its raw
+amplitudes by twice the ring’s mean intensity, not by
+<span class="math notranslate nohighlight">\(a\,\lvert dI/da\rvert\)</span>, so its native coefficients are a different
+quantity, and the benchmark adapter now keeps them under their own names
+with the Bender columns empty (<code class="docutils literal notranslate"><span class="pre">docs/09-exhausted-benchmark.md</span></code>). Filling
+those columns needs a gradient AutoProf does not report; the
+reconstruction from AutoProf’s own ring means is validated as a method
+but needs measured comparison rings, which a free AutoProf fit does not
+provide. Until a campaign runs AutoProf on paired fixed rings, AutoProf
+harmonics stay out of cross-tool comparisons. The comparison with
+<code class="docutils literal notranslate"><span class="pre">photutils</span></code> needs its own care since ISOSTER 1.4.0: the two tools divide
+by different gradients (§1.4.6.2).</p>
+<p><strong>Survey-blind LSB defaults.</strong> The §1.6.2 calibration items will
+be tightened as the validation sample grows. The aim is a single
+recommended default for each LSB-regime parameter that works
+acceptably across HSC, DECaLS, BASS / MzLS, DES, and the
+eventual LSST main survey, with documented deviations only for
+genuinely exceptional surveys.</p>
+<p>A handful of smaller items — clearer error messages beyond the
+1.6.0 checks (unknown configuration fields and malformed inputs are
+rejected since then), an interactive Jupyter QA panel,
+finer-grained logging — are also on the roadmap but are
+operational improvements rather than algorithmic ones; we do not
+itemize them here.</p>
+</section>
+<section id="closing-remarks-on-the-technical-chapter">
+<span id="167-closing-remarks-on-the-technical-chapter"></span><h2>§1.6.7 Closing remarks on the technical chapter<a class="headerlink" href="#closing-remarks-on-the-technical-chapter" title="Link to this heading">¶</a></h2>
+<p>The technical chapter began with a three-goal framing — speed,
+flexibility, scientific power — and traversed §1.1 through §1.6
+demonstrating how ISOSTER meets each. The algorithmic-speed
+argument of §1.3 establishes the first goal at the level of
+operation counts and code-path organization. The configurability
+surface of §1.2 and the six feature subsections of §1.4
+establish the second goal by exposing each algorithmic feature as a
+flag on a validated configuration object — <code class="docutils literal notranslate"><span class="pre">IsosterConfig</span></code> for
+single-band work and the deliberately separate <code class="docutils literal notranslate"><span class="pre">IsosterConfigMB</span></code> for
+the multi-band path.
+The scientific-power argument runs through the same six §1.4
+subsections, each of which describes one new capability the
+classical Python predecessors do not jointly provide:
+eccentric-anomaly sampling and joint ISOFIT harmonic fitting
+faithfully reproduced from Ciambur 2015; variance-aware
+fitting with gradient errors propagated from the supplied noise
+model rather than from residual scatter; a soft + hard composition
+for the LSB outskirt regime; operations-grade batch robustness
+primitives; joint multi-band free fitting that offers an alternative
+to forced photometry for colour-gradient science, with a measured
+precision advantage at low signal-to-noise; and a
+QA / reproducibility infrastructure that ties the fit outputs to
+the configuration that produced them through round-trip
+serialization.</p>
+<p>The aggregate is a tool calibrated for the next generation of
+deep, wide-field, multi-band imaging surveys — HSC-SSP, the
+late-stage DECaLS / BASS / MzLS samples, DES, the eventual LSST
+main survey — and structured so that the surveys’ principal
+challenges (LSB outskirts, multi-band joint fitting, throughput
+at sample scale, reproducibility across pipeline runs) are
+directly addressed at the algorithmic level. The benchmark
+chapters that follow this technical chapter quantify the actual
+performance on the Huang2013, S4G, and SGA-2020 campaigns and
+provide the empirical evidence behind the §1.3 and §1.5
+qualitative claims.</p>
+<p>The closing observation is that ISOSTER is <em>not finished</em> — the
+§1.6 roadmap names several substantial development directions
+that the next release cycles will address — but the version
+documented in this chapter is <em>operational</em> in the sense that all
+six §1.4 features ship with regression-test coverage, all
+configurations are validated at construction, and the two on-disk
+serialization paths of §1.4.6.3 round-trip the isophote table, the
+resolved configuration and the run metadata. (The third path, the
+Astropy-Table conversion, deliberately returns the isophote table
+alone and is an in-memory convenience rather than an archival
+format.) Users can deploy the current version on
+their survey pipelines today; the roadmap items are improvements
+to that operational baseline, not blockers to it.</p>
+<p>The technical chapter ends here. The benchmark chapters that
+follow apply the framework of §1.4.6.4 to the three campaign
+datasets and report the quantitative cross-tool comparisons that
+this chapter has carefully avoided.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="../reference/algorithm-walkthrough.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Algorithm walkthrough</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.5-comparison.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.5 Comparison to existing tools</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.6 Limitations and roadmap</a><ul>
+<li><a class="reference internal" href="#algorithm-level-scope-what-isoster-is-not">§1.6.1 Algorithm-level scope: what ISOSTER is not</a></li>
+<li><a class="reference internal" href="#features-whose-defaults-are-still-being-calibrated">§1.6.2 Features whose defaults are still being calibrated</a></li>
+<li><a class="reference internal" href="#mask-and-variance-map-quality-dependence">§1.6.3 Mask and variance-map quality dependence</a></li>
+<li><a class="reference internal" href="#scattered-light-and-extended-psf-regimes">§1.6.4 Scattered light and extended-PSF regimes</a></li>
+<li><a class="reference internal" href="#computational-considerations">§1.6.5 Computational considerations</a></li>
+<li><a class="reference internal" href="#roadmap">§1.6.6 Roadmap</a></li>
+<li><a class="reference internal" href="#closing-remarks-on-the-technical-chapter">§1.6.7 Closing remarks on the technical chapter</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

@@ -1,0 +1,1224 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Multi-Band Isoster" href="10-multiband.html"><link rel="prev" title="Outer Regularization: Noise-Scaled Step Damping" href="08-outer-regularization.html">
+        <link rel="prefetch" href="_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>Exhausted Benchmark Campaign - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="exhausted-benchmark-campaign">
+<h1>Exhausted Benchmark Campaign<a class="headerlink" href="#exhausted-benchmark-campaign" title="Link to this heading">¶</a></h1>
+<p><code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/</span></code> is a declarative, multi-tool, multi-galaxy
+campaign framework for stress-testing <code class="docutils literal notranslate"><span class="pre">isoster</span></code> against alternatives
+(<code class="docutils literal notranslate"><span class="pre">photutils.isophote</span></code>, <code class="docutils literal notranslate"><span class="pre">autoprof</span></code>) across a curated knob roster
+(“arms”). One campaign YAML drives the whole run: arms, galaxies,
+tools, QA, and aggregated statistics.</p>
+<p>This document is the reference for operators and the recipe for new
+contributions (new tools, new datasets, new arms).</p>
+<section id="autoprof-setup-one-time-optional">
+<span id="0-autoprof-setup-one-time-optional"></span><h2>0. AutoProf setup (one-time, optional)<a class="headerlink" href="#autoprof-setup-one-time-optional" title="Link to this heading">¶</a></h2>
+<p>AutoProf 1.3.4 pins <code class="docutils literal notranslate"><span class="pre">numpy&lt;2</span></code> and <code class="docutils literal notranslate"><span class="pre">photutils&lt;=1.5</span></code>, so it cannot share the
+main <code class="docutils literal notranslate"><span class="pre">uv</span></code> environment. Install it in its own venv at a <strong>stable</strong> location —
+not <code class="docutils literal notranslate"><span class="pre">/tmp</span></code>, which macOS prunes periodically and will silently strip individual
+<code class="docutils literal notranslate"><span class="pre">.py</span></code> files mid-campaign:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>venv<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.10<span class="w"> </span>~/.venvs/autoprof_venv
+uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--python<span class="w"> </span>~/.venvs/autoprof_venv/bin/python<span class="w"> </span><span class="s1">&#39;autoprof==1.3.4&#39;</span>
+~/.venvs/autoprof_venv/bin/python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;from autoprof.Pipeline import Isophote_Pipeline; print(&#39;ok&#39;)&quot;</span>
+</pre></div>
+</div>
+<p>Run these from outside the repository so <code class="docutils literal notranslate"><span class="pre">uv</span></code> does not associate the venv with
+this project. Python 3.10 is the newest interpreter for which photutils 1.5.0
+publishes macOS arm64 wheels; newer versions work but build it from source.</p>
+<p>That path is the built-in default, so with the venv in this location nothing
+needs to be configured. <code class="docutils literal notranslate"><span class="pre">benchmarks/autoprof_env.py</span></code> holds the default and the
+resolution rules for both benchmark trees. To point somewhere else:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Consumer</p></th>
+<th class="head"><p>How to point it at a different venv</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Exhausted campaigns (<code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/</span></code>)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tools.autoprof.venv_python</span></code> in the campaign YAML</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">bench_vs_autoprof.py</span></code> (<code class="docutils literal notranslate"><span class="pre">benchmarks/utils/autoprof_adapter.py</span></code>)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">AUTOPROF_PYTHON</span></code> environment variable</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>An explicit YAML path wins over <code class="docutils literal notranslate"><span class="pre">AUTOPROF_PYTHON</span></code>, which wins over the default;
+<code class="docutils literal notranslate"><span class="pre">~</span></code> is expanded in all three. When the venv is absent, AutoProf arms skip
+cleanly with a regeneration hint that prints the install commands.</p>
+<div class="warning admonition">
+<p class="admonition-title">Settled: the AutoProf harmonic scale differs, and Prior 2 is not computable for that tool</p>
+<p>This was an open question. Part A measured it, and the answer is a real
+mismatch rather than the ignorance recorded here before.</p>
+<p>AutoProf’s native coefficients are <code class="docutils literal notranslate"><span class="pre">a_n</span> <span class="pre">=</span> <span class="pre">-S_n</span> <span class="pre">/</span> <span class="pre">(2|b0|)</span></code> and
+<code class="docutils literal notranslate"><span class="pre">b_n</span> <span class="pre">=</span> <span class="pre">+C_n</span> <span class="pre">/</span> <span class="pre">(2|b0|)</span></code> — raw amplitudes divided by twice the ring mean.
+Bender normalization divides instead by <code class="docutils literal notranslate"><span class="pre">sma·|dI/da|</span></code>. These are different
+denominators, not different conventions for the same one, so the old
+adapter behaviour of copying the columns through unconverted was comparing
+two different quantities under one name. Schema version 2 fixes it: the
+native values are preserved under <code class="docutils literal notranslate"><span class="pre">autoprof_*_native</span></code> and the Bender
+columns are NaN with a recorded reason (see §4).</p>
+<p>What Part A <em>did</em> establish is that the underlying scales agree, and that
+the apparent 13–25% AutoProf excess is nearest-pixel sampling rather than
+scale. The agreement is radius-dependent, not uniform, and the figures are
+in the design spec where they are bound to the archive. They are not
+repeated here: an earlier version of this passage stated a 0.1–0.3%
+three-tool agreement that the archive contradicts, precisely because it was
+unguarded prose.</p>
+<p><strong>Consequence for Prior 2, unchanged in practice:</strong> the cross-tool
+harmonic score still cannot be computed for an AutoProf arm, because the
+Bender columns it reads are NaN. Do not publish Prior 2 scores for the
+autoprof tool. The ISOSTER-vs-<code class="docutils literal notranslate"><span class="pre">photutils</span></code> harmonic comparison is
+unaffected. The route to filling those columns is Track 2, and no ring in
+this campaign structurally supports it — see §4.</p>
+</div>
+</section>
+<section id="quick-start">
+<span id="1-quick-start"></span><h2>1. Quick Start<a class="headerlink" href="#quick-start" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># (one-time) set up the AutoProf venv if you want that tool active.</span>
+<span class="c1"># See section 0 above -- use a stable path, never /tmp.</span>
+uv<span class="w"> </span>venv<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.10<span class="w"> </span>~/.venvs/autoprof_venv
+uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--python<span class="w"> </span>~/.venvs/autoprof_venv/bin/python<span class="w"> </span><span class="s1">&#39;autoprof==1.3.4&#39;</span>
+
+<span class="c1"># Dry-run the planned fit matrix.</span>
+uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.exhausted.orchestrator.cli<span class="w"> </span>dry-run<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>benchmarks/exhausted/configs/campaign.example.yaml
+
+<span class="c1"># Execute it. Outputs land under `output_root/campaign_name/`.</span>
+uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.exhausted.orchestrator.cli<span class="w"> </span>run<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>benchmarks/exhausted/configs/campaign.example.yaml
+</pre></div>
+</div>
+<p>Cached runs short-circuit: any arm whose <code class="docutils literal notranslate"><span class="pre">profile.fits</span></code> already exists
+under the campaign output is skipped and its inventory row is rebuilt
+from the on-disk <code class="docutils literal notranslate"><span class="pre">run_record.json</span></code>. Delete the arm directory to force a
+re-fit.</p>
+</section>
+<section id="campaign-yaml-schema">
+<span id="2-campaign-yaml-schema"></span><h2>2. Campaign YAML Schema<a class="headerlink" href="#campaign-yaml-schema" title="Link to this heading">¶</a></h2>
+<p>The campaign YAML is validated at load time by
+<code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/orchestrator/config_loader.py</span></code>. Top-level keys:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Notes</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">campaign_name</span></code></p></td>
+<td><p>str</p></td>
+<td><p>Used as output subdirectory name.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">output_root</span></code></p></td>
+<td><p>path</p></td>
+<td><p>Repo-relative (under <code class="docutils literal notranslate"><span class="pre">outputs/</span></code>), absolute, or <code class="docutils literal notranslate"><span class="pre">~</span></code>-prefixed.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tools</span></code></p></td>
+<td><p>map</p></td>
+<td><p>One entry per tool (<code class="docutils literal notranslate"><span class="pre">isoster</span></code>, <code class="docutils literal notranslate"><span class="pre">photutils</span></code>, <code class="docutils literal notranslate"><span class="pre">autoprof</span></code>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">isoster_harmonic_sweeps</span></code></p></td>
+<td><p>list[list[int]]</p></td>
+<td><p>Expands into <code class="docutils literal notranslate"><span class="pre">harm_higher_orders::*</span></code> isoster arms. Explicit <code class="docutils literal notranslate"><span class="pre">[]</span></code> disables the expansion; omitting the key falls back to <code class="docutils literal notranslate"><span class="pre">[[5,</span> <span class="pre">6]]</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">datasets</span></code></p></td>
+<td><p>map</p></td>
+<td><p>One entry per dataset. <code class="docutils literal notranslate"><span class="pre">adapter</span></code> is the module name under <code class="docutils literal notranslate"><span class="pre">adapters/</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">qa</span></code></p></td>
+<td><p>map</p></td>
+<td><p>Per-figure toggles (see below).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">execution</span></code></p></td>
+<td><p>map</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">max_parallel_galaxies</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_existing</span></code>, <code class="docutils literal notranslate"><span class="pre">fail_fast</span></code>, <code class="docutils literal notranslate"><span class="pre">dry_run</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">summary</span></code></p></td>
+<td><p>map</p></td>
+<td><p>Includes the composite-score weights, and three table toggles that default to true: <code class="docutils literal notranslate"><span class="pre">per_galaxy_cross_arm_table</span></code>, <code class="docutils literal notranslate"><span class="pre">per_tool_cross_arm_table</span></code>, <code class="docutils literal notranslate"><span class="pre">cross_tool_table</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The canonical example lives at
+<code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/configs/campaign.example.yaml</span></code>; the smoke
+variant <code class="docutils literal notranslate"><span class="pre">campaign.smoke_local.yaml</span></code> is what the integration smoke test
+and hands-on debugging run against.</p>
+<p>Per-tool entry:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">tools</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">isoster</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">arms_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">benchmarks/exhausted/configs/isoster_arms.yaml</span>
+<span class="w">    </span><span class="nt">select_arms</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">ref_default</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">reg_outer_damp</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># optional ordered subset</span>
+<span class="w">  </span><span class="nt">photutils</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">arms_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">benchmarks/exhausted/configs/photutils_arms.yaml</span>
+<span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">900</span><span class="w">        </span><span class="c1"># optional seconds per arm; retained as a failed run</span>
+<span class="w">  </span><span class="nt">autoprof</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">arms_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">benchmarks/exhausted/configs/autoprof_arms.yaml</span>
+<span class="w">    </span><span class="nt">venv_python</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;~/.venvs/autoprof_venv/bin/python&quot;</span><span class="w">   </span><span class="c1"># stable path; see §0</span>
+<span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">300</span><span class="w">        </span><span class="c1"># seconds per arm</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">select_arms</span></code> reuses an existing roster without copying arm definitions into a
+second file. Unknown names fail while the campaign loads. The optional
+<code class="docutils literal notranslate"><span class="pre">timeout</span></code> applies to photutils and AutoProf arms. A photutils timeout interrupts
+the in-process fit and writes an ordinary failed <code class="docutils literal notranslate"><span class="pre">run_record.json</span></code>; AutoProf
+enforces the same field around its isolated subprocess.</p>
+<p>Per-dataset entry:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">datasets</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">huang2013</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">adapter</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">huang2013</span>
+<span class="w">    </span><span class="nt">root</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;~/isophote_test/output/huang2013&quot;</span>
+<span class="w">    </span><span class="nt">select</span><span class="p">:</span><span class="w">             </span><span class="c1"># optional allowlist</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">&quot;NGC_0596/mock001&quot;</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">qa</span></code> toggles:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Effect</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">per_galaxy_qa</span></code></p></td>
+<td><p>true</p></td>
+<td><p>Writes <code class="docutils literal notranslate"><span class="pre">arms/&lt;arm&gt;/qa.png</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cross_arm_overlay</span></code></p></td>
+<td><p>true</p></td>
+<td><p>Writes <code class="docutils literal notranslate"><span class="pre">&lt;tool&gt;/cross_arm_overlay.png</span></code> (6-panel all-arms overlay).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cross_tool_comparison</span></code></p></td>
+<td><p>true</p></td>
+<td><p>Writes <code class="docutils literal notranslate"><span class="pre">&lt;galaxy&gt;/cross/cross_tool_comparison.png</span></code> (effective only when ≥2 tools are enabled and produce rows).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">summary_grids</span></code></p></td>
+<td><p>true</p></td>
+<td><p>Per-(tool, arm) multi-galaxy thumbnail grids. On when the key is omitted; set it to <code class="docutils literal notranslate"><span class="pre">false</span></code> for large campaigns, because the format does not scale past ~20 galaxies.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">residual_models</span></code></p></td>
+<td><p>true</p></td>
+<td><p>Writes <code class="docutils literal notranslate"><span class="pre">arms/&lt;arm&gt;/model.fits</span></code> with MODEL + RESIDUAL HDUs.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sb_profile_scale</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">log10</span></code></p></td>
+<td><p>1D SB profile scale for QA figures: <code class="docutils literal notranslate"><span class="pre">log10</span></code> or <code class="docutils literal notranslate"><span class="pre">asinh</span></code> / <code class="docutils literal notranslate"><span class="pre">arcsinh</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sb_asinh_softening</span></code></p></td>
+<td><p>null</p></td>
+<td><p>Optional positive asinh softening scale; in calibrated QA it is flux per arcsec².</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">execution</span></code>:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Effect</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">max_parallel_galaxies</span></code></p></td>
+<td><p>1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&gt;1</span></code> activates a <code class="docutils literal notranslate"><span class="pre">ProcessPoolExecutor</span></code> with <code class="docutils literal notranslate"><span class="pre">mp_context=spawn</span></code>. Tools and arms always run serially within one galaxy.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">skip_existing</span></code></p></td>
+<td><p>true</p></td>
+<td><p>Skip any arm whose <code class="docutils literal notranslate"><span class="pre">profile.fits</span></code> exists; rebuild the inventory row from <code class="docutils literal notranslate"><span class="pre">run_record.json</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fail_fast</span></code></p></td>
+<td><p>false</p></td>
+<td><p>On the first worker exception, cancel pending galaxies and raise. Already-running workers cannot be killed cleanly.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">dry_run</span></code></p></td>
+<td><p>false</p></td>
+<td><p>Reserved; use the <code class="docutils literal notranslate"><span class="pre">dry-run</span></code> subcommand for matrix inspection.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="arm-file-format">
+<span id="3-arm-file-format"></span><h2>3. Arm File Format<a class="headerlink" href="#arm-file-format" title="Link to this heading">¶</a></h2>
+<p>Each arm is a minimal <em>delta</em> from the tool’s baseline configuration.
+The runner merges the delta into the tool’s default config before
+invoking the fitter. Arms live in:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">configs/isoster_arms.yaml</span></code>   — 35 declared arms + <code class="docutils literal notranslate"><span class="pre">harm_higher_orders::*</span></code> expansion</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">configs/photutils_arms.yaml</span></code> — 5 arms</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">configs/autoprof_arms.yaml</span></code>  — 5 arms</p></li>
+</ul>
+<p>Top-level schema:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">arms</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">ref_default</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span><span class="w">                </span><span class="c1"># empty delta = use the tool&#39;s baseline</span>
+<span class="w">  </span><span class="nt">sclip_off</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">nclip</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w">                     </span><span class="c1"># isoster knob override</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">ref_default</span></code> means “whatever the library defaults are at the time of the run”, so its
+meaning moves with the defaults: every campaign run before Isoster 1.1.0 read the image
+bilinearly, and from 1.1.0 it reads with the cubic spline. Each run record stores the
+full effective config, so old results stay interpretable, and the isoster roster pins
+both kernels explicitly (<code class="docutils literal notranslate"><span class="pre">samp_bilinear</span></code>, <code class="docutils literal notranslate"><span class="pre">samp_cubic</span></code>) for comparisons that must not
+move.</p>
+<section id="sentinels">
+<h3>Sentinels<a class="headerlink" href="#sentinels" title="Link to this heading">¶</a></h3>
+<p>Certain values are resolved at fit time against the loaded galaxy
+rather than the static YAML. The runner routes through
+<code class="docutils literal notranslate"><span class="pre">fitters/&lt;tool&gt;_fitter.py</span></code> to substitute these before the config is
+built.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Sentinel</p></th>
+<th class="head"><p>Scope</p></th>
+<th class="head"><p>Behavior</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">_use_Re</span></code></p></td>
+<td><p>isoster (any radius-like knob, e.g. <code class="docutils literal notranslate"><span class="pre">lsb_sma_threshold</span></code>, <code class="docutils literal notranslate"><span class="pre">sampling_cubic_max_sma</span></code>)</p></td>
+<td><p>Replaced by <code class="docutils literal notranslate"><span class="pre">adapter.effective_Re_pix</span></code>. If the adapter supplies no Re, the arm is skipped with <code class="docutils literal notranslate"><span class="pre">status=&quot;skipped&quot;</span></code> and a clear <code class="docutils literal notranslate"><span class="pre">error_msg</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">_use_2Re</span></code></p></td>
+<td><p>isoster (any radius-like knob)</p></td>
+<td><p>As above, multiplied by 2.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">_special:</span> <span class="pre">drop_variance</span></code></p></td>
+<td><p>isoster (top-level key)</p></td>
+<td><p>Forces <code class="docutils literal notranslate"><span class="pre">variance_map=None</span></code> (OLS path). If the adapter did not supply a variance map, the arm is skipped (nothing to drop).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">_fix_center_from:</span> <span class="pre">isoster_weighted</span></code></p></td>
+<td><p>autoprof</p></td>
+<td><p>Hard-fixes AutoProf’s center via <code class="docutils literal notranslate"><span class="pre">ap_set_center</span></code> to the intensity-weighted (x0, y0) over the first 10 stop_code==0 isophotes of the companion isoster <code class="docutils literal notranslate"><span class="pre">ref_default</span></code> profile. Requires isoster to run first on the same galaxy; otherwise the arm is skipped with a clear <code class="docutils literal notranslate"><span class="pre">error_msg</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A galaxy whose adapter metadata does not carry <code class="docutils literal notranslate"><span class="pre">effective_Re_pix</span></code> or
+whose bundle has no variance map will see these arms silently
+<code class="docutils literal notranslate"><span class="pre">status=&quot;skipped&quot;</span></code> rather than failing — this is what lets a generic
+campaign run across heterogeneous datasets.</p>
+</section>
+<section id="harm-higher-orders-expansion">
+<span id="harm_higher_orders-expansion"></span><h3><code class="docutils literal notranslate"><span class="pre">harm_higher_orders::*</span></code> expansion<a class="headerlink" href="#harm-higher-orders-expansion" title="Link to this heading">¶</a></h3>
+<p>The campaign YAML’s <code class="docutils literal notranslate"><span class="pre">isoster_harmonic_sweeps</span></code> is a list of integer
+lists. Each entry expands into one isoster arm with id
+<code class="docutils literal notranslate"><span class="pre">harm_higher_orders::&lt;entries</span> <span class="pre">joined</span> <span class="pre">by</span> <span class="pre">&quot;_&quot;&gt;</span></code> and the delta
+<code class="docutils literal notranslate"><span class="pre">harmonic_orders:</span> <span class="pre">&lt;entry&gt;</span></code>. Example:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">isoster_harmonic_sweeps</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">5</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">6</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">5</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">6</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">7</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">8</span><span class="p p-Indicator">]</span>
+<span class="c1"># -&gt; arms: harm_higher_orders::5_6, harm_higher_orders::5_6_7_8</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="output-layout">
+<span id="4-output-layout"></span><h2>4. Output Layout<a class="headerlink" href="#output-layout" title="Link to this heading">¶</a></h2>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>&lt;output_root&gt;/&lt;campaign_name&gt;/
+├── campaign.yaml                    # frozen snapshot of the input YAML
+├── environment.json                 # python + deps + git sha at run start
+└── &lt;dataset&gt;/                       # one per enabled dataset
+    ├── &lt;galaxy_id&gt;/
+    │   ├── MANIFEST.json            # bundle metadata + image_sigma
+    │   ├── cross/
+    │   │   └── cross_tool_comparison.png
+    │   └── &lt;tool&gt;/
+    │       ├── inventory.fits       # additive per-arm inventory schema
+    │       ├── cross_arm_overlay.png
+    │       ├── cross_arm_table.csv
+    │       ├── cross_arm_table.md
+    │       └── arms/&lt;arm&gt;/
+    │           ├── profile.fits     # canonical per-arm profile
+    │           ├── model.fits       # MODEL + RESIDUAL HDUs
+    │           ├── qa.png
+    │           ├── config.yaml      # effective config for this arm
+    │           └── run_record.json  # timings + metrics + flags
+    ├── &lt;tool&gt;/cross_arm_summary.{csv,md}   # per-tool medians across galaxies
+    └── cross_tool_table.{csv,md}           # dataset-level tool comparison
+</pre></div>
+</div>
+<p>Auxiliary AutoProf artifacts (<code class="docutils literal notranslate"><span class="pre">.prof</span></code>, <code class="docutils literal notranslate"><span class="pre">.aux</span></code>, <code class="docutils literal notranslate"><span class="pre">*_genmodel.fits</span></code>) land
+in <code class="docutils literal notranslate"><span class="pre">arms/&lt;arm&gt;/raw/</span></code> inside the per-arm directory.</p>
+<section id="profile-fits-harmonic-columns-schema-version-2">
+<span id="profilefits-harmonic-columns--schema-version-2"></span><h3><code class="docutils literal notranslate"><span class="pre">profile.fits</span></code> harmonic columns — schema version 2<a class="headerlink" href="#profile-fits-harmonic-columns-schema-version-2" title="Link to this heading">¶</a></h3>
+<p><strong>Schema version 2 changes what an existing column means, so files written
+before it and after it are not interchangeable.</strong> Every AutoProf arm’s
+<code class="docutils literal notranslate"><span class="pre">run_record.json</span></code> now carries <code class="docutils literal notranslate"><span class="pre">profile_schema_version</span></code>; an AutoProf
+profile without that key is version 1 and must not be pooled with
+version 2 files. The isoster and photutils fitters do not write the key:
+the meaning of their columns did not change.</p>
+<p><strong>What was wrong in version 1.</strong> The AutoProf fitter wrote AutoProf’s
+<em>native</em> coefficients straight into <code class="docutils literal notranslate"><span class="pre">a3</span></code>, <code class="docutils literal notranslate"><span class="pre">b3</span></code>, <code class="docutils literal notranslate"><span class="pre">a4</span></code>, <code class="docutils literal notranslate"><span class="pre">b4</span></code> — the same column
+names the isoster and photutils fitters fill with Bender-normalized,
+major-axis values. Those are different quantities on different scales:
+AutoProf’s are <code class="docutils literal notranslate"><span class="pre">a_n</span> <span class="pre">=</span> <span class="pre">-S_n</span> <span class="pre">/</span> <span class="pre">(2|b0|)</span></code> and <code class="docutils literal notranslate"><span class="pre">b_n</span> <span class="pre">=</span> <span class="pre">+C_n</span> <span class="pre">/</span> <span class="pre">(2|b0|)</span></code>, in
+whatever angle basis the run used, while the others are
+<code class="docutils literal notranslate"><span class="pre">S_n</span> <span class="pre">/</span> <span class="pre">(sma·|dI/da|)</span></code>. Once written, the two were indistinguishable, and any
+cross-tool comparison of an <code class="docutils literal notranslate"><span class="pre">a4</span></code> column was comparing two different things.</p>
+<p><strong>What version 2 writes.</strong> The bare names keep their established meaning
+across every tool, and the native values get names of their own:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">autoprof_a3_native</span></code>, <code class="docutils literal notranslate"><span class="pre">autoprof_b3_native</span></code>, <code class="docutils literal notranslate"><span class="pre">autoprof_a4_native</span></code>, <code class="docutils literal notranslate"><span class="pre">autoprof_b4_native</span></code></p></td>
+<td><p>exactly what AutoProf wrote, untouched</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">autoprof_b0</span></code></p></td>
+<td><p>the DC term of the same vector, which makes the raw reconstruction exact rather than estimated</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">s3_raw_sky</span></code>, <code class="docutils literal notranslate"><span class="pre">c3_raw_sky</span></code>, <code class="docutils literal notranslate"><span class="pre">s4_raw_sky</span></code>, <code class="docutils literal notranslate"><span class="pre">c4_raw_sky</span></code></p></td>
+<td><p>raw sine/cosine amplitudes in image intensity units, <strong>sky frame</strong></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">a3</span></code>, <code class="docutils literal notranslate"><span class="pre">b3</span></code>, <code class="docutils literal notranslate"><span class="pre">a4</span></code>, <code class="docutils literal notranslate"><span class="pre">b4</span></code></p></td>
+<td><p>Bender-normalized, major-axis — <strong>NaN in an AutoProf arm</strong>, see below</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">harmonic_basis</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">polar_from_image_x_axis</span></code> or <code class="docutils literal notranslate"><span class="pre">eccentric_anomaly</span></code>, decided at runtime by <code class="docutils literal notranslate"><span class="pre">ap_isoclip</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">harmonic_conversion_valid</span></code></p></td>
+<td><p>boolean</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">harmonic_conversion_reason</span></code></p></td>
+<td><p>why, when not valid</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">harmonic_measurement_status</span></code></p></td>
+<td><p>the producing tool’s own failure reason for a NaN row</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Why the Bender columns are NaN for AutoProf.</strong> Bender normalization divides
+by <code class="docutils literal notranslate"><span class="pre">sma·|dI/da|</span></code>, and AutoProf reports no radial gradient. Part A’s Track 2
+reconstructs one by finite-differencing AutoProf’s own <code class="docutils literal notranslate"><span class="pre">b0</span></code> profile — <code class="docutils literal notranslate"><span class="pre">b0</span></code>,
+not the median <code class="docutils literal notranslate"><span class="pre">SB</span></code> profile, because <code class="docutils literal notranslate"><span class="pre">b0</span></code> is the mean of the exact vector that
+entered the FFT and so is the estimator consistent with the harmonic
+numerator.</p>
+<p><strong>The method is validated, but no row here can use it.</strong> Part A measured the
+reconstruction on two galaxies: the matched secant reproduces isoster’s
+gradient far more closely than a point derivative does, by a margin fixed in
+advance. The measured figures live in the design spec, where they are bound to
+the archive by a prose gate; they are deliberately not repeated here, because a
+number quoted in a second place is a number that can drift.</p>
+<p>The word “licensed” was withdrawn on 2026-08-23 after review, and the
+distinction now matters here. Validating the <em>method</em> is campaign-level.
+Whether a <em>particular ring pair</em> supports conversion is a separate, row-level
+question answered from realized provenance — <code class="docutils literal notranslate"><span class="pre">harmonic_conversion_valid</span></code>. This
+campaign fails the second question everywhere, for a structural reason:</p>
+<blockquote>
+<div><p>the comparison ring at <code class="docutils literal notranslate"><span class="pre">sma·(1</span> <span class="pre">+</span> <span class="pre">astep)</span></code> must be <strong>measured</strong>, not
+interpolated.</p>
+</div></blockquote>
+<p>Track 2 differences <code class="docutils literal notranslate"><span class="pre">b0</span></code> between a ring and its partner at <code class="docutils literal notranslate"><span class="pre">sma·1.1</span></code>, and it
+gets both by asking AutoProf for a <strong>fixed aperture</strong> at each radius. This
+campaign’s AutoProf arm is a <strong>free fit</strong>: AutoProf chooses its own radii, so
+in general no ring exists at <code class="docutils literal notranslate"><span class="pre">sma·1.1</span></code> to difference against. There is nothing
+to reconstruct from, and interpolating <code class="docutils literal notranslate"><span class="pre">b0</span></code> onto the missing radius is an
+untested step that would put an unmeasured quantity inside the denominator of
+every harmonic.</p>
+<p>So conversion is applicable to the <strong>fixed-aperture</strong> comparison only, and
+every Bender column here keeps its NaN with <code class="docutils literal notranslate"><span class="pre">harmonic_conversion_reason</span></code>
+naming the missing comparison ring. Changing that needs one of two pieces of
+work, neither yet done: run the campaign’s AutoProf arm with forced paired
+rings, or measure and validate a <code class="docutils literal notranslate"><span class="pre">b0</span></code> interpolation. Until then, nothing
+invents a gradient here. The full result, its regime table and its conditions are in
+<code class="docutils literal notranslate"><span class="pre">docs/specs/2026-08-22-three-way-benchmark-comparison-design.md</span></code>, section
+“A4 Track 2 result”.</p>
+<p>NaN rather than an omitted column because the output is a fixed-schema FITS
+table, where every row has every column and absence has to be represented by
+a value. NaN rather than <code class="docutils literal notranslate"><span class="pre">0.0</span></code> because it fails loudly in arithmetic.</p>
+<p>Where the basis is <code class="docutils literal notranslate"><span class="pre">eccentric_anomaly</span></code> a second reason applies and is
+recorded: that basis is not a rotation of the polar one but a different one,
+and changing between them mixes harmonic <em>orders</em>, so no same-order
+two-component transform can express it. Part A measured what pretending
+otherwise costs — 12% at <code class="docutils literal notranslate"><span class="pre">eps</span> <span class="pre">=</span> <span class="pre">0.3</span></code> and 63% at <code class="docutils literal notranslate"><span class="pre">eps</span> <span class="pre">=</span> <span class="pre">0.6</span></code>. Convert that
+path by resampling the ring signal, or leave it native and labelled; never
+by rotating <code class="docutils literal notranslate"><span class="pre">a_n</span></code> and <code class="docutils literal notranslate"><span class="pre">b_n</span></code> alone.</p>
+<p><strong>Migration.</strong> There is no in-place migration and none is possible: a
+version-1 AutoProf <code class="docutils literal notranslate"><span class="pre">a3</span></code> cannot be converted to a version-2 <code class="docutils literal notranslate"><span class="pre">a3</span></code> without the
+gradient that was never recorded. Re-run the affected arms. To read an old
+file, treat its <code class="docutils literal notranslate"><span class="pre">a3</span></code>/<code class="docutils literal notranslate"><span class="pre">b3</span></code>/<code class="docutils literal notranslate"><span class="pre">a4</span></code>/<code class="docutils literal notranslate"><span class="pre">b4</span></code> as <code class="docutils literal notranslate"><span class="pre">autoprof_*_native</span></code> and note that its
+<code class="docutils literal notranslate"><span class="pre">b0</span></code> was not preserved, so even the raw reconstruction is unavailable.</p>
+</section>
+</section>
+<section id="composite-score">
+<span id="5-composite-score"></span><h2>5. Composite Score<a class="headerlink" href="#composite-score" title="Link to this heading">¶</a></h2>
+<section id="evaluation-workflow-standard">
+<h3>Evaluation workflow standard<a class="headerlink" href="#evaluation-workflow-standard" title="Link to this heading">¶</a></h3>
+<p>The exhausted benchmark follows the same QA principle as the plotting
+API: every score should be traceable back to the same profile, model,
+mask, and metadata artifacts shown in the QA figures. A campaign run
+should therefore be read in this order:</p>
+<ol class="arabic simple">
+<li><p>Confirm each arm’s <code class="docutils literal notranslate"><span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">flags</span></code>, and <code class="docutils literal notranslate"><span class="pre">flag_severity_max</span></code>.</p></li>
+<li><p>Inspect the per-arm <code class="docutils literal notranslate"><span class="pre">qa.png</span></code> for image/model/residual/profile
+agreement.</p></li>
+<li><p>Use <code class="docutils literal notranslate"><span class="pre">cross_arm_overlay.png</span></code> to compare arms within one tool.</p></li>
+<li><p>Use <code class="docutils literal notranslate"><span class="pre">cross_tool_comparison.png</span></code> to compare the best available
+method products for one galaxy.</p></li>
+<li><p>Use <code class="docutils literal notranslate"><span class="pre">inventory.fits</span></code>, cross-arm tables, and cross-tool tables for
+ranking after the visual failure modes are understood.</p></li>
+</ol>
+<p>The score is a decision aid, not a replacement for QA inspection. A
+low score should mean “this run deserves to rank near the top among
+runs with comparable status,” not “the fit is scientifically correct.”</p>
+</section>
+<section id="artifact-contract">
+<h3>Artifact contract<a class="headerlink" href="#artifact-contract" title="Link to this heading">¶</a></h3>
+<p>Each method/arm writes a small set of artifacts that serve both the QA
+figures and the metric code:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">profile.fits</span></code>: the profile table used for SB, geometry, and
+completeness diagnostics.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">model.fits</span></code>: the rendered model and residual image used for visual
+residual inspection and model-evaluation metrics.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">config.yaml</span></code>: the effective method configuration after arm deltas
+and sentinels are resolved.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">run_record.json</span></code>: runtime, metrics, flags, and status for the arm.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">inventory.fits</span></code>: the additive per-tool table used by cross-arm and
+cross-tool summaries.</p></li>
+</ul>
+<p>Do not rank a method using one residual definition while showing a
+different residual image in QA. If an adapter or fitter cannot write a
+model, the missing model should be visible as missing QA context and
+the row should not be silently promoted by a partial metric set.</p>
+</section>
+<section id="region-gating">
+<h3>Region gating<a class="headerlink" href="#region-gating" title="Link to this heading">¶</a></h3>
+<p>Residual metrics are contour/geometry gated so that all tools are
+measured on the same galaxy footprint. This avoids rewarding a method
+for fitting blank sky or penalizing it for pixels outside the
+meaningful galaxy region. The residual zones are anchored to the
+adapter’s initial geometry rather than the fit-derived geometry, so a
+method cannot move the evaluation aperture to make its own residuals
+look better.</p>
+<p>When comparing campaigns across datasets, confirm that <code class="docutils literal notranslate"><span class="pre">R_ref_used_pix</span></code>,
+<code class="docutils literal notranslate"><span class="pre">r_inner_floor_pix</span></code>, <code class="docutils literal notranslate"><span class="pre">image_sigma_adu</span></code>, and <code class="docutils literal notranslate"><span class="pre">sigma_method</span></code> are
+reasonable for the dataset. These fields document the scale and noise
+normalization that make the residual zones interpretable.</p>
+</section>
+<section id="v1-1-model-evaluation-metrics">
+<span id="v11-model-evaluation-metrics"></span><h3>v1.1 model-evaluation metrics<a class="headerlink" href="#v1-1-model-evaluation-metrics" title="Link to this heading">¶</a></h3>
+<p>Each successful arm writes the verified v1.1 metric contract into both
+<code class="docutils literal notranslate"><span class="pre">run_record.json[&quot;metrics&quot;]</span></code> and the additive inventory schema. The
+residual zones are anchored to the adapter’s initial geometry, not the
+fit-derived geometry, so different tools are measured on the same
+elliptical coordinate system.</p>
+<p>Zone definitions use <code class="docutils literal notranslate"><span class="pre">R_ref_used_pix</span></code>:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">inner</span></code>: <code class="docutils literal notranslate"><span class="pre">r_inner_floor_pix</span> <span class="pre">&lt;=</span> <span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">0.5</span> <span class="pre">*</span> <span class="pre">R_ref_used_pix</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">mid</span></code>: <code class="docutils literal notranslate"><span class="pre">0.5</span> <span class="pre">*</span> <span class="pre">R_ref_used_pix</span> <span class="pre">&lt;=</span> <span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">1.5</span> <span class="pre">*</span> <span class="pre">R_ref_used_pix</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">outer</span></code>: <code class="docutils literal notranslate"><span class="pre">1.5</span> <span class="pre">*</span> <span class="pre">R_ref_used_pix</span> <span class="pre">&lt;=</span> <span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">min(maxsma,</span> <span class="pre">3</span> <span class="pre">*</span> <span class="pre">R_ref_used_pix)</span></code></p></li>
+</ul>
+<p>The inventory preserves the older <code class="docutils literal notranslate"><span class="pre">resid_rms_{inner,mid,outer}</span></code> and
+<code class="docutils literal notranslate"><span class="pre">resid_median_{inner,mid,outer}</span></code> names, but they now use the v1.1 zone
+definitions. Additional amplitude metrics are:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">F_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">R_ref_used_pix</span></code>, <code class="docutils literal notranslate"><span class="pre">r_inner_floor_pix</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sigma_{inner,mid,outer}</span></code> using <code class="docutils literal notranslate"><span class="pre">1.4826</span> <span class="pre">*</span> <span class="pre">MAD</span></code> per zone</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">abs_resid_over_ref_{inner,mid,outer}</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">abs_resid_over_sigma_{inner,mid,outer}</span></code></p></li>
+</ul>
+<p>Azimuthal pattern metrics are:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">azim_A1_{zone}</span></code>, <code class="docutils literal notranslate"><span class="pre">azim_A2_{zone}</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">azim_struct_ratio_{zone}</span></code>, <code class="docutils literal notranslate"><span class="pre">azim_phase1_deg_{zone}</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">quadrant_imbalance_{zone}</span></code></p></li>
+</ul>
+<p>Quality flags use the v1.1 portable names and thresholds:
+<code class="docutils literal notranslate"><span class="pre">FEW_ISOPHOTES</span></code>, <code class="docutils literal notranslate"><span class="pre">FIRST_ISOPHOTE_RETRY</span></code>,
+<code class="docutils literal notranslate"><span class="pre">HIGH_NONZERO_STOP_FRAC</span></code>, <code class="docutils literal notranslate"><span class="pre">LARGE_DRIFT</span></code>, <code class="docutils literal notranslate"><span class="pre">LARGE_DPA</span></code>,
+<code class="docutils literal notranslate"><span class="pre">LARGE_DEPS</span></code>, <code class="docutils literal notranslate"><span class="pre">INNER_RESID_LARGE</span></code>, <code class="docutils literal notranslate"><span class="pre">OUTER_RESID_LARGE</span></code>,
+<code class="docutils literal notranslate"><span class="pre">FAILED</span></code>, and <code class="docutils literal notranslate"><span class="pre">SKIPPED</span></code>.</p>
+<p>Every inventory row is annotated with <code class="docutils literal notranslate"><span class="pre">composite_score</span></code> at write time.
+Lower is better. Rows with non-<code class="docutils literal notranslate"><span class="pre">ok</span></code> status or a severity-error quality
+flag get a flat penalty of <code class="docutils literal notranslate"><span class="pre">1_000_000</span></code> so pathological fits never rank
+best.</p>
+<p>All terms are dimension-normalized so no single axis dominates by
+amplitude alone:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">score</span> <span class="o">=</span>
+    <span class="c1"># FIDELITY (residual RMS per zone, normalized by image sigma)</span>
+    <span class="n">w_inner</span> <span class="o">*</span> <span class="n">resid_rms_inner</span> <span class="o">/</span> <span class="n">image_sigma</span>
+  <span class="o">+</span> <span class="n">w_mid</span>   <span class="o">*</span> <span class="n">resid_rms_mid</span>   <span class="o">/</span> <span class="n">image_sigma</span>
+  <span class="o">+</span> <span class="n">w_outer</span> <span class="o">*</span> <span class="n">resid_rms_outer</span> <span class="o">/</span> <span class="n">image_sigma</span>
+
+    <span class="c1"># CENTER STABILITY (centroid wander only)</span>
+  <span class="o">+</span> <span class="n">w_centroid</span> <span class="o">*</span> <span class="n">combined_drift_pix</span> <span class="o">/</span> <span class="n">centroid_tol_pix</span>
+
+    <span class="c1"># CONVERGENCE HEALTH</span>
+  <span class="o">+</span> <span class="n">w_stop_m1</span> <span class="o">*</span> <span class="n">n_stop_m1</span>
+  <span class="o">+</span> <span class="n">w_frac_stop</span> <span class="o">*</span> <span class="n">frac_stop_nonzero</span>
+
+    <span class="c1"># COMPLETENESS (penalize short fits vs. best arm on this galaxy)</span>
+  <span class="o">+</span> <span class="n">w_completeness</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">n_iso</span> <span class="o">/</span> <span class="n">n_iso_ref</span><span class="p">)</span>
+
+    <span class="c1"># SPEED (tie-breaker only)</span>
+  <span class="o">+</span> <span class="n">w_wall_time</span> <span class="o">*</span> <span class="n">wall_time_fit_s</span>
+</pre></div>
+</div>
+<p>The reference <code class="docutils literal notranslate"><span class="pre">n_iso_ref</span></code> is the max <code class="docutils literal notranslate"><span class="pre">n_iso</span></code> across <code class="docutils literal notranslate"><span class="pre">status</span> <span class="pre">in</span> <span class="pre">{ok,</span> <span class="pre">cached}</span></code> rows with no severity-error flag; it is rebuilt per galaxy
+per tool and stamped into <code class="docutils literal notranslate"><span class="pre">image_sigma_adu</span></code> / <code class="docutils literal notranslate"><span class="pre">n_iso_ref_used</span></code> columns
+of the inventory for audit.</p>
+</section>
+<section id="what-is-explicitly-not-scored">
+<h3>What is explicitly not scored<a class="headerlink" href="#what-is-explicitly-not-scored" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">max_dpa_deg</span></code>, <code class="docutils literal notranslate"><span class="pre">max_deps</span></code> (PA / ellipticity drift): both can be
+genuinely astrophysical in elliptical BCGs (isophote twist, ε
+gradient). They are reported in the cross-arm tables for inspection
+but do not enter the score.</p></li>
+</ul>
+<p>Defaults (from <code class="docutils literal notranslate"><span class="pre">stats.DEFAULT_WEIGHTS</span></code>):</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">summary</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">composite_score_weights</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">resid_inner</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0</span>
+<span class="w">    </span><span class="nt">resid_mid</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0</span>
+<span class="w">    </span><span class="nt">resid_outer</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2.0</span><span class="w">     </span><span class="c1"># LSB is where arms actually differ</span>
+<span class="w">    </span><span class="nt">centroid_drift</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0</span>
+<span class="w">    </span><span class="nt">centroid_tol_pix</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2.0</span><span class="w">  </span><span class="c1"># divisor; scale with PSF FWHM on real data</span>
+<span class="w">    </span><span class="nt">n_stop_m1</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2.0</span>
+<span class="w">    </span><span class="nt">frac_stop_nonzero</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5.0</span>
+<span class="w">    </span><span class="nt">n_iso_completeness</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3.0</span>
+<span class="w">    </span><span class="nt">wall_time</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.1</span>
+</pre></div>
+</div>
+</section>
+<section id="cross-tool-score-tool-neutral">
+<h3>Cross-tool score (tool-neutral)<a class="headerlink" href="#cross-tool-score-tool-neutral" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">composite_score</span></code> is only fair <em>within one tool</em>: different fitters do
+not populate the same axes uniformly. AutoProf forces a single shared
+center for the whole profile and emits no photutils-style stop codes,
+so <code class="docutils literal notranslate"><span class="pre">combined_drift_pix</span></code>, <code class="docutils literal notranslate"><span class="pre">n_stop_m1</span></code>, and <code class="docutils literal notranslate"><span class="pre">frac_stop_nonzero</span></code> are zero
+by construction and would hand AutoProf an unfair advantage in any
+cross-tool ranking.</p>
+<p>The cross-tool table therefore emits two additional columns alongside
+<code class="docutils literal notranslate"><span class="pre">composite_score</span></code>:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">cross_tool_score</span></code> (Option B, primary)</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cross_tool_score</span> <span class="o">=</span>
+    <span class="n">w_in</span>  <span class="o">*</span> <span class="n">resid_rms_inner</span> <span class="o">/</span> <span class="n">image_sigma</span>
+  <span class="o">+</span> <span class="n">w_mid</span> <span class="o">*</span> <span class="n">resid_rms_mid</span>   <span class="o">/</span> <span class="n">image_sigma</span>
+  <span class="o">+</span> <span class="n">w_out</span> <span class="o">*</span> <span class="n">resid_rms_outer</span> <span class="o">/</span> <span class="n">image_sigma</span>
+  <span class="o">+</span> <span class="n">w_t</span>   <span class="o">*</span> <span class="n">wall_time_fit_s</span>
+</pre></div>
+</div>
+</li>
+<li><p><code class="docutils literal notranslate"><span class="pre">cross_tool_score_simple</span></code> (Option A, publication-friendly sanity
+check) — outer-zone residual only, plus runtime:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cross_tool_score_simple</span> <span class="o">=</span>
+    <span class="n">w_out</span> <span class="o">*</span> <span class="n">resid_rms_outer</span> <span class="o">/</span> <span class="n">image_sigma</span>
+  <span class="o">+</span> <span class="n">w_t</span>   <span class="o">*</span> <span class="n">wall_time_fit_s</span>
+</pre></div>
+</div>
+</li>
+</ul>
+<p>Both drop the unfair axes (<code class="docutils literal notranslate"><span class="pre">centroid_drift</span></code>, stop-code counts,
+completeness). Weights are independent of the intra-tool weights;
+defaults preserve the familiar 1 / 1 / 2 residual-zone emphasis:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">summary</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">cross_tool_score_weights</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">resid_inner</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0</span>
+<span class="w">    </span><span class="nt">resid_mid</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0</span>
+<span class="w">    </span><span class="nt">resid_outer</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2.0</span>
+<span class="w">    </span><span class="nt">wall_time</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.1</span>
+</pre></div>
+</div>
+<p>Non-ok and severity-error rows sink to the same <code class="docutils literal notranslate"><span class="pre">1_000_000</span></code> penalty as
+the composite score, so catastrophic fits never win either ranking.</p>
+</section>
+<section id="reading-comparison-outputs">
+<h3>Reading comparison outputs<a class="headerlink" href="#reading-comparison-outputs" title="Link to this heading">¶</a></h3>
+<p>Use <code class="docutils literal notranslate"><span class="pre">composite_score</span></code> for cross-arm selection inside one tool. It can
+include tool-specific health terms such as centroid drift, stop-code
+counts, and profile completeness because all arms share the same method
+contract.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">cross_tool_score</span></code> for method comparison across tools. It is
+restricted to tool-neutral residual zones and runtime because methods
+do not expose equivalent convergence and geometry-health signals.
+Keep the excluded diagnostics in view: a method with a good
+tool-neutral residual score can still be operationally risky if its QA
+figure shows unstable geometry, poor coverage, or a severe flag.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">cross_tool_score_simple</span></code> column is intended as a sanity check and
+communication aid. It emphasizes the outer residual floor plus runtime,
+so it is easy to explain, but it should not replace the full
+zone-based score during detailed debugging.</p>
+</section>
+<section id="surface-brightness-profile-scale-in-benchmark-qa">
+<h3>Surface-brightness profile scale in benchmark QA<a class="headerlink" href="#surface-brightness-profile-scale-in-benchmark-qa" title="Link to this heading">¶</a></h3>
+<p>Benchmark QA defaults to <code class="docutils literal notranslate"><span class="pre">sb_profile_scale:</span> <span class="pre">log10</span></code>. This keeps the
+historical log/magnitude profile behavior and is usually the right
+choice for high-S/N inner-region comparisons.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">sb_profile_scale:</span> <span class="pre">asinh</span></code> when the outer profile approaches zero,
+has negative samples, or needs to show low-S/N behavior without
+dropping finite points. If the adapter provides both <code class="docutils literal notranslate"><span class="pre">sb_zeropoint</span></code> and
+<code class="docutils literal notranslate"><span class="pre">pixel_scale_arcsec</span></code>, the asinh profile is calibrated so high-S/N
+points match the log10 mag/arcsec² profile; the QA panel draws a dashed
+<code class="docutils literal notranslate"><span class="pre">I</span> <span class="pre">=</span> <span class="pre">0</span></code> reference line to mark the zero-intensity level.</p>
+<p>When validating a new QA option, set <code class="docutils literal notranslate"><span class="pre">execution.skip_existing:</span> <span class="pre">false</span></code>
+or delete the target arm directories. Reusing cached <code class="docutils literal notranslate"><span class="pre">profile.fits</span></code>
+files can validate table reconstruction, but it does not prove that the
+new figure option was rendered.</p>
+</section>
+</section>
+<section id="writing-a-new-dataset-adapter">
+<span id="6-writing-a-new-dataset-adapter"></span><h2>6. Writing a New Dataset Adapter<a class="headerlink" href="#writing-a-new-dataset-adapter" title="Link to this heading">¶</a></h2>
+<p>A dataset adapter is a module under <code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/adapters/</span></code>
+that exposes <code class="docutils literal notranslate"><span class="pre">ADAPTER_CLASS</span></code> pointing at a class implementing the
+<code class="docutils literal notranslate"><span class="pre">DatasetAdapter</span></code> protocol (<code class="docutils literal notranslate"><span class="pre">adapters/base.py</span></code>):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">MyAdapter</span><span class="p">:</span>
+    <span class="n">dataset_name</span> <span class="o">=</span> <span class="s2">&quot;my_dataset&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">root</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="o">...</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">list_galaxies</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Stable-ordered galaxy_id strings found under self.root.&quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">load_galaxy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">galaxy_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">GalaxyBundle</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return image + variance + mask + initial_geometry.&quot;&quot;&quot;</span>
+
+
+<span class="n">ADAPTER_CLASS</span> <span class="o">=</span> <span class="n">MyAdapter</span>
+</pre></div>
+</div>
+<p>Requirements:</p>
+<ul class="simple">
+<li><p>The adapter instance must be picklable: the orchestrator passes it
+to spawn workers when <code class="docutils literal notranslate"><span class="pre">execution.max_parallel_galaxies</span> <span class="pre">&gt;</span> <span class="pre">1</span></code>. Keep
+state in plain attributes (paths, primitive dicts); avoid live file
+handles or database connections.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">list_galaxies</span></code> is called once at run start, so it can be
+O(filesystem-walk). <code class="docutils literal notranslate"><span class="pre">load_galaxy</span></code> runs inside the worker and should
+be cheap (it fires once per arm-group per galaxy).</p></li>
+<li><p>Initial geometry keys: <code class="docutils literal notranslate"><span class="pre">x0,</span> <span class="pre">y0,</span> <span class="pre">eps,</span> <span class="pre">pa,</span> <span class="pre">sma0,</span> <span class="pre">maxsma</span></code>. <code class="docutils literal notranslate"><span class="pre">pa</span></code> is in
+radians (IsosterConfig convention). Supply <code class="docutils literal notranslate"><span class="pre">effective_Re_pix</span></code> in the
+returned <code class="docutils literal notranslate"><span class="pre">GalaxyMetadata</span></code> when the dataset knows the half-light
+radius; <code class="docutils literal notranslate"><span class="pre">_use_Re</span></code> / <code class="docutils literal notranslate"><span class="pre">_use_2Re</span></code> arms are skipped otherwise.</p></li>
+</ul>
+<p>Reference implementations:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">adapters/huang2013.py</span></code> — multi-Sersic mock directory layout
+(<code class="docutils literal notranslate"><span class="pre">&lt;galaxy&gt;_mockNNN.fits</span></code> per directory).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">adapters/huang2013_scenarios.py</span></code> — scenario grid layout
+(<code class="docutils literal notranslate"><span class="pre">&lt;galaxy&gt;_{clean|noiseless|wide|deep}_z{005|010|020|035|050}.fits</span></code>). Accepts
+optional <code class="docutils literal notranslate"><span class="pre">depths</span></code> and <code class="docutils literal notranslate"><span class="pre">redshift_tags</span></code> constructor kwargs to narrow
+the enumeration at the YAML level. Emits <code class="docutils literal notranslate"><span class="pre">galaxy_id</span></code> as
+<code class="docutils literal notranslate"><span class="pre">&lt;galaxy&gt;/&lt;depth&gt;_z&lt;zzz&gt;</span></code> so <code class="docutils literal notranslate"><span class="pre">safe_galaxy_id</span></code> produces one flat
+output directory per scenario.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">adapters/s4g_scenarios.py</span></code> — same layout as the Huang2013 scenario
+adapter but emits <code class="docutils literal notranslate"><span class="pre">dataset_name=&quot;s4g&quot;</span></code>. Thin subclass; no new logic.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">adapters/local_fits.py</span></code> — explicit FITS paths listed in the YAML.</p></li>
+</ul>
+<p>Register in the campaign YAML by setting <code class="docutils literal notranslate"><span class="pre">adapter:</span> <span class="pre">my_dataset</span></code>.</p>
+<section id="scenario-mock-driver">
+<h3>Scenario mock driver<a class="headerlink" href="#scenario-mock-driver" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/campaigns/run_mock_campaigns.py</span></code> wraps the
+orchestrator with a compact CLI for the depth x redshift grids. It
+generates a campaign YAML from flag values and hands it to
+<code class="docutils literal notranslate"><span class="pre">run_campaign</span></code> (the YAML is still snapshotted to the output directory,
+so every run remains reproducible from disk):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 2-galaxy smoke, dry-run only.</span>
+uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.exhausted.campaigns.run_mock_campaigns<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--dataset<span class="w"> </span>huang2013<span class="w"> </span>--depth<span class="w"> </span>wide<span class="w"> </span>--redshift<span class="w"> </span><span class="m">020</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--select<span class="w"> </span>IC1459<span class="w"> </span>NGC1600<span class="w"> </span>--tools<span class="w"> </span>isoster,autoprof<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--max-parallel<span class="w"> </span><span class="m">2</span><span class="w"> </span>--dry-run
+
+<span class="c1"># Real run. All scenarios for one galaxy, three tools.</span>
+uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.exhausted.campaigns.run_mock_campaigns<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--dataset<span class="w"> </span>s4g<span class="w"> </span>--depth<span class="w"> </span>all<span class="w"> </span>--redshift<span class="w"> </span>all<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--select<span class="w"> </span>ESO026-001<span class="w"> </span>--tools<span class="w"> </span>all<span class="w"> </span>--max-parallel<span class="w"> </span><span class="m">4</span>
+</pre></div>
+</div>
+<p>Default roots: <code class="docutils literal notranslate"><span class="pre">/Volumes/galaxy/isophote/huang2013</span></code> and
+<code class="docutils literal notranslate"><span class="pre">/Volumes/galaxy/isophote/s4g_mock</span></code>. Override with <code class="docutils literal notranslate"><span class="pre">--root-huang2013</span></code>
+/ <code class="docutils literal notranslate"><span class="pre">--root-s4g</span></code>. Pass <code class="docutils literal notranslate"><span class="pre">--write-yaml</span> <span class="pre">PATH</span></code> to also persist the generated
+YAML for later reuse via the plain <code class="docutils literal notranslate"><span class="pre">orchestrator.cli</span></code> entry point.</p>
+</section>
+</section>
+<section id="autoprof-setup">
+<span id="7-autoprof-setup"></span><h2>7. AutoProf Setup<a class="headerlink" href="#autoprof-setup" title="Link to this heading">¶</a></h2>
+<p>AutoProf 1.3.4 requires <code class="docutils literal notranslate"><span class="pre">numpy</span> <span class="pre">&lt;</span> <span class="pre">2</span></code> and <code class="docutils literal notranslate"><span class="pre">photutils</span> <span class="pre">&lt;=</span> <span class="pre">1.5</span></code>, which
+cannot coexist in <code class="docutils literal notranslate"><span class="pre">isoster</span></code>’s <code class="docutils literal notranslate"><span class="pre">uv</span></code> environment (numpy 2.x). The
+campaign runs it via subprocess against a dedicated venv.</p>
+<p>See §0 for the install recipe. In short: put the venv at a stable path such
+as <code class="docutils literal notranslate"><span class="pre">~/.venvs/autoprof_venv</span></code>, never under <code class="docutils literal notranslate"><span class="pre">/tmp</span></code>, which macOS prunes and which
+will strip individual <code class="docutils literal notranslate"><span class="pre">.py</span></code> files out from under a running campaign.</p>
+<p>That canonical path is also the built-in default, defined once in
+<code class="docutils literal notranslate"><span class="pre">benchmarks/autoprof_env.py</span></code>, so a venv installed as §0 describes needs no
+configuration. Set <code class="docutils literal notranslate"><span class="pre">tools.autoprof.venv_python</span></code> only to point at a different
+environment. If the path is missing or the import fails, every autoprof arm is
+reported as <code class="docutils literal notranslate"><span class="pre">status=&quot;skipped&quot;</span></code> with a regeneration hint that prints the install
+commands — the rest of the campaign continues.</p>
+</section>
+<section id="parallel-execution">
+<span id="8-parallel-execution"></span><h2>8. Parallel Execution<a class="headerlink" href="#parallel-execution" title="Link to this heading">¶</a></h2>
+<p>Set <code class="docutils literal notranslate"><span class="pre">execution.max_parallel_galaxies</span> <span class="pre">&gt;</span> <span class="pre">1</span></code> to run galaxies concurrently
+via <code class="docutils literal notranslate"><span class="pre">concurrent.futures.ProcessPoolExecutor</span></code> with the <code class="docutils literal notranslate"><span class="pre">spawn</span></code> start
+method (deterministic across platforms). Each worker:</p>
+<ul class="simple">
+<li><p>Reloads the campaign plan from pickled state.</p></li>
+<li><p>Loads the galaxy bundle, estimates <code class="docutils literal notranslate"><span class="pre">image_sigma</span></code>, writes <code class="docutils literal notranslate"><span class="pre">MANIFEST.json</span></code>.</p></li>
+<li><p>Runs every enabled tool × arm serially for that galaxy.</p></li>
+<li><p>Writes per-galaxy cross-tool comparison figure.</p></li>
+</ul>
+<p>Dataset-level aggregation (per-tool cross-arm summary, cross-tool
+pivot table, optional multi-galaxy grids) runs in the main process
+once every galaxy future resolves.</p>
+<p>Caveats:</p>
+<ul class="simple">
+<li><p>Workers cannot share cached matplotlib state. <code class="docutils literal notranslate"><span class="pre">plotting/__init__.py</span></code>
+calls <code class="docutils literal notranslate"><span class="pre">matplotlib.use(&quot;Agg&quot;)</span></code> and <code class="docutils literal notranslate"><span class="pre">_process_one_galaxy</span></code> re-asserts
+it on entry, so figure rendering is headless and process-safe.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fail_fast=true</span></code> cancels pending futures after the first worker
+exception. Already-running workers continue to completion — Python
+cannot kill them cleanly. The final <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> chains the
+original exception for debugging.</p></li>
+<li><p>Startup cost: macOS <code class="docutils literal notranslate"><span class="pre">spawn</span></code> pays ~1–2 s per worker to reimport
+modules. Negligible against real fits (seconds to minutes each) but
+noticeable on all-cached re-runs.</p></li>
+</ul>
+</section>
+<section id="command-reference">
+<span id="9-command-reference"></span><h2>9. Command Reference<a class="headerlink" href="#command-reference" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Dry-run the fit matrix (adapters loaded, no fits performed).</span>
+<span class="c1"># Optional: --max-galaxies N caps the galaxies printed per dataset.</span>
+uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.exhausted.orchestrator.cli<span class="w"> </span>dry-run<span class="w"> </span>&lt;campaign.yaml&gt;
+
+<span class="c1"># Run the campaign. Exit code 0 on zero failed arms, 1 otherwise.</span>
+uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.exhausted.orchestrator.cli<span class="w"> </span>run<span class="w"> </span>&lt;campaign.yaml&gt;
+</pre></div>
+</div>
+<p>The one-galaxy × two-arm integration smoke at
+<code class="docutils literal notranslate"><span class="pre">tests/integration/test_exhausted_smoke.py</span></code> is a self-contained
+executable example and should be kept passing as part of the regular
+test suite.</p>
+</section>
+<section id="evaluation-update-2026-09-23">
+<span id="evaluation-update--2026-09-23"></span><h2>Evaluation update — 2026-09-23<a class="headerlink" href="#evaluation-update-2026-09-23" title="Link to this heading">¶</a></h2>
+<p>The default inner evaluation radius is now <strong>2 pixels</strong>, not PSF FWHM or
+the first fitted radius. This applies to future mock and real-image tests.
+It is an elliptical radius defined by the fixed reference geometry. Existing
+fit records retain their historical native metrics; new scientific analyses
+record <code class="docutils literal notranslate"><span class="pre">inner_cut_pix</span></code> and regenerate residual metrics and QA in new folders.
+Do not change physical PSF metadata or fitting configurations to implement it.</p>
+<p>The Huang2013 common-renderer baseline explicitly disables harmonics to
+isolate elliptical-profile fidelity. The public <code class="docutils literal notranslate"><span class="pre">build_isoster_model</span></code> default
+remains <code class="docutils literal notranslate"><span class="pre">use_harmonics=True</span></code>. Native AutoProf coefficients are not Bender
+coefficients: enabling that flag on its standardized profile does not convert
+them. A separate calibrated raw-intensity reconstruction diagnostic is required
+before making harmonic-inclusive accuracy claims. Missing harmonics are not zero.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="10-multiband.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Multi-Band Isoster</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="08-outer-regularization.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Outer Regularization: Noise-Scaled Step Damping</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Exhausted Benchmark Campaign</a><ul>
+<li><a class="reference internal" href="#autoprof-setup-one-time-optional">0. AutoProf setup (one-time, optional)</a></li>
+<li><a class="reference internal" href="#quick-start">1. Quick Start</a></li>
+<li><a class="reference internal" href="#campaign-yaml-schema">2. Campaign YAML Schema</a></li>
+<li><a class="reference internal" href="#arm-file-format">3. Arm File Format</a><ul>
+<li><a class="reference internal" href="#sentinels">Sentinels</a></li>
+<li><a class="reference internal" href="#harm-higher-orders-expansion"><code class="docutils literal notranslate"><span class="pre">harm_higher_orders::*</span></code> expansion</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#output-layout">4. Output Layout</a><ul>
+<li><a class="reference internal" href="#profile-fits-harmonic-columns-schema-version-2"><code class="docutils literal notranslate"><span class="pre">profile.fits</span></code> harmonic columns — schema version 2</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#composite-score">5. Composite Score</a><ul>
+<li><a class="reference internal" href="#evaluation-workflow-standard">Evaluation workflow standard</a></li>
+<li><a class="reference internal" href="#artifact-contract">Artifact contract</a></li>
+<li><a class="reference internal" href="#region-gating">Region gating</a></li>
+<li><a class="reference internal" href="#v1-1-model-evaluation-metrics">v1.1 model-evaluation metrics</a></li>
+<li><a class="reference internal" href="#what-is-explicitly-not-scored">What is explicitly not scored</a></li>
+<li><a class="reference internal" href="#cross-tool-score-tool-neutral">Cross-tool score (tool-neutral)</a></li>
+<li><a class="reference internal" href="#reading-comparison-outputs">Reading comparison outputs</a></li>
+<li><a class="reference internal" href="#surface-brightness-profile-scale-in-benchmark-qa">Surface-brightness profile scale in benchmark QA</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#writing-a-new-dataset-adapter">6. Writing a New Dataset Adapter</a><ul>
+<li><a class="reference internal" href="#scenario-mock-driver">Scenario mock driver</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#autoprof-setup">7. AutoProf Setup</a></li>
+<li><a class="reference internal" href="#parallel-execution">8. Parallel Execution</a></li>
+<li><a class="reference internal" href="#command-reference">9. Command Reference</a></li>
+<li><a class="reference internal" href="#evaluation-update-2026-09-23">Evaluation update — 2026-09-23</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script src="_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

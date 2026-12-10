@@ -1,0 +1,1476 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="§1.4.6 Diagnostics, QA, and reproducibility infrastructure" href="1.4.6-diagnostics-qa.html"><link rel="prev" title="§1.4.4 Robustness primitives for batch and survey pipelines" href="1.4.4-batch-robustness.html">
+        <link rel="prefetch" href="../_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>§1.4.5 Multi-band joint free fit - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="../_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="../_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../08-outer-regularization.html">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="multi-band-joint-free-fit">
+<span id="145-multi-band-joint-free-fit"></span><h1>§1.4.5 Multi-band joint free fit<a class="headerlink" href="#multi-band-joint-free-fit" title="Link to this heading">¶</a></h1>
+<p>Modern resolved-galaxy science is almost always <em>multi-band</em>. The
+photometric pipelines that deliver the imaging — Hyper Suprime-Cam
+SSP, DECaLS / BASS / MzLS, DES, the Sloan Digital Sky Survey, the
+eventual LSST main survey — provide co-aligned images in three or
+more filters per target, each with its own per-pixel inverse-
+variance map. The scientific quantities of interest — color
+gradients, age maps, dust attenuation profiles, spatially-resolved
+stellar-population fits — are not single-band quantities; they
+depend on differences and ratios across bands and on whether those
+differences are evaluated at <em>the same physical isophote</em> in each
+band.</p>
+<p>The classical multi-band workflow handles this through
+<em>forced photometry</em>. A reference band is fit independently to
+discover the per-SMA geometry, and the other bands are then
+extracted under that fixed geometry as forced templates. This is
+the workflow ISOSTER supports through its <code class="docutils literal notranslate"><span class="pre">template</span></code> argument
+(§1.2). For galaxies whose morphology is genuinely band-independent
+— most ellipticals, and most disk galaxies within a fixed
+photometric aperture in the inner high-<span class="math notranslate nohighlight">\(S/N\)</span> region — forced
+photometry is a defensible choice and produces reasonable per-band
+intensity profiles.</p>
+<p>For galaxies with morphological structure that <em>varies</em> across
+bands — disk-bulge color gradients, dust-lane asymmetries, AGN
+color excess, star-formation regions that appear preferentially in
+shorter wavelengths — forced photometry makes a choice that is
+worth surfacing rather than leaving implicit: it reports every band
+on an aperture sequence selected by one reference band, so the
+non-reference bands are measured on ellipses that are not their own
+isophotes. That is a real property of the workflow, and it is the
+motivation for the <em>joint multi-band free fit</em> described in this
+subsection. The joint fit solves for a single shared geometry per
+SMA across all bands simultaneously, with per-band intensities and
+per-band higher-order harmonics as additional unknowns in the
+linear system.</p>
+<p>It is important not to overstate what that fixes, and §1.4.5.1
+develops the point at length. The joint fit does not recover each
+band’s own isophotes either; it also imposes one shared aperture
+sequence, and when the bands genuinely differ in shape that
+sequence is a compromise. What changes is <em>how the compromise is
+chosen</em> — from the data, weighted by each band’s geometric
+leverage, rather than by the analyst’s choice of reference band —
+and, decisively for colour work, that the same aperture is used in
+every band, so a colour is differenced on identical apertures. The
+forced-photometry workflow remains available for the case where a
+predetermined aperture is what the science calls for; the joint free
+fit is the recommended path for colour-gradient science, on the
+strength of the precision result measured in §1.4.5.10.</p>
+<p>This subsection describes the joint algorithm. It is the longest
+feature subsection because the multi-band fit is algorithmically
+distinct enough from single-band that several design choices —
+the joint design-matrix structure and what its shared parameters
+should be, the four higher-harmonic modes, per-band masking through
+loose validity, the per-band Bender normalization — need explicit
+treatment. A theme runs through the first, third and fourth of those:
+in a multi-band fit, the quantity that is physically common across
+bands is a <em>geometric</em> or <em>dimensionless shape</em> quantity, while the
+quantity a naive linear system shares is an <em>intensity amplitude</em>.
+Every band’s amplitude carries that band’s own radial gradient, so
+sharing amplitudes is a misspecification wherever the gradients
+differ. Recognising this in the geometry solve (§1.4.5.2) and in the
+shared higher harmonics (§1.4.5.3) is what makes the joint ring solve
+insensitive to the bands’ arbitrary flux units when variance maps are
+given: one ring fitted with a band and its variance map rescaled
+together is unchanged to <span class="math notranslate nohighlight">\(10^{-5}\)</span> in geometry, errors, stop code and
+iteration count (<code class="docutils literal notranslate"><span class="pre">tests/multiband/test_unit_invariance_mb.py</span></code>). Up to
+1.6.0 a whole fit was not invariant. On a two-band mock fitted out to 140 px
+(isoster 1.6.0 after the U7 change to the first iteration, commit
+<code class="docutils literal notranslate"><span class="pre">c2c8856</span></code>,
+<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u7/fix7_mb_flux_units_after.log</span></code>),
+rescaling one band and its variance map by 0.5, 2 or 10 changed the
+iteration count on 0 to 3 of 60 rings and moved the ellipticity by up
+to 0.0281 and <code class="docutils literal notranslate"><span class="pre">x0</span></code> by up to 4.18 px, depending on the factor and the
+clipping (without clipping and with a factor 2 nothing moved), against
+at most <span class="math notranslate nohighlight">\(1.98 \times 10^{-14}\)</span> in ellipticity and
+<span class="math notranslate nohighlight">\(1.25 \times 10^{-12}\)</span> px in <code class="docutils literal notranslate"><span class="pre">x0</span></code> for a rescaling by <span class="math notranslate nohighlight">\(1 + 10^{-12}\)</span>.
+Before that change the same script (U6,
+<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u6/mb_flux_units.log</span></code>) moved the
+ellipticity by up to 0.0924 and <code class="docutils literal notranslate"><span class="pre">x0</span></code> by up to 5.92 px. Without variance
+maps the solve weights each band by its raw gradient and scatter, so
+the fit depends on the units by construction (up to 0.047 in
+ellipticity for a factor 10 there; 0.131 before the U7 change).</p>
+<p>Since 1.7.0 (<code class="docutils literal notranslate"><span class="pre">band_noise_normalization=True</span></code>, the default;
+<code class="docutils literal notranslate"><span class="pre">isoster/multiband/band_noise_mb.py</span></code>) the driver divides each band, and
+its variance map and <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code>, by the band’s own noise scale <span class="math notranslate nohighlight">\(s_b\)</span>
+before the fit, and multiplies the columns in that band’s flux units
+back by <span class="math notranslate nohighlight">\(s_b\)</span> afterwards. Every quantity the fitter compares across
+bands — the solve weights <span class="math notranslate nohighlight">\(w_b\,(dI/da)_b^2/\sigma_b^2\)</span> without maps,
+the pooled one-sided gradient behind the <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code> test, the step
+damping and the LSB lock, the pooled convergence scatter, <code class="docutils literal notranslate"><span class="pre">sigma_bg</span></code> —
+is then a ratio to each band’s noise, and the fit no longer depends on
+any band’s units. <span class="math notranslate nohighlight">\(s_b\)</span> is the root median of the variance map, or
+without maps <span class="math notranslate nohighlight">\(1.4826\,\mathrm{MAD}/\sqrt{6}\)</span> of the second differences
+<span class="math notranslate nohighlight">\(I(x-2) - 2I(x) + I(x+2)\)</span> of pixels two apart on a regular grid of about <span class="math notranslate nohighlight">\(10^4\)</span> positions per
+direction (masked pixels and blank runs, five equal pixels in a row as in an area
+without data filled with zeros, left out), or the user’s <code class="docutils literal notranslate"><span class="pre">band_noise</span></code>. On five two-band mocks
+(isoster 1.7.0, <code class="docutils literal notranslate"><span class="pre">benchmarks/mb_band_noise/rescale_mocks.py</span></code>,
+<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_mb_band_noise/rescale_mocks.log</span></code>), rescaling one band
+by 0.5, 2 or 10, with and without maps (scaled by <span class="math notranslate nohighlight">\(k^2\)</span>) and with
+<code class="docutils literal notranslate"><span class="pre">nclip</span></code> 0 and 1, moved the ellipticity by up to <span class="math notranslate nohighlight">\(8.01 \times 10^{-2}\)</span>
+and the centre by up to 6.89 px with the switch off (1.6.0), and by at
+most <span class="math notranslate nohighlight">\(1.72 \times 10^{-13}\)</span> and <span class="math notranslate nohighlight">\(3.67 \times 10^{-11}\)</span> px with it on,
+with no change of iteration count or stop code. The pooled columns
+<code class="docutils literal notranslate"><span class="pre">grad</span></code>, <code class="docutils literal notranslate"><span class="pre">grad_error</span></code> and <code class="docutils literal notranslate"><span class="pre">rms</span></code> stay in noise units (dimensionless);
+<code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code> lists the columns scaled back and the accuracy
+against the truth. The spacing of 2 pixels in the second differences
+reads noise that resampling has correlated between neighbouring pixels
+(a half-pixel bilinear shift in both axes gives correlation 0.5 at one
+pixel and none at two); on northern SGA-2020 cutouts the image estimate
+in g and r is still about half the variance map’s at spacings 2 to 6,
+for a reason not established, so the variance maps are the
+recommended input for resampled coadds.</p>
+<section id="what-each-multi-band-workflow-actually-measures">
+<span id="1451-what-each-multi-band-workflow-actually-measures"></span><h2>§1.4.5.1 What each multi-band workflow actually measures<a class="headerlink" href="#what-each-multi-band-workflow-actually-measures" title="Link to this heading">¶</a></h2>
+<p>Consider a disk-bulge galaxy whose disk component dominates the
+<span class="math notranslate nohighlight">\(g\)</span>-band light and whose bulge component dominates the <span class="math notranslate nohighlight">\(i\)</span>-band
+light. The <span class="math notranslate nohighlight">\(g\)</span>-band isophotes at intermediate SMA are nearly
+circular and aligned with the disk’s projected geometry. The
+<span class="math notranslate nohighlight">\(i\)</span>-band isophotes at the same intermediate SMA are more elliptical
+and aligned with the bulge’s photometric major axis. The two
+geometries are <em>physically different</em> — they reflect the different
+spatial distributions of the two stellar populations — and a fit
+that allows each band its own geometry finds these differences
+without difficulty.</p>
+<p>Forced photometry overrides this by enforcing the <span class="math notranslate nohighlight">\(g\)</span>-band
+geometry on the <span class="math notranslate nohighlight">\(i\)</span>-band extraction. The <span class="math notranslate nohighlight">\(i\)</span>-band intensity at SMA
+<span class="math notranslate nohighlight">\(a\)</span> is now reported as the mean intensity along an ellipse that is
+<em>not</em> an isophote of the <span class="math notranslate nohighlight">\(i\)</span>-band image; it is an ellipse drawn
+along <span class="math notranslate nohighlight">\(g\)</span>-band isophotal contours and resampled in <span class="math notranslate nohighlight">\(i\)</span>. The
+reported intensity is biased away from the <span class="math notranslate nohighlight">\(i\)</span>-band’s natural
+intensity at the <em>physical</em> radius defined by the <span class="math notranslate nohighlight">\(i\)</span>-band’s
+shape. The bias is small in the inner region where the two bands
+are both above the noise floor and their geometries differ
+modestly; it grows toward larger SMAs where the geometry
+divergence accumulates.</p>
+<p>A second, related bias appears in the higher-order harmonics. The
+classical forced-photometry workflow extracts only the intensity
+along the fixed ellipse; the higher-order harmonics <span class="math notranslate nohighlight">\((A_n, B_n)\)</span>
+for <span class="math notranslate nohighlight">\(n \ge 3\)</span> are either omitted from the forced result or computed
+on the same fixed geometry. The latter produces a coefficient
+profile that mixes the genuine higher-order morphology of the
+<span class="math notranslate nohighlight">\(i\)</span>-band image with the forced-geometry mismatch at orders 1 and 2
+— a contamination that grows with band-to-band morphological
+difference.</p>
+<p>The joint free fit changes what the shared aperture <em>is</em>. It treats
+the geometry as a shared unknown across bands and the intensities as
+per-band unknowns: the shared geometry is the one geometry per SMA
+that minimizes the joint residual across all <span class="math notranslate nohighlight">\(B\)</span> bands, and the
+per-band intensities are the best-fit zero points of each band’s
+sampled profile under it. The reported <span class="math notranslate nohighlight">\(i\)</span>-band intensity at SMA <span class="math notranslate nohighlight">\(a\)</span>
+is therefore not the intensity along the <span class="math notranslate nohighlight">\(g\)</span>-band’s preferred
+ellipse; it is the intensity along an ellipse that every band had a
+say in, weighted by how much geometric information each carries.</p>
+<p><strong>Three workflows, three different estimands.</strong> It would be
+convenient to say that this removes the forced-photometry bias, and
+the preceding paragraphs invite that reading, but it does not — and
+the distinction is worth drawing sharply, because it determines what
+any demonstration can legitimately claim. The three workflows do not
+estimate the same quantity:</p>
+<ul class="simple">
+<li><p><strong>Forced photometry</strong> reports each band’s intensity on an aperture
+sequence chosen by one reference band.</p></li>
+<li><p><strong>The joint free fit</strong> reports each band’s intensity on one
+data-informed shared aperture sequence.</p></li>
+<li><p><strong>Independent per-band fitting</strong> reports each band on its own
+natural isophotal geometry.</p></li>
+</ul>
+<p>When the bands genuinely differ in morphology, <em>no</em> shared-geometry
+method can be unbiased with respect to every band’s own isophotes,
+because there is no single aperture sequence that is right for all
+of them. The joint fit returns a compromise just as forced
+photometry does; §1.4.5.8 says so explicitly. What differs is how
+the compromise is chosen — by the data, in proportion to each band’s
+geometric leverage, rather than by the analyst’s choice of reference
+band — and, decisively for colour work, that the compromise is
+<em>common to all bands</em>, so a colour formed by differencing two of
+them is differenced on identical apertures.</p>
+<p>That last property is the durable argument, and it is the one the
+measured experiment of §1.4.5.10 supports: what the joint fit
+demonstrably buys is <em>precision</em> in the colour profile at low
+signal-to-noise, where independent per-band geometries scatter and
+their difference mixes a real colour gradient with a spurious
+geometry mismatch. The claim that the joint fit is <em>unbiased</em> under
+genuinely band-dependent morphology is a separate proposition; it
+would require a separate experiment, on a mock with genuinely
+band-dependent structure, and that experiment has not been
+performed.</p>
+</section>
+<section id="the-joint-design-matrix">
+<span id="1452-the-joint-design-matrix"></span><h2>§1.4.5.2 The joint design matrix<a class="headerlink" href="#the-joint-design-matrix" title="Link to this heading">¶</a></h2>
+<p>The single-band fit at each iteration constructs the
+five-parameter design matrix</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{A}_5 = [\mathbf{1}, \sin\theta, \cos\theta, \sin 2\theta, \cos 2\theta] \in \mathbb{R}^{N \times 5}\]</div>
+</div>
+<p>with <span class="math notranslate nohighlight">\(N\)</span> sample points along the trial ellipse, and solves the
+linear system <span class="math notranslate nohighlight">\(\mathbf{A}_5\,\mathbf{x} = \mathbf{y}\)</span> for the
+parameter vector <span class="math notranslate nohighlight">\(\mathbf{x} = (I_0, A_1, B_1, A_2, B_2)\)</span>.</p>
+<p>The joint multi-band fit at each iteration constructs an extended
+matrix in which the per-band intensity column <span class="math notranslate nohighlight">\(\mathbf{1}\)</span> is
+replaced by <span class="math notranslate nohighlight">\(B\)</span> band-specific columns (each non-zero only on the
+<span class="math notranslate nohighlight">\(N\)</span> rows corresponding to that band), and the four geometry
+harmonic columns are vertically tiled across all bands:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\begin{split}\mathbf{A}_\mathrm{MB} = \left[\begin{array}{cccc|cccc}
+\mathbf{1} &amp; 0          &amp; \cdots &amp; 0          &amp; \sin\theta &amp; \cos\theta &amp; \sin 2\theta &amp; \cos 2\theta \\
+0          &amp; \mathbf{1} &amp; \cdots &amp; 0          &amp; \sin\theta &amp; \cos\theta &amp; \sin 2\theta &amp; \cos 2\theta \\
+\vdots     &amp; \vdots     &amp; \ddots &amp; \vdots     &amp; \vdots     &amp; \vdots     &amp; \vdots       &amp; \vdots       \\
+0          &amp; 0          &amp; \cdots &amp; \mathbf{1} &amp; \sin\theta &amp; \cos\theta &amp; \sin 2\theta &amp; \cos 2\theta
+\end{array}\right]
+\in \mathbb{R}^{B N \times (B + 4)}.\end{split}\]</div>
+</div>
+<p>The first <span class="math notranslate nohighlight">\(B\)</span> columns are <em>per-band intensity zero points</em>: column
+<span class="math notranslate nohighlight">\(b\)</span> has the value <span class="math notranslate nohighlight">\(1\)</span> on the <span class="math notranslate nohighlight">\(N\)</span> rows corresponding to band <span class="math notranslate nohighlight">\(b\)</span>
+and zero everywhere else. The last four columns are the <em>shared
+geometry harmonic terms</em>, repeated identically on every band’s
+<span class="math notranslate nohighlight">\(N\)</span>-row block. The full matrix has <span class="math notranslate nohighlight">\(B N\)</span> rows (one per sample
+point per band) and <span class="math notranslate nohighlight">\(B + 4\)</span> columns.</p>
+<p>The corresponding parameter vector is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{x}_\mathrm{MB} = (I_{0,1}, I_{0,2}, \ldots, I_{0,B}, A_1, B_1, A_2, B_2).\]</div>
+</div>
+<p>The first <span class="math notranslate nohighlight">\(B\)</span> components are the per-band intensity zero points;
+the last four are the shared geometry-mismatch harmonics. The
+geometry-update rule of §1.1 reads the four shared coefficients
+<span class="math notranslate nohighlight">\((A_1, B_1, A_2, B_2)\)</span> identically to the single-band case: the
+dominant amplitude
+<span class="math notranslate nohighlight">\(a_\max = \max(|A_1|, |B_1|, |A_2|, |B_2|)\)</span> selects which geometry
+coordinate to update, and the magnitude <span class="math notranslate nohighlight">\(a_\max\)</span> is converted to a
+geometry-update step via the local radial gradient. The per-band
+intensities are reported as the converged <span class="math notranslate nohighlight">\(I_{0,b}\)</span> values in the
+output dictionary.</p>
+<p>The shape of the joint system has two important properties. First,
+the per-band block-diagonal structure of the intensity columns
+makes the linear system <em>well-conditioned</em> even at large <span class="math notranslate nohighlight">\(B\)</span>: the
+diagonal blocks of <span class="math notranslate nohighlight">\(\mathbf{A}_\mathrm{MB}^\mathsf{T}
+\mathbf{A}_\mathrm{MB}\)</span> that couple the per-band intensities to the
+shared harmonics have rank <span class="math notranslate nohighlight">\(4\)</span> in the harmonic sub-block and rank
+<span class="math notranslate nohighlight">\(B\)</span> in the intensity sub-block, and the intensity–intensity cross
+terms vanish identically because the per-band intensity columns are
+mutually orthogonal by construction. (The intensity–harmonic cross
+terms vanish only for complete, uniformly sampled rings, where
+<span class="math notranslate nohighlight">\(\sum_j \sin n\theta_j = \sum_j \cos n\theta_j = 0\)</span>; on masked or
+loose-validity rings they are nonzero and the joint solve absorbs
+them.) The conditioning is therefore no worse
+than the single-band problem at large <span class="math notranslate nohighlight">\(B\)</span>. Second, the WLS weights
+of §1.4.2 extend transparently to the multi-band case: the weight
+matrix <span class="math notranslate nohighlight">\(\mathbf{W}_\mathrm{MB} = \mathrm{diag}(1/\sigma_{b,i}^2)\)</span>
+encodes the per-band per-pixel variances on the corresponding rows
+of the system, and the weighted normal equations are constructed
+through the same row-scaling pipeline as in single-band.</p>
+<p>With <span class="math notranslate nohighlight">\(B = 1\)</span> and <span class="math notranslate nohighlight">\(w_b = 1\)</span> the joint system reduces to the
+single-band five-parameter problem exactly, and the reduction is
+verified against the single-band solver rather than asserted.</p>
+<section id="what-the-shared-parameters-should-be-amplitudes-or-geometry-steps">
+<h3>What the shared parameters should be: amplitudes or geometry steps<a class="headerlink" href="#what-the-shared-parameters-should-be-amplitudes-or-geometry-steps" title="Link to this heading">¶</a></h3>
+<p>The system written above shares a harmonic <em>amplitude</em> across bands,
+and that turns out to be the wrong thing to share. A harmonic
+amplitude is not a geometric quantity: a common geometry error
+<span class="math notranslate nohighlight">\(\delta\)</span> — the same misplacement of the same ellipse, seen in every
+band — produces a ring harmonic whose amplitude in band <span class="math notranslate nohighlight">\(b\)</span> is
+<span class="math notranslate nohighlight">\(\delta \cdot (dI/da)_b\)</span>, proportional to <em>that band’s</em> radial
+gradient. Bands with different gradients therefore see the same
+geometric error at different amplitudes, and a model that forces one
+amplitude on all of them is misspecified whenever the gradients
+differ. What such a fit returns is <span class="math notranslate nohighlight">\(\delta\)</span> multiplied by a
+weight-averaged gradient, which then has to be divided back out by a
+separately pooled gradient before the geometry can be updated — two
+quantities that have no structural reason to agree.</p>
+<p>ISOSTER’s default therefore fits the geometry steps directly. Each
+band’s four shared columns are scaled by that band’s own gradient, so
+the model becomes</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[y_{b,i} = I_{0,b} + \left(\frac{dI}{da}\right)_b
+\left(D_1 \sin\theta_i + E_1 \cos\theta_i
+    + D_2 \sin 2\theta_i + E_2 \cos 2\theta_i\right),\]</div>
+</div>
+<p>and the four shared free parameters <span class="math notranslate nohighlight">\((D_1, E_1, D_2, E_2)\)</span> are the
+geometry steps themselves. The per-band intercept columns are never
+scaled — <span class="math notranslate nohighlight">\(I_{0,b}\)</span> remains an intensity. This is the
+<code class="docutils literal notranslate"><span class="pre">geometry_parameterized_solve</span></code> field, and it has been the default
+since 2026-08-15; setting it <code class="docutils literal notranslate"><span class="pre">False</span></code> recovers the shared-amplitude
+form above. Until 1.6.0 the first iteration of each isophote used the
+amplitude form too, having no previous-iteration gradient to scale
+with. On a clipped ring that shared raw amplitude leaked a bright
+band’s harmonics into a much fainter band’s intercept whenever that
+iteration was the one the ring reported (394 times the truth at a flux
+ratio of <span class="math notranslate nohighlight">\(10^6\)</span> in the U7 review’s test,
+<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u7/fix7_mb_last_ring_leak_before.log</span></code>).
+Since 1.6.0 each band’s gradient is measured on the ring’s starting
+ellipse before the loop, so every iteration solves in geometry steps
+and is ranked in the same units (<code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code>,
+“Geometry-parameterised solve”).</p>
+<p>The reparameterisation removes a defect rather than trading one off,
+in three separate ways:</p>
+<ul class="simple">
+<li><p><strong>The fitted step no longer depends on a separate gradient
+estimate.</strong> Under the amplitude form the recovered geometry step is
+correct only if the pooled gradient happens to reproduce the
+weight-average the solve implicitly performed; here the step is
+what the solve returns. ISOSTER still multiplies by a pooled
+gradient afterwards, but only to hand downstream consumers the
+units they expect, and the geometry update divides by the same
+number, so the round trip is exact by construction rather than by
+coincidence.</p></li>
+<li><p><strong>The effective per-band weight becomes minimum-variance.</strong> Under
+the amplitude form each band enters the geometry constraint with
+weight <span class="math notranslate nohighlight">\(w_b / \sigma_b^2\)</span>; under the geometry form it enters with
+<span class="math notranslate nohighlight">\(w_b (dI/da)_b^2 / \sigma_b^2\)</span>, which is the correct weighting for
+estimating a geometry step, because a band’s leverage on the
+geometry scales with its gradient. The difference is not academic:
+measured on HSC <span class="math notranslate nohighlight">\(g/r/i\)</span> imaging, the amplitude weighting was close
+to <em>inverted</em> against the bands’ actual information content, giving
+the <span class="math notranslate nohighlight">\(g\)</span> band 65% of the weight while it carried about 10% of the
+information. Against synthetic data with a known common geometry,
+the geometry form leaves the bias unchanged and cuts the scatter of
+the recovered geometry by roughly 25–30% wherever the two
+weightings disagree, and changes nothing where they agree. It also
+improves the OLS case, where the amplitude form weights every band
+equally regardless of how much geometric signal each carries.</p></li>
+<li><p><strong>The shared coefficients and the residual scatter end up in the
+same units</strong>, so the convergence comparison of a ring stops
+depending on any band’s arbitrary flux scale (with variance maps;
+the whole-fit caveat is in the introduction above).</p></li>
+</ul>
+<p>A band whose gradient is zero or unmeasurable contributes zero
+columns and therefore no geometry information, which is the correct
+behaviour rather than a special case: no measurable radial gradient
+means no geometric leverage.</p>
+<p>Downstream of the solve, ISOSTER converts the fitted steps back into
+amplitude-equivalent coefficients by multiplying the shared block by
+the same pooled gradient the geometry update will divide by, so the
+update recovers the fitted step exactly and every consumer — the
+dominant-amplitude selector, the convergence test, the covariance-
+based geometry errors, the higher-harmonic attachers — keeps working
+in the units it already expected. Only the <em>value</em> changes, and it
+now carries the minimum-variance band weighting.</p>
+<p>That conversion introduces one implementation invariant worth naming,
+because violating it is silent. Band <span class="math notranslate nohighlight">\(b\)</span>’s <em>fitted</em> amplitude is
+<span class="math notranslate nohighlight">\(\delta \cdot (dI/da)_b\)</span>, not <span class="math notranslate nohighlight">\(\delta \cdot \overline{dI/da}\)</span>, so
+anything that reconstructs the model for band <span class="math notranslate nohighlight">\(b\)</span> must apply the
+per-band factor <span class="math notranslate nohighlight">\((dI/da)_b / \overline{dI/da}\)</span>. That includes the
+per-band residuals, the convergence RMS built from them, the OLS
+error rescaling, and the harmonic subtraction that the shared and
+simultaneous higher-order modes perform. Omitting the factor leaves
+the geometry step itself exact while making every residual-derived
+quantity wrong, which is precisely the kind of error that survives a
+test suite aimed at the fitted parameters.</p>
+</section>
+<section id="pooling-the-gradient-with-the-weights-the-solve-used">
+<h3>Pooling the gradient with the weights the solve used<a class="headerlink" href="#pooling-the-gradient-with-the-weights-the-solve-used" title="Link to this heading">¶</a></h3>
+<p>The geometry update needs a single radial gradient, and the multi-band
+driver forms it by pooling the per-band gradients. The pooling weights
+must be the weights the harmonic solve actually applied, not the
+user-facing band weights. The joint solve weights every sample by
+<span class="math notranslate nohighlight">\(w_b / \sigma_{b,i}^2\)</span>, so band <span class="math notranslate nohighlight">\(b\)</span> contributes total weight</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[W_b = w_b \sum_{i} \frac{1}{\sigma_{b,i}^2},\]</div>
+</div>
+<p>and the shared fitted amplitude under the amplitude parameterisation
+is <span class="math notranslate nohighlight">\(\delta \sum_b W_b (dI/da)_b / \sum_b W_b\)</span>. Dividing that by a
+gradient pooled with the <em>same</em> <span class="math notranslate nohighlight">\(W_b\)</span> returns <span class="math notranslate nohighlight">\(\delta\)</span> exactly;
+pooling with the bare <span class="math notranslate nohighlight">\(w_b\)</span> does not, and the resulting error is not
+even one-signed — against a planted truth of <span class="math notranslate nohighlight">\(0.100\)</span>, two different
+band configurations recovered <span class="math notranslate nohighlight">\(0.180\)</span> and <span class="math notranslate nohighlight">\(0.045\)</span>. Under OLS there is
+no variance map, the solve weights by <span class="math notranslate nohighlight">\(w_b\)</span> alone, and <span class="math notranslate nohighlight">\(W_b\)</span> reduces
+to <span class="math notranslate nohighlight">\(w_b\)</span>. The variances used must also be the <em>post-clipping</em> arrays
+handed to the solve; taking them from the sampler’s unfiltered ring
+would put the pooled gradient and the fitted amplitude back on
+different sample sets, which is the class of error the whole
+construction exists to remove.</p>
+<p>One honest limitation. The exactly correct weight is
+<span class="math notranslate nohighlight">\(\sum_i w_b \sin^2\theta_i / \sigma_{b,i}^2\)</span>, which differs per
+harmonic once the variance varies <em>azimuthally within</em> a band, so no
+single scalar can be right for <span class="math notranslate nohighlight">\(A_1, B_1, A_2, B_2\)</span> simultaneously.
+<span class="math notranslate nohighlight">\(W_b\)</span> as defined above is exact for shared angular coverage with an
+azimuthally uniform variance inside each band — the common case,
+where bands differ in sky level but each band’s own ring is uniform —
+and an approximation otherwise. Under
+<code class="docutils literal notranslate"><span class="pre">harmonic_combination='ref'</span></code> the geometry is driven by one band, and
+the pooling collapses to a one-hot weight on that band, so the
+reference band’s own gradient is the one used.</p>
+</section>
+<section id="error-bars-of-the-joint-solve-1-6-0">
+<span id="error-bars-of-the-joint-solve-160"></span><h3>Error bars of the joint solve (1.6.0)<a class="headerlink" href="#error-bars-of-the-joint-solve-1-6-0" title="Link to this heading">¶</a></h3>
+<p>Until 1.6.0 the error bars of a joint fit came from one residual
+variance pooled over the bands and from the bare
+<span class="math notranslate nohighlight">\((\mathbf{A}^\top \mathbf{W} \mathbf{A})^{-1}\)</span>. A quiet band then
+reported a noisy band’s intensity error, loose validity without
+variance maps reported zero intensity errors, and multiplying every
+band weight by one factor shrank every error. The 1.6.0 error model
+has three parts; <code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code>, “Error model (1.6.0)”, gives
+the details and the noise-draw calibration.</p>
+<ul>
+<li><p><strong>Each band’s own noise.</strong> With a variance map a sample’s noise is
+its pixel variance. Without one it is its band’s own scatter about
+the band’s own harmonic fit (intercept, first and second harmonics,
+and the higher orders when the joint model carries them), floored at
+<code class="docutils literal notranslate"><span class="pre">sigma_bg**2</span></code> when that is set. Neither the joint residual nor a
+pooled variance is used: the joint residual of a quiet band holds
+the misfit of shared terms that a noisy band set.</p></li>
+<li><p><strong>The sandwich covariance.</strong> The covariance of the solved
+coefficients is</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[  \mathbf{C} = (\mathbf{A}^\top \mathbf{W} \mathbf{A})^{-1}\,
+  \mathbf{A}^\top \mathbf{W} \mathbf{S} \mathbf{W} \mathbf{A}\,
+  (\mathbf{A}^\top \mathbf{W} \mathbf{A})^{-1},\]</div>
+</div>
+<p>with <span class="math notranslate nohighlight">\(\mathbf{A}\)</span> the design matrix that was solved (shared columns
+scaled by each band’s gradient under the geometry-step form),
+<span class="math notranslate nohighlight">\(\mathbf{W}\)</span> the row weights the solve used and <span class="math notranslate nohighlight">\(\mathbf{S}\)</span> the
+noise of each row. It is right for any weights, and when
+<span class="math notranslate nohighlight">\(\mathbf{W}\)</span> is <span class="math notranslate nohighlight">\(\mathbf{S}^{-1}\)</span> times one factor (variance maps,
+equal band weights) it reduces to that factor times
+<span class="math notranslate nohighlight">\((\mathbf{A}^\top \mathbf{W} \mathbf{A})^{-1}\)</span>. Geometry errors come
+from its shared block, each co-fitted intercept’s error from its
+diagonal, and the <code class="docutils literal notranslate"><span class="pre">shared</span></code> and <code class="docutils literal notranslate"><span class="pre">simultaneous_*</span></code> harmonic errors from
+the covariance of their own solve; the default <code class="docutils literal notranslate"><span class="pre">independent</span></code>
+harmonics keep each band’s single-band errors.</p>
+</li>
+<li><p><strong>Relative band weights.</strong> <span class="math notranslate nohighlight">\(\mathbf{C}\)</span> does not change when every
+weight is multiplied by one factor. <code class="docutils literal notranslate"><span class="pre">band_weights</span></code> decide how the
+bands are combined, and so how large the combined error is, not the
+noise scale.</p></li>
+</ul>
+<p>One term is still missing. Like single-band <code class="docutils literal notranslate"><span class="pre">intens_err</span></code>, each
+<code class="docutils literal notranslate"><span class="pre">intens_err_&lt;b&gt;</span></code> treats the ellipse as known and leaves out the
+response of the band’s average to the refit of the shared geometry;
+there is no multi-band <code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> yet. The omission is
+worst for a quiet band fitted without variance maps next to a noisy
+one, because the shared geometry then follows the noisy band: in the
+U7 review’s test (isoster 1.6.0) band g scattered 17 times more than
+in a fit of g alone and reported an error 32 times too small, while
+with each band’s variance map it scattered as when fitted alone
+(<code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code>, limitation 15). Give variance maps when the
+bands’ noise levels differ widely.</p>
+</section>
+<section id="configuration-fields-that-reshape-the-solve">
+<h3>Configuration fields that reshape the solve<a class="headerlink" href="#configuration-fields-that-reshape-the-solve" title="Link to this heading">¶</a></h3>
+<p>Four configuration fields change either the design matrix or the
+weighting, and are worth naming together.
+<code class="docutils literal notranslate"><span class="pre">geometry_parameterized_solve</span></code> (default <code class="docutils literal notranslate"><span class="pre">True</span></code>) selects the
+geometry-step parameterisation described above over the
+shared-amplitude form. <code class="docutils literal notranslate"><span class="pre">harmonic_combination</span></code> selects how the
+harmonic information enters the geometry update: <code class="docutils literal notranslate"><span class="pre">'joint'</span></code> (default)
+solves the single combined system once per iteration, while <code class="docutils literal notranslate"><span class="pre">'ref'</span></code>
+drives the geometry from the reference band alone and treats the
+other bands as passive. <code class="docutils literal notranslate"><span class="pre">fit_per_band_intens_jointly</span></code> (default
+<code class="docutils literal notranslate"><span class="pre">True</span></code>) keeps the <span class="math notranslate nohighlight">\(B\)</span> per-band intercept columns inside the joint
+solve as shown; setting it <code class="docutils literal notranslate"><span class="pre">False</span></code> drops those columns, runs the
+geometric solve on mean-subtracted residuals, and computes each
+<code class="docutils literal notranslate"><span class="pre">intens_&lt;b&gt;</span></code> separately as that band’s own ring statistic. The two
+agree numerically on complete rings, where <span class="math notranslate nohighlight">\(\sin n\theta\)</span> and
+<span class="math notranslate nohighlight">\(\cos n\theta\)</span> are orthogonal to the constant column over
+<span class="math notranslate nohighlight">\([0, 2\pi]\)</span>; they differ on partial rings, where the joint solve
+absorbs the coupling between the intercept and the harmonic shape.
+The decoupled mode is also the only one that can host
+<code class="docutils literal notranslate"><span class="pre">integrator='median'</span></code>, since a median cannot ride inside a linear
+least-squares solve; the configuration validator rejects that
+combination outright rather than silently reporting a mean.
+Since 1.6.0 a ring whose shape is fully fixed (centre, ellipticity
+and PA, by the user or by the LSB lock) bypasses the joint intercepts:
+each band reports its own clipping and the average of its clipped
+samples, exactly what a single-band fit of that band reports on the
+same ellipse, and the amplitude form warns when the bands’ fluxes
+differ by more than a factor of 30 (since 1.7.0 the intensities are
+compared in each band’s noise units, a ratio of signal-to-noise).
+<code class="docutils literal notranslate"><span class="pre">band_weights</span></code> applies a per-band scalar weight <span class="math notranslate nohighlight">\(w_b\)</span> to each
+band’s row block of the normal equations (uniform by default), so
+a higher-<span class="math notranslate nohighlight">\(S/N\)</span> band can be given more influence over the shared
+geometry.</p>
+<p>A practical implementation note. The construction of
+<span class="math notranslate nohighlight">\(\mathbf{A}_\mathrm{MB}\)</span> for <span class="math notranslate nohighlight">\(B\)</span> in the typical survey range (3–6
+bands) and <span class="math notranslate nohighlight">\(N\)</span> in the typical isophote range (64–600 sample points)
+produces matrices with <span class="math notranslate nohighlight">\(B N\)</span> in the range <span class="math notranslate nohighlight">\(200\)</span>–<span class="math notranslate nohighlight">\(3600\)</span> — small
+enough that a vectorized NumPy construction is fast in absolute
+terms, but large enough that the per-iteration overhead would be
+noticeable without optimization. ISOSTER implements
+<span class="math notranslate nohighlight">\(\mathbf{A}_\mathrm{MB}\)</span> construction in a Numba-JIT inner kernel
+(<code class="docutils literal notranslate"><span class="pre">build_joint_design_matrix</span></code> in <code class="docutils literal notranslate"><span class="pre">isoster/multiband/numba_kernels_mb.py</span></code>)
+that fills the block structure directly without going through
+intermediate NumPy reshape operations. Since 1.5.1 the default
+joint fit goes further and runs each iteration (read, clipping,
+solve, scatter) as one compiled call, <code class="docutils literal notranslate"><span class="pre">joint_ring_iteration</span></code>
+(§1.3.2). Numba is a required dependency; the NumPy functions remain
+as the reference and as the path when Numba cannot be imported.</p>
+</section>
+</section>
+<section id="four-modes-for-higher-order-harmonics">
+<span id="1453-four-modes-for-higher-order-harmonics"></span><h2>§1.4.5.3 Four modes for higher-order harmonics<a class="headerlink" href="#four-modes-for-higher-order-harmonics" title="Link to this heading">¶</a></h2>
+<p>The single-band ISOFIT path of §1.4.1 has two configurable axes:
+<em>when</em> the higher-order harmonics are fit (inside the iteration
+loop vs. post-hoc on the converged geometry) and <em>which</em> design
+matrix is used (the 5-parameter geometry-only matrix vs. the
+extended matrix that includes higher orders). The multi-band path
+adds a third axis: <em>whether the higher-order harmonics are shared
+across bands</em> or fit independently per band.</p>
+<p>The Cartesian product of the three axes would have eight modes,
+but only four are scientifically distinct and operationally
+supported. They are exposed through the <code class="docutils literal notranslate"><span class="pre">multiband_higher_harmonics</span></code>
+configuration field:</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">'independent'</span></code> (default).</strong> Higher-order harmonics are fit
+per-band post-hoc. After the iteration loop converges on the
+shared geometry, ISOSTER performs <span class="math notranslate nohighlight">\(B\)</span> separate post-hoc fits, one
+per band, each using the standard single-band higher-order
+harmonic procedure. The resulting coefficient set is
+<span class="math notranslate nohighlight">\((A_{n,b}, B_{n,b})\)</span> for each order <span class="math notranslate nohighlight">\(n \in \{n_1, \ldots, n_L\}\)</span>
+and each band <span class="math notranslate nohighlight">\(b\)</span>. This is the right default for color-gradient
+science because the per-band higher harmonics are genuinely
+different physical quantities — a <span class="math notranslate nohighlight">\(g\)</span>-band spiral arm may be
+absent in <span class="math notranslate nohighlight">\(i\)</span>-band, a dust lane may produce different fourth-order
+coefficients in different bands, an AGN’s color excess affects
+only specific bands. Reporting band-distinct coefficients is the
+correct generalization of the single-band default to the
+multi-band case.</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">'shared'</span></code>.</strong> A single post-hoc joint fit over all bands is
+performed after convergence, on a residual design matrix that
+contains only the higher-order harmonic columns; the geometric
+<span class="math notranslate nohighlight">\((A_1, B_1, A_2, B_2)\)</span> and the per-band intercepts <span class="math notranslate nohighlight">\(I_{0,b}\)</span> stay
+frozen at their converged values, and the residuals subtract that
+frozen geometric model band by band.</p>
+<p>What the mode shares is a <em>shape</em>, not a raw amplitude, and the
+distinction is the same one that drove the geometry parameterisation
+of §1.4.5.2. A common dimensionless shape deviation produces a raw
+amplitude <span class="math notranslate nohighlight">\(A_n^\mathrm{raw} = -a_n \cdot a \cdot
+(dI/da)_b\)</span> in band <span class="math notranslate nohighlight">\(b\)</span> — again proportional to that band’s gradient.
+Writing one identical raw value into every band therefore cannot
+represent one shared shape once the gradients differ, and because the
+Bender normalization of §1.4.5.5 divides by each band’s own gradient,
+such a fit reports normalized amplitudes that are band-dependent
+<em>and</em> dependent on the bands’ arbitrary flux units. ISOSTER
+consequently scales each band’s higher-order columns by
+<span class="math notranslate nohighlight">\(-a\,(dI/da)_b\)</span>, so the fitted coefficient <em>is</em> the dimensionless
+Bender-normalized amplitude, and converts back to each band’s own raw
+units when writing Schema 1. The per-band raw columns then
+legitimately differ — that is what one shared shape looks like in raw
+units — and the invariant to check is that they all <em>normalize</em> to a
+single value. That check is exact when the rows carry the gradient the
+fit divided by, <code class="docutils literal notranslate"><span class="pre">grad_harmonic_&lt;b&gt;</span></code>, which is stored only with
+<code class="docutils literal notranslate"><span class="pre">debug=True</span></code>; without it the plotting helper falls back to a finite
+difference of <code class="docutils literal notranslate"><span class="pre">intens_&lt;b&gt;</span></code> against <code class="docutils literal notranslate"><span class="pre">sma</span></code>, and the curves part at the
+ends of the profile (a planted <span class="math notranslate nohighlight">\(0.02\)</span> plots as <span class="math notranslate nohighlight">\(0.0172\)</span> and <span class="math notranslate nohighlight">\(0.0162\)</span>
+on the last ring of a two-band mock, against <span class="math notranslate nohighlight">\(0.0200\)</span> to <span class="math notranslate nohighlight">\(0.0201\)</span> with
+<code class="docutils literal notranslate"><span class="pre">debug=True</span></code>; <code class="docutils literal notranslate"><span class="pre">outputs/benchmark_prepaper_fixes/u6/shared_plot_norm.log</span></code>,
+isoster 1.6.0).</p>
+<p>The improvement is measurable on a planted shape of <span class="math notranslate nohighlight">\(0.02\)</span> in two
+bands, rescaling one band’s arbitrary flux units:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>band units</p></th>
+<th class="head"><p>reported normalized <span class="math notranslate nohighlight">\(a_4\)</span>, band <span class="math notranslate nohighlight">\(g\)</span></p></th>
+<th class="head"><p>band <span class="math notranslate nohighlight">\(r\)</span></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>original</p></td>
+<td><p>0.02000</p></td>
+<td><p>0.02000</p></td>
+</tr>
+<tr class="row-odd"><td><p>band <span class="math notranslate nohighlight">\(r\)</span> × 10</p></td>
+<td><p>0.11000</p></td>
+<td><p>0.01100</p></td>
+</tr>
+<tr class="row-even"><td><p>band <span class="math notranslate nohighlight">\(r\)</span> × 0.1</p></td>
+<td><p>0.01100</p></td>
+<td><p>0.11000</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Under the shape parameterisation both bands report <span class="math notranslate nohighlight">\(0.02000\)</span> at every
+rescaling. The mode is the right choice when the user <em>assumes</em> the
+higher-order shape parameters are band-independent — typical of
+kinematic-isophote analyses where the shape is set by the stellar
+orbital structure rather than by the photometric distribution.</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">'simultaneous_in_loop'</span></code>.</strong> The full multi-band ISOFIT analogue
+of §1.4.1’s <code class="docutils literal notranslate"><span class="pre">isofit_mode='in_loop'</span></code>. Inside every iteration of the
+geometry fit, the design matrix is extended from <span class="math notranslate nohighlight">\((B N) \times (B + 4)\)</span>
+to <span class="math notranslate nohighlight">\((B N) \times (B + 4 + 2L)\)</span> by appending the <span class="math notranslate nohighlight">\(2L\)</span> shared higher-
+harmonic columns at the right. The joint solve absorbs the
+cross-correlations between geometry harmonics and higher-order
+harmonics throughout the iteration. This is the most aggressive
+multi-band variant and the most computationally expensive; it is
+aimed at galaxies with strong non-elliptical isophotal structure
+where the higher harmonics interact with the geometry update.</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">'simultaneous_original'</span></code>.</strong> The Ciambur (2015) original
+variant. The iteration loop uses the standard <span class="math notranslate nohighlight">\((B N) \times (B + 4)\)</span>
+design matrix; after convergence, the wider <span class="math notranslate nohighlight">\((B N) \times (B + 4 + 2L)\)</span>
+matrix is solved once. The geometry that the iteration converges to
+is identical to the <code class="docutils literal notranslate"><span class="pre">'independent'</span></code> and <code class="docutils literal notranslate"><span class="pre">'shared'</span></code> modes (since the
+inside-loop solve is the same); only the higher-order coefficients
+reported are different — they come from the post-convergence joint
+solve rather than from per-band post-hoc fits or the <code class="docutils literal notranslate"><span class="pre">'shared'</span></code>
+post-hoc residual fit.</p>
+<p><strong>Both <code class="docutils literal notranslate"><span class="pre">simultaneous_*</span></code> modes remain experimental</strong>, for two
+independent reasons. The first is inherited: the single-band
+equivalent (<code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code>) has shown benchmark
+regressions, and it is not established that the joint constraint
+rescues it. The second is specific to multi-band and follows directly
+from the <code class="docutils literal notranslate"><span class="pre">'shared'</span></code> discussion above — these two modes fit <em>one
+amplitude</em> for every band, so what they share is an intensity
+residual, not a shape. (In 1.6.0 it was in raw flux units and stored
+identically in every band; since 1.7.0 it is in each band’s noise
+units and stored as the amplitude times each band’s noise scale, so
+the raw columns differ between bands, but it is still a residual.)
+They therefore no longer agree with
+<code class="docutils literal notranslate"><span class="pre">'shared'</span></code> column by column, and their raw coefficients do not
+normalize to a common value once the per-band gradients differ.
+Repairing them is entangled with the geometry rescale of §1.4.5.2 and
+has been deferred; both emit a warning at configuration time, and
+<code class="docutils literal notranslate"><span class="pre">'shared'</span></code> is the lower-risk choice for anyone who wants cross-band
+coupling of the higher orders. The default <code class="docutils literal notranslate"><span class="pre">'independent'</span></code> mode is
+unaffected by all of this: it fits each band separately from that
+band’s own gradient and was always self-consistent.</p>
+<p>The four modes share a single output schema. Whichever mode is
+selected, the output isophote dictionary carries per-band columns
+named <code class="docutils literal notranslate"><span class="pre">a&lt;n&gt;_&lt;b&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">b&lt;n&gt;_&lt;b&gt;</span></code> for each band <span class="math notranslate nohighlight">\(b\)</span> and order <span class="math notranslate nohighlight">\(n\)</span>,
+with <code class="docutils literal notranslate"><span class="pre">a&lt;n&gt;_err_&lt;b&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">b&lt;n&gt;_err_&lt;b&gt;</span></code> companions. The columns are
+not, however, in the same <em>units</em> in every mode, and this is the one
+place where a shared schema hides a real difference that consumers
+must respect. Under <code class="docutils literal notranslate"><span class="pre">'independent'</span></code> the stored values are already
+Bender-normalized, because the per-band post-hoc path uses the
+single-band deviation solver, which normalizes at fit time. Under
+<code class="docutils literal notranslate"><span class="pre">'shared'</span></code> and the two <code class="docutils literal notranslate"><span class="pre">'simultaneous_*'</span></code> modes the stored values are
+<em>raw</em>, and the normalization of §1.4.5.5 is applied at plotting time.
+The distinction is carried explicitly in the output as the
+<code class="docutils literal notranslate"><span class="pre">harmonics_shared</span></code> flag, and ISOSTER’s own plotting code reads that
+flag to decide whether to normalize. A consumer that normalizes
+<code class="docutils literal notranslate"><span class="pre">'independent'</span></code> output a second time will produce silently wrong
+curves, which is why the flag is part of the result dictionary rather
+than something to be inferred from the mode name. Three further
+points follow from it. Multi-band forced photometry always measures
+per-band, already-normalized harmonics, so it returns
+<code class="docutils literal notranslate"><span class="pre">harmonics_shared=False</span></code> whatever mode is configured. The multi-band
+QA figure draws its residual models without harmonics when
+<code class="docutils literal notranslate"><span class="pre">harmonics_shared</span></code> is true, because the model renderer expects
+normalized amplitudes and cannot draw raw ones; otherwise it passes
+the harmonic errors on so the renderer’s signal-to-noise cut applies.
+And since 1.5.0 the multi-band fitter applies the single-band 1.2.0
+rule (§1.4.6.1): a ring whose stop code is not 0 or 2, or whose pooled
+gradient’s relative error exceeds <code class="docutils literal notranslate"><span class="pre">maxgerr</span></code>, stores zero harmonics;
+under <code class="docutils literal notranslate"><span class="pre">'independent'</span></code> each band must also pass the test with its own
+gradient, so only the band that fails it loses its harmonics. (Before
+1.5.0 multi-band harmonics on such rings were stored as fitted.)</p>
+<p>Under <code class="docutils literal notranslate"><span class="pre">'shared'</span></code> the per-band raw columns differ from one another by
+each band’s <span class="math notranslate nohighlight">\(-a\,(dI/da)_b\)</span> factor; under <code class="docutils literal notranslate"><span class="pre">'simultaneous_*'</span></code> they
+differ only by each band’s noise scale <span class="math notranslate nohighlight">\(s_b\)</span> (1.7.0; identical with
+<code class="docutils literal notranslate"><span class="pre">band_noise_normalization=False</span></code>); under <code class="docutils literal notranslate"><span class="pre">'independent'</span></code> they are
+per-band fits.
+Only in the first and third cases do the normalized curves carry the
+intended meaning.</p>
+</section>
+<section id="loose-validity-for-per-band-masking">
+<span id="1454-loose-validity-for-per-band-masking"></span><h2>§1.4.5.4 Loose validity for per-band masking<a class="headerlink" href="#loose-validity-for-per-band-masking" title="Link to this heading">¶</a></h2>
+<p>The joint design matrix construction of §1.4.5.2 assumes that all
+<span class="math notranslate nohighlight">\(B\)</span> bands have the same <em>validity</em> at every sample point — that
+is, that a sample point either has valid (unmasked) pixels in
+every band or is excluded from all bands. This is the
+<em>rectangular validity</em> layout, and it is the right default for
+co-aligned, same-grid imaging where the per-pixel masks are
+typically also same-grid and band-independent.</p>
+<p>Survey pipelines occasionally violate this assumption. A defect
+mask in one band that does not appear in the others, a cosmic-ray
+hit on one frame that was rejected only in one band’s coaddition,
+a band-specific bad-column flag — all of these produce per-band
+validity that varies across bands. The naive rectangular treatment
+would either propagate the mask to all bands (losing information
+in the unaffected bands) or ignore the mask in some bands (using
+known-bad data).</p>
+<p>ISOSTER’s <em>loose validity</em> mode (<code class="docutils literal notranslate"><span class="pre">loose_validity=True</span></code> in
+<code class="docutils literal notranslate"><span class="pre">IsosterConfigMB</span></code>) handles this by replacing the rectangular
+<span class="math notranslate nohighlight">\((B, N)\)</span> validity layout with a jagged per-band layout. Each band
+maintains its own list of valid sample points, and the joint
+design matrix is constructed band-by-band with each band’s row
+block sized to that band’s actual valid count <span class="math notranslate nohighlight">\(N_b\)</span>:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\mathbf{A}_\mathrm{MB}^\mathrm{loose} \in \mathbb{R}^{\sum_b N_b \times (B + 4)}.\]</div>
+</div>
+<p>A second JIT-compiled kernel (<code class="docutils literal notranslate"><span class="pre">build_joint_design_matrix_jagged</span></code> in
+the same module) handles this jagged construction with NumPy
+fallback. The shared geometry harmonics on each band’s row block
+are evaluated at that band’s surviving <span class="math notranslate nohighlight">\(\theta\)</span> values, and the
+WLS weights are constructed on the same jagged layout from the
+per-band variance maps. Since 1.5.3 the whole loose-validity iteration
+(each band’s read and clipping, the band-drop test, this solve and the
+residual scatters) also runs as one compiled routine
+(<code class="docutils literal notranslate"><span class="pre">joint_ring_iteration_loose</span></code>), which solves the same normal equations
+with its sums in another order.</p>
+<p>A small number of caveats apply to the loose-validity path. First,
+the loose-validity construction is meaningful only when the
+band-to-band validity disagreement is <em>sparse</em>: a band that has
+lost most of its samples contributes little to the joint geometry
+constraint, and the user should consider whether that band should
+participate in the joint fit at all. The configuration fields
+<code class="docutils literal notranslate"><span class="pre">loose_validity_min_per_band_count</span></code> (default 6 samples, mirroring the
+five-parameter minimum plus one sample of slack) and
+<code class="docutils literal notranslate"><span class="pre">loose_validity_min_per_band_frac</span></code> (default <span class="math notranslate nohighlight">\(0.2\)</span> of the sampled
+count) set the minimum participation below which a band is dropped
+from the joint solve at that isophote. A dropped band’s <code class="docutils literal notranslate"><span class="pre">intens_&lt;b&gt;</span></code>
+and harmonic columns are reported as <code class="docutils literal notranslate"><span class="pre">NaN</span></code> — an explicit “not
+measured here”, distinguishable from a measured zero — while the
+surviving bands still constrain the shared geometry. The isophote as
+a whole is failed only when fewer than two bands survive. For the
+same reason, <code class="docutils literal notranslate"><span class="pre">loose_validity=True</span></code> is rejected at configuration time
+when only one band is supplied: per-band validity has no meaning when
+bands cannot disagree, and every isophote would otherwise fail.
+Second, the loose-validity weight normalization through the
+<code class="docutils literal notranslate"><span class="pre">loose_validity_band_normalization</span></code> field controls whether bands
+with smaller <span class="math notranslate nohighlight">\(N_b\)</span> are reweighted to contribute equally to the
+joint geometry constraint, or whether they are left to contribute
+proportionally to their surviving sample count. The default is the
+proportional weighting, which is the right choice for typical
+band-asymmetric masking; the alternative (<code class="docutils literal notranslate"><span class="pre">'per_band_count'</span></code>)
+row-scales each band’s block by <span class="math notranslate nohighlight">\(\sqrt{1/N_b}\)</span> so that a
+user-specified <code class="docutils literal notranslate"><span class="pre">band_weights</span></code> keeps its intended meaning even when
+masking has left the bands with very different sample counts.</p>
+<p><strong>Status.</strong> Loose validity is correct end to end and covered by tests
+— the forced-photometry path honours it, the joint gradient is
+sampled in the same validity mode the solve uses, and coupled
+intercepts keep their joint covariance — but it is <em>not</em> the default.
+Turning it on changes every result on data with per-band masks, so
+the switch is deliberately left to the user. The reason to consider
+it is quantitative: on the HSC demonstration data, the shared-validity
+AND routinely discards 18–27% of otherwise usable samples, and at one
+radius it discarded all of them. That is the cost of the rectangular
+layout, paid on data where only one band was actually affected.</p>
+</section>
+<section id="per-band-bender-normalization">
+<span id="1455-per-band-bender-normalization"></span><h2>§1.4.5.5 Per-band Bender normalization<a class="headerlink" href="#per-band-bender-normalization" title="Link to this heading">¶</a></h2>
+<p>The normalized higher-harmonic coefficient
+<span class="math notranslate nohighlight">\(a_n = A_n^\mathrm{raw} / (a\,\lvert dI/da\rvert)\)</span> — the Bender form
+<span class="math notranslate nohighlight">\(-A_n^\mathrm{raw}/(a\,dI/da)\)</span> wherever the gradient is negative — is the
+implementation-independent quantity that quantifies the isophotal
+shape deviation; it is the form in which higher-order coefficients
+are reported in the isophote-analysis literature. The
+normalization factor <span class="math notranslate nohighlight">\(1 / (a \cdot dI/da)\)</span> converts the raw
+coefficient (which has intensity units that scale with the galaxy
+profile) into a dimensionless shape parameter that is comparable
+across SMAs and across galaxies.</p>
+<p>In the multi-band fit the question arises of <em>which</em> gradient to use
+in the normalization, because the per-band gradients <span class="math notranslate nohighlight">\((dI/da)_b\)</span> are
+different by construction — the per-band intensity profiles differ,
+which is the whole reason for fitting multiple bands. ISOSTER’s
+convention is that the normalization is <strong>always evaluated per band</strong>,
+with that band’s own gradient:</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[a_{n,b} = -\,\frac{A_{n,b}^\mathrm{raw}}{a \cdot (dI/da)_b}
+\qquad\text{(plot-time, multi-band raw paths).}\]</div>
+</div>
+<p>This is the <em>signed</em> form, applied by <code class="docutils literal notranslate"><span class="pre">_normalize_harmonic_for_plot</span></code> to the
+<code class="docutils literal notranslate"><span class="pre">shared</span></code> and <code class="docutils literal notranslate"><span class="pre">simultaneous_*</span></code> paths, whose stored columns are raw. It is not
+the expression used by <code class="docutils literal notranslate"><span class="pre">compute_deviations</span></code>, which normalizes at fit time with
+the absolute gradient, <span class="math notranslate nohighlight">\(a_n = A_n^\mathrm{raw} / (a\,\lvert dI/da\rvert)\)</span>;
+the two agree wherever the gradient is negative.</p>
+<p>This is the right convention because the <em>meaning</em> of the normalized
+amplitude in band <span class="math notranslate nohighlight">\(b\)</span> is a fractional <strong>radial</strong> displacement — how far
+the isophote is pushed in or out relative to its own semi-major axis —
+measured through band <span class="math notranslate nohighlight">\(b\)</span>’s own gradient. It is not a fractional
+intensity deviation, though the two are easy to confuse: dividing an
+intensity residual by the local gradient is precisely what converts it
+from a brightness into a displacement.</p>
+<p>The convention has a consequence that is easy to state and was easy
+to get wrong: it fixes what “shared” has to mean. If a mode intends
+to share a shape across bands, then dividing each band’s stored raw
+value by that band’s own gradient must return the <em>same</em> number in
+every band. The only way to arrange that is for the shared quantity
+to be the normalized coefficient itself, with the raw per-band values
+reconstructed from it — which is what §1.4.5.3 describes for
+<code class="docutils literal notranslate"><span class="pre">'shared'</span></code>. The converse arrangement, storing one identical raw value
+in every band, fails the test: dividing one number by <span class="math notranslate nohighlight">\(B\)</span> different
+gradients gives <span class="math notranslate nohighlight">\(B\)</span> different normalized amplitudes, so the reported
+“shared” shape becomes a function of the bands’ arbitrary flux units.
+The two <code class="docutils literal notranslate"><span class="pre">simultaneous_*</span></code> modes still work that way and are flagged
+accordingly.</p>
+<p>For the default <code class="docutils literal notranslate"><span class="pre">'independent'</span></code> mode the question does not arise: each
+band’s coefficients are fit from that band’s own samples and gradient,
+and are stored already normalized.</p>
+<p>Where the normalization is <em>applied</em> depends on the storage path, and
+it is worth being exact because two of the three consumers do nothing at
+all. <code class="docutils literal notranslate"><span class="pre">_normalize_harmonic_for_plot</span></code> in <code class="docutils literal notranslate"><span class="pre">isoster/_shared.py</span></code> is called
+<strong>only</strong> by the multi-band plotter, and only when the result’s
+<code class="docutils literal notranslate"><span class="pre">harmonics_shared</span></code> flag says the stored values are raw. The single-band
+plotter does not call it — its values were normalized at fit time — and
+neither does the audit framework in
+<code class="docutils literal notranslate"><span class="pre">benchmarks/exhausted/analysis/scenario_summary.py</span></code>, which consumes the
+stored columns directly. The rule is normalize exactly once, wherever
+that has not already happened. This consistency is essential for
+reproducibility: a published <span class="math notranslate nohighlight">\(a_n\)</span> value from an
+ISOSTER-fit galaxy can be recomputed from the saved isophote
+dictionary plus a single band-identifier label.</p>
+</section>
+<section id="output-schema-and-serialization">
+<span id="1456-output-schema-and-serialization"></span><h2>§1.4.5.6 Output schema and serialization<a class="headerlink" href="#output-schema-and-serialization" title="Link to this heading">¶</a></h2>
+<p>The multi-band output dictionary mirrors the single-band structure
+with additions. Alongside the <code class="docutils literal notranslate"><span class="pre">isophotes</span></code> key (a list of per-SMA
+dictionaries) and the resolved <code class="docutils literal notranslate"><span class="pre">IsosterConfigMB</span></code>, the top level
+records everything a consumer needs to interpret the per-band columns
+without re-reading the configuration: the ordered <code class="docutils literal notranslate"><span class="pre">bands</span></code> list, the
+<code class="docutils literal notranslate"><span class="pre">reference_band</span></code>, the resolved <code class="docutils literal notranslate"><span class="pre">band_weights</span></code>, the <code class="docutils literal notranslate"><span class="pre">variance_mode</span></code>
+(<code class="docutils literal notranslate"><span class="pre">'wls'</span></code> or <code class="docutils literal notranslate"><span class="pre">'ols'</span></code>), the <code class="docutils literal notranslate"><span class="pre">harmonic_combination</span></code>, the
+<code class="docutils literal notranslate"><span class="pre">multiband_higher_harmonics</span></code> mode with its <code class="docutils literal notranslate"><span class="pre">harmonic_orders</span></code>, the
+<code class="docutils literal notranslate"><span class="pre">loose_validity</span></code> and <code class="docutils literal notranslate"><span class="pre">fit_per_band_intens_jointly</span></code> switches, and the
+<code class="docutils literal notranslate"><span class="pre">harmonics_shared</span></code> boolean of §1.4.5.3. Each per-SMA dictionary
+carries:</p>
+<ul class="simple">
+<li><p>The single shared geometry block: <code class="docutils literal notranslate"><span class="pre">sma</span></code>, <code class="docutils literal notranslate"><span class="pre">x0</span></code>, <code class="docutils literal notranslate"><span class="pre">y0</span></code>, <code class="docutils literal notranslate"><span class="pre">eps</span></code>, <code class="docutils literal notranslate"><span class="pre">pa</span></code>
+and their <code class="docutils literal notranslate"><span class="pre">_err</span></code> companions; the stop code; the iteration count;
+the joint <code class="docutils literal notranslate"><span class="pre">rms</span></code>; the thin-ring flag <code class="docutils literal notranslate"><span class="pre">minor_axis_below_one_pixel</span></code>
+(1.6.0); and the shared sample-count diagnostics <code class="docutils literal notranslate"><span class="pre">ndata</span></code>
+and <code class="docutils literal notranslate"><span class="pre">nflag</span></code>. Under shared validity those two are the ring’s kept
+and sigma-clipped counts; under loose validity, where the bands no
+longer share a sample set, they are sums over bands.</p></li>
+<li><p>Per-band intensity blocks: <code class="docutils literal notranslate"><span class="pre">intens_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">intens_err_&lt;b&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">rms_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">n_valid_&lt;b&gt;</span></code> — that band’s own surviving-sample count
+after sigma clipping, which equals the shared <code class="docutils literal notranslate"><span class="pre">ndata</span></code> under shared
+validity and diverges from it under loose validity — and
+<code class="docutils literal notranslate"><span class="pre">usable_fraction_&lt;b&gt;</span></code> (1.6.0), that count over the ring’s
+<span class="math notranslate nohighlight">\(\max(64, \lfloor 2\pi a \rfloor)\)</span> sample positions. Multi-band has no
+<code class="docutils literal notranslate"><span class="pre">intens_err_with_geometry</span></code> column yet (1.6.0;
+<code class="docutils literal notranslate"><span class="pre">docs/10-multiband.md</span></code>).</p></li>
+<li><p>Per-band higher-harmonic blocks: <code class="docutils literal notranslate"><span class="pre">a&lt;n&gt;_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">b&lt;n&gt;_&lt;b&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">a&lt;n&gt;_err_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">b&lt;n&gt;_err_&lt;b&gt;</span></code> for each order
+<span class="math notranslate nohighlight">\(n \in\)</span> <code class="docutils literal notranslate"><span class="pre">harmonic_orders</span></code> and each band <span class="math notranslate nohighlight">\(b\)</span> — the multi-band
+Schema 1 layout. As §1.4.5.3 sets out, these are raw amplitudes
+under <code class="docutils literal notranslate"><span class="pre">'shared'</span></code> and the <code class="docutils literal notranslate"><span class="pre">'simultaneous_*'</span></code> modes and already
+Bender-normalized under <code class="docutils literal notranslate"><span class="pre">'independent'</span></code>; <code class="docutils literal notranslate"><span class="pre">harmonics_shared</span></code>
+distinguishes the two cases. The column <em>names</em> are the same in
+all modes.</p></li>
+<li><p>Optional per-band curve-of-growth columns (<code class="docutils literal notranslate"><span class="pre">cog_&lt;b&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">cog_annulus_&lt;b&gt;</span></code>, and <code class="docutils literal notranslate"><span class="pre">flag_cog_interpolated_&lt;b&gt;</span></code>, set where an
+empty ring’s intensity was interpolated, 1.6.0) with shared
+<code class="docutils literal notranslate"><span class="pre">area_annulus</span></code> and crossing flags, when <code class="docutils literal notranslate"><span class="pre">compute_cog=True</span></code>. As in single-band, <code class="docutils literal notranslate"><span class="pre">area_annulus</span></code> is the
+area a ring adds beyond the largest ellipse inside it (never
+negative), and <code class="docutils literal notranslate"><span class="pre">flag_cross</span></code> is the geometric test of §1.2.</p></li>
+<li><p>Optional per-band gradient diagnostics (<code class="docutils literal notranslate"><span class="pre">grad_&lt;b&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">grad_error_&lt;b&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">grad_r_error_&lt;b&gt;</span></code>, and <code class="docutils literal notranslate"><span class="pre">grad_harmonic_&lt;b&gt;</span></code>, the
+centred gradient that normalizes the harmonics, 1.5.0) when
+<code class="docutils literal notranslate"><span class="pre">debug=True</span></code>.</p></li>
+</ul>
+<p>Note the suffix ordering: the band identifier always comes <em>last</em>, so
+an error column is <code class="docutils literal notranslate"><span class="pre">intens_err_g</span></code>, not <code class="docutils literal notranslate"><span class="pre">intens_g_err</span></code>. The rule makes
+a band’s columns share a common suffix, which is what lets a consumer
+select one band’s block with a single string match.</p>
+<p>Two serialization paths are provided. The <code class="docutils literal notranslate"><span class="pre">isophote_results_mb_to_asdf</span></code>
+writer is the recommended path for multi-band output because ASDF
+natively supports nested dicts and the per-band column proliferation
+is more readable in ASDF’s tree structure than as FITS BinTable
+columns. A FITS path through <code class="docutils literal notranslate"><span class="pre">isophote_results_mb_to_fits</span></code> is also
+available; it produces a four-HDU file (primary, <code class="docutils literal notranslate"><span class="pre">ISOPHOTES</span></code>,
+<code class="docutils literal notranslate"><span class="pre">CONFIG</span></code>, <code class="docutils literal notranslate"><span class="pre">META</span></code>) analogous to the single-band layout, with the
+per-band columns flattened into the <code class="docutils literal notranslate"><span class="pre">ISOPHOTES</span></code> BinTable, the
+multi-band identifiers in the primary header, and the remaining
+top-level result keys preserved as JSON rows in <code class="docutils literal notranslate"><span class="pre">META</span></code> so they
+survive the round trip. Both writers live in
+<code class="docutils literal notranslate"><span class="pre">isoster/multiband/utils_mb.py</span></code> and share a common helper layer with
+the single-band serializers in <code class="docutils literal notranslate"><span class="pre">isoster/_shared.py</span></code>, ensuring that the
+configuration round-trip property of §1.3.4 — the saved <code class="docutils literal notranslate"><span class="pre">CONFIG</span></code>
+block recording every resolved field, so the settings need not be
+supplied out of band — applies to multi-band fits as well, with the
+same scope: the file records the configuration, not the images,
+software version or numerical environment.</p>
+</section>
+<section id="parallel-multi-band-command-line-interface">
+<span id="1457-parallel-multi-band-command-line-interface"></span><h2>§1.4.5.7 Parallel multi-band command-line interface<a class="headerlink" href="#parallel-multi-band-command-line-interface" title="Link to this heading">¶</a></h2>
+<p>The single-band CLI <code class="docutils literal notranslate"><span class="pre">isoster</span></code> and the multi-band CLI <code class="docutils literal notranslate"><span class="pre">isoster-mb</span></code>
+are <em>parallel</em>: they share no Python implementation, by design. The
+multi-band CLI is defined in <code class="docutils literal notranslate"><span class="pre">isoster/multiband/cli_mb.py</span></code> and is
+exposed as the entry point <code class="docutils literal notranslate"><span class="pre">isoster-mb</span></code> in <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code>. The
+isolation is deliberate. Multi-band fitting carries operational
+risks — per-band mask asymmetry, missing variance maps in some
+bands, alignment failures — that have no counterpart in single-band,
+and a shared CLI implementation would have required threading
+multi-band-specific error handling and validation through the
+single-band code path. The parallel CLI keeps each path’s failure
+modes localized to its own implementation.</p>
+<p>A typical invocation looks like:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>isoster-mb<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>image_g.fits<span class="w"> </span>image_r.fits<span class="w"> </span>image_i.fits<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--variance-maps<span class="w"> </span>variance_g.fits<span class="w"> </span>variance_r.fits<span class="w"> </span>variance_i.fits<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--mask<span class="w">    </span>mask.fits<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--bands<span class="w"> </span>g<span class="w"> </span>r<span class="w"> </span>i<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--config<span class="w"> </span>config.yaml<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--output<span class="w"> </span>galaxy_mb.asdf
+</pre></div>
+</div>
+<p>The CLI takes <span class="math notranslate nohighlight">\(B\)</span> co-aligned science images as positional
+arguments, optionally <span class="math notranslate nohighlight">\(B\)</span> corresponding variance maps via
+<code class="docutils literal notranslate"><span class="pre">--variance-maps</span></code> (each with the same shape as its science image),
+an optional single shared mask via <code class="docutils literal notranslate"><span class="pre">--mask</span></code> (or <span class="math notranslate nohighlight">\(B\)</span> per-band masks
+via <code class="docutils literal notranslate"><span class="pre">--masks</span></code> for the loose-validity path), and an
+<code class="docutils literal notranslate"><span class="pre">IsosterConfigMB</span></code> in YAML form. The output format follows the
+file extension: <code class="docutils literal notranslate"><span class="pre">.fits</span></code> (the default name is <code class="docutils literal notranslate"><span class="pre">isophotes_mb.fits</span></code>)
+and <code class="docutils literal notranslate"><span class="pre">.asdf</span></code> use the multi-band schema writers, as in the example
+above; any other extension writes the isophote table only. The CLI prints a banner on each
+invocation (suppressible with a flag) warning that the multi-band
+API and output schema may still change between releases — a
+statement about interface stability, not about the correctness of
+the fit; see the maturity note in §1.4.5.8.</p>
+</section>
+<section id="caveats-and-design-choices-worth-flagging">
+<span id="1458-caveats-and-design-choices-worth-flagging"></span><h2>§1.4.5.8 Caveats and design choices worth flagging<a class="headerlink" href="#caveats-and-design-choices-worth-flagging" title="Link to this heading">¶</a></h2>
+<p><strong>Maturity, stated precisely.</strong> The default multi-band configuration
+— shared validity, joint per-band intercepts, the
+geometry-parameterised solve, and <code class="docutils literal notranslate"><span class="pre">'independent'</span></code> higher harmonics, in
+either OLS or WLS — is supported rather than experimental. Three
+qualifications attach to that, and they are of three different kinds,
+which the previous phrasing ran together.</p>
+<p><em>One mode is known to be wrong for its stated purpose.</em> The two
+<code class="docutils literal notranslate"><span class="pre">'simultaneous_*'</span></code> higher-harmonic modes (§1.4.5.3) share a raw
+residual rather than a shape, and carry a warning for that reason
+among others.</p>
+<p><em>One correct feature is not the default.</em> <code class="docutils literal notranslate"><span class="pre">loose_validity=True</span></code>
+(§1.4.5.4) is correct and tested end to end; it is off by default
+because turning it on changes every result on data with per-band
+masks, which is a decision for the user rather than a defect in the
+mode.</p>
+<p><em>One dimension is under-evidenced rather than unsupported.</em> The
+five-band case exercises no different code path from the three-band
+case, but at the time of writing it has synthetic coverage only,
+because the five-band
+real-data cutouts were not available on the development machine.
+Real-data validation is otherwise concentrated on a small number of
+targets. Drawing the line here rather than labelling the whole feature
+“experimental” is the honest description: the parts that are exercised
+are exercised hard, and the parts that are not are named.</p>
+<p>Six further caveats apply to the joint fit itself:</p>
+<p><strong>Bands must be co-aligned on the same pixel grid.</strong> The joint
+design matrix assumes a single <span class="math notranslate nohighlight">\(\theta\)</span>-parametrization that maps
+to identical <span class="math notranslate nohighlight">\((x, y)\)</span> pixel coordinates across all bands. If the
+bands have different WCS, the caller must resample to a common
+grid before the call; the driver itself performs a shape-based
+validation only, so WCS-level alignment is the caller’s
+responsibility.</p>
+<p><strong>The shared geometry is the <em>same</em> geometry, not an <em>average</em>
+geometry.</strong> The joint fit converges on one set of geometric
+parameters per SMA, chosen to minimize the joint residual across
+bands. This is not a per-band geometry averaged across bands. A
+galaxy with truly band-distinct geometries (e.g. an AGN with
+position-angle differences between optical and infrared bands)
+will produce a joint-fit geometry that is some compromise of the
+per-band geometries, weighted by the per-band <span class="math notranslate nohighlight">\(S/N\)</span>. For such
+galaxies, the user should consider whether single-band independent
+fits or a more sophisticated multi-component model is the
+appropriate analysis.</p>
+<p><strong>The <code class="docutils literal notranslate"><span class="pre">'shared'</span></code> and <code class="docutils literal notranslate"><span class="pre">'simultaneous_*'</span></code> modes assume band-independent
+isophotal shape.</strong> As above for the geometry, the modes that couple
+higher-order harmonics across bands are correct only when the
+shape deviations are actually band-independent. The default
+<code class="docutils literal notranslate"><span class="pre">'independent'</span></code> mode is the safe choice when this assumption is
+not verified.</p>
+<p><strong>Per-band gradients enter the default solve as scale factors.</strong> The
+geometry parameterisation of §1.4.5.2 scales each band’s shared
+columns by that band’s radial gradient, taken from the previous
+iteration (for the first iteration, measured on the ring’s starting
+ellipse, since 1.6.0) and refreshed as the fit proceeds. These are
+slowly varying nuisance quantities, not fitted parameters. The practical consequence is that a band whose
+gradient is unmeasurable — deep in the noise, or on a ring where the
+profile is locally flat — silently contributes no geometric
+information at that isophote. That is the correct behaviour, but it
+means the effective number of bands constraining the geometry can be
+smaller than <span class="math notranslate nohighlight">\(B\)</span> in the outskirts, which is worth knowing when
+interpreting the geometry errors there.</p>
+<p><strong>The loose-validity path is a generalization that has its own
+risks.</strong> As discussed in §1.4.5.4, very sparse per-band validity
+weakens the joint geometry constraint from the affected band. The
+caller should set the <code class="docutils literal notranslate"><span class="pre">loose_validity_min_per_band_*</span></code> thresholds
+to enforce a sensible minimum participation per band.</p>
+<p><strong>Computational cost grows close to linearly with <span class="math notranslate nohighlight">\(B\)</span>.</strong> Each
+iteration of the default fit is one compiled call that reads and fits
+the ring in all bands at once (since 1.5.1); its work is proportional
+to <span class="math notranslate nohighlight">\(B\)</span> apart from one small solve for the <span class="math notranslate nohighlight">\(B + 4\)</span> unknowns. Timed on
+the whole default fit up to 24 bands, each doubling of <span class="math notranslate nohighlight">\(B\)</span> a little
+less than doubles the time, and per band a joint fit costs less than a
+single-band fit, because the bands share one sequence of rings,
+iterations and geometry updates (§1.6.5). For <span class="math notranslate nohighlight">\(B \le 6\)</span> (the typical
+survey case) the joint fit therefore costs a small multiple of one
+single-band fit, and for <span class="math notranslate nohighlight">\(B\)</span> in the tens of bands (the eventual
+narrowband-survey case) a cost roughly proportional to <span class="math notranslate nohighlight">\(B\)</span>. The
+settings that do not run the compiled iteration (decoupled intercepts,
+which the median integrator requires, and an environment without
+Numba) solve a dense system whose cost grows faster than linearly with
+<span class="math notranslate nohighlight">\(B\)</span>; they have not been timed against <span class="math notranslate nohighlight">\(B\)</span>. An earlier version of this
+paragraph, based on timing that dense solve on its own, said the cost
+grew faster than linearly for the default fit too.</p>
+<p>§1.4.5.9, a proposed demonstration on a galaxy with band-dependent
+morphology, has not been performed; its specification is kept with the
+paper material (<code class="docutils literal notranslate"><span class="pre">docs/publication/manuscript-only/section-1.4.5-multiband.md</span></code>)
+and is not published here, which is why the numbering skips it.</p>
+</section>
+<section id="when-the-joint-fit-matters-a-signal-to-noise-dependence">
+<span id="14510-when-the-joint-fit-matters-a-signal-to-noise-dependence"></span><h2>§1.4.5.10 When the joint fit matters: a signal-to-noise dependence<a class="headerlink" href="#when-the-joint-fit-matters-a-signal-to-noise-dependence" title="Link to this heading">¶</a></h2>
+<p>No experiment has yet been run on a mock with genuinely
+band-dependent morphology, so nothing so far establishes how the
+three workflows compare in that regime. What <em>has</em> been measured is
+a different
+and more tractable question: with the geometry genuinely common
+across bands, how much does fitting it jointly improve the recovered
+colour profile? The answer is a strong function of
+signal-to-noise, and it is the quantitative result this section
+rests on.</p>
+<p>The test galaxy is constructed so that both the geometry and the
+color profile are analytic. Every band shares one geometry
+(<span class="math notranslate nohighlight">\(x_0, y_0, \varepsilon, \mathrm{PA}\)</span>) by construction, and the
+color gradient is produced by giving each band its own effective
+radius, so the bands differ in radial profile and in radial
+gradient while the isophote <em>shape</em> is identical. Per-band noise
+follows measured HSC <span class="math notranslate nohighlight">\(g/r/i\)</span> sky variances. The joint free fit is
+compared against the pre-multi-band workflow — fit each band
+independently, then difference the resulting profiles — by the RMS
+error of the recovered <span class="math notranslate nohighlight">\(g-i\)</span> profile against the analytic truth,
+over independent noise realisations.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>S/N per pixel at the outer radius</p></th>
+<th class="head"><p>joint RMS (mag)</p></th>
+<th class="head"><p>independent RMS (mag)</p></th>
+<th class="head"><p>ratio</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>81.9</p></td>
+<td><p>0.00149</p></td>
+<td><p>0.00167</p></td>
+<td><p>0.896</p></td>
+</tr>
+<tr class="row-odd"><td><p>8.2</p></td>
+<td><p>0.00236</p></td>
+<td><p>0.00477</p></td>
+<td><p><strong>0.494</strong></p></td>
+</tr>
+<tr class="row-even"><td><p>2.7</p></td>
+<td><p>0.00635</p></td>
+<td><p>0.01213</p></td>
+<td><p><strong>0.523</strong></p></td>
+</tr>
+<tr class="row-odd"><td><p>1.4</p></td>
+<td><p>0.01149</p></td>
+<td><p>0.02174</p></td>
+<td><p><strong>0.529</strong></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The joint fit roughly <strong>halves</strong> the color-profile error once the
+outer isophotes fall below <span class="math notranslate nohighlight">\(\mathrm{S/N} \sim 10\)</span>, and buys almost
+nothing above <span class="math notranslate nohighlight">\(\mathrm{S/N} \sim 50\)</span>.</p>
+<p>This shape is the expected one, and stating it is more useful than
+quoting a single ratio. At high signal-to-noise every band already
+constrains its own geometry well, the independently fitted
+geometries agree, and a shared geometry has nothing left to
+contribute. At low signal-to-noise the per-band geometries scatter,
+and a color formed by differencing them mixes the real color
+gradient with a spurious geometry mismatch that the joint
+constraint removes. Low signal-to-noise is precisely the regime
+where color profiles are scientifically interesting and
+observationally hard — the outskirts of galaxies, low-surface-
+brightness structure, and the faint end of any survey — so the
+regime where the method helps is the regime where it is needed.</p>
+<p>It also bounds the claim honestly. A reader fitting high-S/N
+imaging of a bright galaxy should not expect the joint fit to
+change their color profile, and should choose it for the
+consistency of the shared aperture rather than for precision.</p>
+<p>Reproduced by <code class="docutils literal notranslate"><span class="pre">examples/example_color_gradient/run_color_gradient_demo.py</span></code>.
+The table has no archived numeric record: the script prints it and
+saves only a figure. The values above were recorded in August 2026,
+before the default ring read became cubic (1.1.0), and have not been
+re-measured since; re-run the script before quoting them.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="1.4.6-diagnostics-qa.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="1.4.4-batch-robustness.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">§1.4.4 Robustness primitives for batch and survey pipelines</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">§1.4.5 Multi-band joint free fit</a><ul>
+<li><a class="reference internal" href="#what-each-multi-band-workflow-actually-measures">§1.4.5.1 What each multi-band workflow actually measures</a></li>
+<li><a class="reference internal" href="#the-joint-design-matrix">§1.4.5.2 The joint design matrix</a><ul>
+<li><a class="reference internal" href="#what-the-shared-parameters-should-be-amplitudes-or-geometry-steps">What the shared parameters should be: amplitudes or geometry steps</a></li>
+<li><a class="reference internal" href="#pooling-the-gradient-with-the-weights-the-solve-used">Pooling the gradient with the weights the solve used</a></li>
+<li><a class="reference internal" href="#error-bars-of-the-joint-solve-1-6-0">Error bars of the joint solve (1.6.0)</a></li>
+<li><a class="reference internal" href="#configuration-fields-that-reshape-the-solve">Configuration fields that reshape the solve</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#four-modes-for-higher-order-harmonics">§1.4.5.3 Four modes for higher-order harmonics</a></li>
+<li><a class="reference internal" href="#loose-validity-for-per-band-masking">§1.4.5.4 Loose validity for per-band masking</a></li>
+<li><a class="reference internal" href="#per-band-bender-normalization">§1.4.5.5 Per-band Bender normalization</a></li>
+<li><a class="reference internal" href="#output-schema-and-serialization">§1.4.5.6 Output schema and serialization</a></li>
+<li><a class="reference internal" href="#parallel-multi-band-command-line-interface">§1.4.5.7 Parallel multi-band command-line interface</a></li>
+<li><a class="reference internal" href="#caveats-and-design-choices-worth-flagging">§1.4.5.8 Caveats and design choices worth flagging</a></li>
+<li><a class="reference internal" href="#when-the-joint-fit-matters-a-signal-to-noise-dependence">§1.4.5.10 When the joint fit matters: a signal-to-noise dependence</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="../_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="../_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>

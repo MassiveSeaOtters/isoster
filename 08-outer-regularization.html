@@ -1,0 +1,1568 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Exhausted Benchmark Campaign" href="09-exhausted-benchmark.html"><link rel="prev" title="LSB Regime Features: Design and Implementation" href="07-lsb-features.html">
+        <link rel="prefetch" href="_static/isoster_logo.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>Outer Regularization: Noise-Scaled Step Damping - isoster 1.7.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    <link rel="stylesheet" type="text/css" href="_static/note_style.css?v=7f88613c" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --font-stack: "Source Sans 3", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-stack--monospace: "Source Code Pro", "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  --color-brand-primary: #236b69;
+  --color-brand-content: #236b69;
+  --color-background-primary: #fafaf8;
+  --color-background-secondary: #f0f1ee;
+  --color-foreground-primary: #262d31;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #83b5b2;
+  --color-brand-content: #83b5b2;
+  --color-background-primary: #171b20;
+  --color-background-secondary: #1d2329;
+  --color-foreground-primary: #dce1e5;
+  --color-foreground-secondary: #b0bac2;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+<script>
+  let initial_theme = "dark";
+  try {
+    const saved_theme = localStorage.getItem("theme");
+    if (["light", "dark", "auto"].includes(saved_theme)) {
+      initial_theme = saved_theme;
+    }
+  } catch {}
+  document.body.dataset.theme = initial_theme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    initial_theme === "auto" ? "light dark" : initial_theme;
+</script>
+
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">isoster 1.7.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="_static/isoster_logo.svg" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">isoster 1.7.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="SPEC.html">Specification</a></li>
+<li class="toctree-l1"><a class="reference internal" href="01-user-guide.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="02-configuration-reference.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="03-algorithm.html">Algorithm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="04-architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="05-testing.html">Testing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="06-qa-functions.html">QA functions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="07-lsb-features.html">LSB features</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Outer regularization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="09-exhausted-benchmark.html">Exhausted benchmark</a></li>
+<li class="toctree-l1"><a class="reference internal" href="10-multiband.html">Multi-band</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Technical chapter</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.0-overview.html">§1. ISOSTER: design, performance, and features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.1-algorithmic-foundation.html">§1.1 Algorithmic foundation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.2-implementation-overview.html">§1.2 Implementation overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.3-why-fast.html">§1.3 Why ISOSTER is fast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.1-eccentric-anomaly-isofit.html">§1.4.1 Eccentric-anomaly sampling and ISOFIT-style joint harmonics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.2-variance-aware-fitting.html">§1.4.2 Variance-aware fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.3-lsb-outskirts.html">§1.4.3 Low-surface-brightness outskirt strategy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.4-batch-robustness.html">§1.4.4 Robustness primitives for batch and survey pipelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.5-multiband.html">§1.4.5 Multi-band joint free fit</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.4.6-diagnostics-qa.html">§1.4.6 Diagnostics, QA, and reproducibility infrastructure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.5-comparison.html">§1.5 Comparison to existing tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="technical/1.6-limitations-roadmap.html">§1.6 Limitations and roadmap</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Visual references</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="reference/algorithm-walkthrough.html">Algorithm walkthrough</a></li>
+<li class="toctree-l1"><a class="reference internal" href="reference/configuration-decision-tree.html">Configuration decision tree</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section class="tex2jax_ignore mathjax_ignore" id="outer-regularization-noise-scaled-step-damping">
+<h1>Outer Regularization: Noise-Scaled Step Damping<a class="headerlink" href="#outer-regularization-noise-scaled-step-damping" title="Link to this heading">¶</a></h1>
+<p>This page is the full reference for the outer regularization
+(<code class="docutils literal notranslate"><span class="pre">use_outer_center_regularization</span></code>). It describes the rule used since
+version 1.3.0. The rule of 1.2.x and earlier was replaced; see
+<a class="reference internal" href="#the-flaw-of-the-rule-used-up-to-1-2-4">section 2</a> for why and
+<a class="reference internal" href="#migrating-from-1-2-x">section 9</a> for what to change in an old
+configuration.</p>
+<p>In one sentence: on every outward ring, each change of the centre, the
+ellipticity and the position angle is shrunk by an amount that depends
+on how well that ring’s own data can measure the parameter. A bright
+ring moves freely. A ring lost in the noise stays close to the ring
+before it.</p>
+<p>The feature is off by default. Fits that do not switch it on are
+unchanged.</p>
+<section id="motivation-geometry-that-wanders-in-the-faint-outskirts">
+<span id="1-motivation-geometry-that-wanders-in-the-faint-outskirts"></span><h2>1. Motivation: geometry that wanders in the faint outskirts<a class="headerlink" href="#motivation-geometry-that-wanders-in-the-faint-outskirts" title="Link to this heading">¶</a></h2>
+<p>An isophote fit adjusts the ellipse of each ring (centre <code class="docutils literal notranslate"><span class="pre">x0,</span> <span class="pre">y0</span></code>,
+ellipticity <code class="docutils literal notranslate"><span class="pre">eps</span></code>, position angle <code class="docutils literal notranslate"><span class="pre">pa</span></code>) until the first and second
+harmonics of the intensity around the ring vanish. Each harmonic
+amplitude is turned into a geometry step by dividing by the radial
+intensity gradient.</p>
+<p>In the faint outskirts both ingredients fail together. The harmonic
+amplitudes are mostly noise, and the gradient is small, so a noise
+fluctuation is turned into a large step. The result is a geometry
+profile that wanders: the centre drifts by many pixels, and the
+ellipticity and position angle jump from ring to ring by amounts no
+real galaxy shows. The fit already has two guards (a step reduction
+when the gradient itself is noisy, and a hard cap on each step,
+<code class="docutils literal notranslate"><span class="pre">clip_max_shift</span></code>, <code class="docutils literal notranslate"><span class="pre">clip_max_pa</span></code>, <code class="docutils literal notranslate"><span class="pre">clip_max_eps</span></code>), but neither asks the
+key question: <em>can this ring measure this parameter at all?</em></p>
+<p>The outer regularization asks that question directly, for each
+parameter and each ring.</p>
+<p>Two other tools address the same region in a different way and are
+often the better choice (see <a class="reference internal" href="#limitations">section 7</a>):</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">fix_center</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_eps</span></code>, <code class="docutils literal notranslate"><span class="pre">fix_pa</span></code> hold a parameter fixed for the
+whole fit.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">lsb_auto_lock</span></code> (the automatic LSB lock, <code class="docutils literal notranslate"><span class="pre">docs/07-lsb-features.md</span></code>)
+freezes the whole geometry once the gradient becomes unreliable.</p></li>
+</ul>
+<p>The outer regularization never freezes anything. It only slows the
+geometry down where the data are weak.</p>
+</section>
+<section id="the-flaw-of-the-rule-used-up-to-1-2-4">
+<span id="2-the-flaw-of-the-rule-used-up-to-124"></span><h2>2. The flaw of the rule used up to 1.2.4<a class="headerlink" href="#the-flaw-of-the-rule-used-up-to-1-2-4" title="Link to this heading">¶</a></h2>
+<p>Up to 1.2.4 each step was multiplied by <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">-</span> <span class="pre">alpha</span></code> with</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">alpha</span> <span class="o">=</span> <span class="k">lambda</span> <span class="o">*</span> <span class="n">w</span> <span class="o">*</span> <span class="n">c</span><span class="o">^</span><span class="mi">2</span> <span class="o">/</span> <span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="k">lambda</span> <span class="o">*</span> <span class="n">w</span> <span class="o">*</span> <span class="n">c</span><span class="o">^</span><span class="mi">2</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>where <code class="docutils literal notranslate"><span class="pre">c</span></code> is the factor that turns a harmonic amplitude into a geometry
+step. That factor is proportional to 1 / gradient, in the flux units of
+the image. The product <code class="docutils literal notranslate"><span class="pre">lambda</span> <span class="pre">*</span> <span class="pre">w</span> <span class="pre">*</span> <span class="pre">c^2</span></code> therefore carried units of
+1 / flux². The same <code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span></code> damped harder on an image
+stored in small flux units than on the same image stored in large ones.</p>
+<p>Measured consequences (design study of 2026-12-01, run at experiment
+commit <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>, where the 1.2.4 rule was kept behind a switch; see
+the status note at the top of <a class="reference internal" href="#evidence">section 6</a>):</p>
+<ul class="simple">
+<li><p><strong>Mock image.</strong> On an exponential mock, multiplying the image by 1000
+moved the fitted centre by 0.20 px with the feature on. With the
+feature off the fit does not move: the largest change of any
+geometry value is 5.7e-14 on 1.7.0 (<a class="reference internal" href="#the-fit-does-not-change-when-the-image-is-rescaled">section 6.1</a>).</p></li>
+<li><p><strong>Real data.</strong> On SGA-2020 galaxies (Legacy Survey images, in
+nanomaggies) the default setting froze the geometry far inside the
+onset radius. The model image built from the regularized fit matched
+the data worse than the free fit’s in the inner zone on 98 % of 200
+galaxies.</p></li>
+</ul>
+<p>Two further parts of the old design had problems of their own:</p>
+<ul class="simple">
+<li><p><strong>A pull toward a fixed inner reference</strong> (<code class="docutils literal notranslate"><span class="pre">outer_reg_mode=&quot;solver&quot;</span></code>).
+The fit built one reference geometry from the inner rings and pulled
+every outer ring toward it. Real galaxies change ellipticity and
+position angle with radius, and one fixed reference contradicts that.
+On mocks with a known answer the pull made the ellipticity errors of
+the faint zone 1.7 to 3.6 times those of the free fit, and in no zone
+and no variant tried were they smaller than the free fit’s
+(experiment commit <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>;
+<a class="reference internal" href="#mocks-with-a-known-answer">section 6.2</a>).</p></li>
+<li><p><strong>A penalty in the choice of the recorded iteration.</strong> Among the
+iterations of a ring, the fit recorded the one that scored best, and
+the score included the squared distance from the same inner
+reference. This is the same pull by another route, and it added a
+quantity in px² or rad² to a quantity in flux units. With it, the
+ellipticity errors in the faint zone were 1.21 times the free fit’s;
+without it, 0.80 (both at experiment commit <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>).</p></li>
+</ul>
+<p>All three were removed in 1.3.0. What remains is a step damping that
+compares two numbers in the same units.</p>
+</section>
+<section id="the-rule">
+<span id="3-the-rule"></span><h2>3. The rule<a class="headerlink" href="#the-rule" title="Link to this heading">¶</a></h2>
+<p>On every iteration of an outward ring (the first ring at <code class="docutils literal notranslate"><span class="pre">sma0</span></code> and all
+rings beyond it), for each free parameter <span class="math notranslate nohighlight">\(p\)</span> (centre, <code class="docutils literal notranslate"><span class="pre">eps</span></code>, <code class="docutils literal notranslate"><span class="pre">pa</span></code>):</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\sigma_p = |c_p| \, \sigma_{\rm amp}\]</div>
+</div>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[s_p = \frac{\sigma_p}{\tau_p}\]</div>
+</div>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\alpha_p = \frac{\lambda \, s_p^2}{1 + \lambda \, s_p^2}\]</div>
+</div>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\Delta p = (1 - \alpha_p) \, \Delta p_{\rm free}
+= \frac{\Delta p_{\rm free}}{1 + \lambda \, s_p^2}\]</div>
+</div>
+<p>The symbols:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>symbol</p></th>
+<th class="head"><p>meaning</p></th>
+<th class="head"><p>units</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(\sigma_{\rm amp}\)</span></p></td>
+<td><p>1-sigma error of a geometry harmonic amplitude on this ring: the square root of the mean of the four variances of the first- and second-harmonic amplitudes</p></td>
+<td><p>image flux</p></td>
+</tr>
+<tr class="row-odd"><td><p><span class="math notranslate nohighlight">\(c_p\)</span></p></td>
+<td><p>the factor that turns a harmonic amplitude into a step of parameter <span class="math notranslate nohighlight">\(p\)</span> (it contains 1 / gradient)</p></td>
+<td><p>px / flux for the centre, 1 / flux for <code class="docutils literal notranslate"><span class="pre">eps</span></code>, rad / flux for <code class="docutils literal notranslate"><span class="pre">pa</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(\sigma_p\)</span></p></td>
+<td><p>1-sigma uncertainty of parameter <span class="math notranslate nohighlight">\(p\)</span> on this ring</p></td>
+<td><p>px, dimensionless, rad</p></td>
+</tr>
+<tr class="row-odd"><td><p><span class="math notranslate nohighlight">\(\tau_p\)</span></p></td>
+<td><p>tolerance of parameter <span class="math notranslate nohighlight">\(p\)</span> (<code class="docutils literal notranslate"><span class="pre">outer_reg_tolerance</span></code>): the change the data must be able to detect before the ring moves freely. For the centre it is a fraction of the semi-major axis, multiplied by the semi-major axis. An infinite tolerance gives <span class="math notranslate nohighlight">\(s_p = 0\)</span> and leaves the parameter undamped</p></td>
+<td><p>px, dimensionless, rad</p></td>
+</tr>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(s_p\)</span></p></td>
+<td><p>uncertainty in units of the tolerance</p></td>
+<td><p>none</p></td>
+</tr>
+<tr class="row-odd"><td><p><span class="math notranslate nohighlight">\(\lambda\)</span></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span></code>, optionally multiplied by a ramp in radius (<a class="reference internal" href="#why-noise-scaling-replaces-the-onset-radius">section 4</a>)</p></td>
+<td><p>none</p></td>
+</tr>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(\Delta p_{\rm free}\)</span></p></td>
+<td><p>the step the fit would take without the feature</p></td>
+<td><p>px, dimensionless, rad</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The step factors <span class="math notranslate nohighlight">\(c_p\)</span> are the standard ones of the method, with <span class="math notranslate nohighlight">\(g\)</span> the
+radial intensity gradient and <span class="math notranslate nohighlight">\(a\)</span> the semi-major axis:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>parameter</p></th>
+<th class="head"><p><span class="math notranslate nohighlight">\(c_p\)</span></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>centre, along the minor axis</p></td>
+<td><p><span class="math notranslate nohighlight">\((1 - \epsilon) / g\)</span></p></td>
+</tr>
+<tr class="row-odd"><td><p>centre, along the major axis</p></td>
+<td><p><span class="math notranslate nohighlight">\(1 / g\)</span></p></td>
+</tr>
+<tr class="row-even"><td><p>ellipticity</p></td>
+<td><p><span class="math notranslate nohighlight">\(2 (1 - \epsilon) / (a \, g)\)</span></p></td>
+</tr>
+<tr class="row-odd"><td><p>position angle</p></td>
+<td><p><span class="math notranslate nohighlight">\(2 (1 - \epsilon) / \left(a \, g \, [(1 - \epsilon)^2 - 1]\right)\)</span></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Where the amplitude noise comes from.</strong> With a variance map (weighted
+fit) <span class="math notranslate nohighlight">\(\sigma_{\rm amp}\)</span> is read from the exact covariance matrix of the
+harmonic fit. Without one (ordinary least squares) it is the same
+matrix scaled by the scatter of the ring about its fitted harmonic
+model.</p>
+<p><strong>Why the fit no longer depends on the flux units.</strong> Multiply the image
+by a constant <span class="math notranslate nohighlight">\(k\)</span>. The amplitude noise grows by <span class="math notranslate nohighlight">\(k\)</span> and the gradient
+grows by <span class="math notranslate nohighlight">\(k\)</span>, so <span class="math notranslate nohighlight">\(c_p\)</span> shrinks by <span class="math notranslate nohighlight">\(k\)</span> and <span class="math notranslate nohighlight">\(\sigma_p\)</span> does not change.
+The tolerance has no flux units. Every quantity in <span class="math notranslate nohighlight">\(\alpha_p\)</span> is a
+ratio of two numbers in the same units.</p>
+<p><strong>How to read the numbers.</strong> The step is multiplied by
+<span class="math notranslate nohighlight">\(1 / (1 + \lambda s_p^2)\)</span>:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head text-right"><p><span class="math notranslate nohighlight">\(s_p\)</span> (uncertainty / tolerance)</p></th>
+<th class="head text-right"><p>step factor, strength 3</p></th>
+<th class="head text-right"><p>step factor, strength 10</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td class="text-right"><p>0.1</p></td>
+<td class="text-right"><p>0.97</p></td>
+<td class="text-right"><p>0.91</p></td>
+</tr>
+<tr class="row-odd"><td class="text-right"><p>0.3</p></td>
+<td class="text-right"><p>0.79</p></td>
+<td class="text-right"><p>0.53</p></td>
+</tr>
+<tr class="row-even"><td class="text-right"><p>1</p></td>
+<td class="text-right"><p>0.25</p></td>
+<td class="text-right"><p>0.09</p></td>
+</tr>
+<tr class="row-odd"><td class="text-right"><p>3</p></td>
+<td class="text-right"><p>0.04</p></td>
+<td class="text-right"><p>0.01</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A ring that measures a parameter ten times better than the tolerance is
+almost untouched. A ring whose uncertainty equals the tolerance has
+that step cut to a quarter at the default strength. The transition
+follows the noise of the data, ring by ring and parameter by parameter.</p>
+<p><strong>Order of operations.</strong> The damping acts on the step after the usual
+<code class="docutils literal notranslate"><span class="pre">geometry_damping</span></code> factor and the reduction for a noisy gradient, and
+before the hard caps (<code class="docutils literal notranslate"><span class="pre">clip_max_*</span></code>). It acts on outward rings only;
+inward rings are never damped. Both ways of updating the geometry
+(<code class="docutils literal notranslate"><span class="pre">geometry_update_mode=&quot;largest&quot;</span></code> and <code class="docutils literal notranslate"><span class="pre">&quot;simultaneous&quot;</span></code>) use it.</p>
+<p><strong>How a damped ring ends.</strong> A damped ring often does not bring its
+harmonic amplitudes under the usual convergence threshold, because it
+is not allowed to chase them. Switching the feature on therefore also
+switches on <code class="docutils literal notranslate"><span class="pre">geometry_convergence=True</span></code>: a ring is accepted once its
+geometry has stopped changing. A <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> says so when
+<code class="docutils literal notranslate"><span class="pre">geometry_convergence</span></code> was left at <code class="docutils literal notranslate"><span class="pre">False</span></code>; set it to <code class="docutils literal notranslate"><span class="pre">True</span></code> yourself
+to silence the warning.</p>
+</section>
+<section id="why-noise-scaling-replaces-the-onset-radius">
+<span id="4-why-noise-scaling-replaces-the-onset-radius"></span><h2>4. Why noise scaling replaces the onset radius<a class="headerlink" href="#why-noise-scaling-replaces-the-onset-radius" title="Link to this heading">¶</a></h2>
+<p>The old rule needed a radius at which to switch on
+(<code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span></code>, default 50 px), because nothing else protected
+the bright inner rings. That radius was in pixels and was tuned on one
+survey. It sat inside the body of a typical nearby galaxy.</p>
+<p>In the new rule the noise does this job. A bright ring has a small
+<span class="math notranslate nohighlight">\(\sigma_p\)</span>, so <span class="math notranslate nohighlight">\(s_p \ll 1\)</span> and the step is free at any radius. No
+radius has to be chosen, and the default is
+<code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span> <span class="pre">=</span> <span class="pre">None</span></code>.</p>
+<p>The measurements support this. A rule that is independent of the flux
+units but blind to the noise (the “radius” rule of
+<a class="reference internal" href="#comparison-with-a-rule-that-ignores-the-noise">section 6.3</a>)
+cannot tell a bright ring from a faint one. A strength that helps its
+faint zone damages its bright zone unless a fixed onset radius protects
+it. The noise rule does no harm in the bright zone at any strength from
+3 to 30 without an onset (its ellipticity and position-angle errors stay
+within 1.00 to 1.01 of the free fit’s on the S4G mocks).</p>
+<p>The onset is still available as an option. When
+<code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span></code> is set, the strength is multiplied by</p>
+<div class="math-wrapper docutils container">
+<div class="math notranslate nohighlight">
+\[\frac{1}{1 + \exp\left(-(a - a_{\rm onset}) / a_{\rm width}\right)}\]</div>
+</div>
+<p>with <span class="math notranslate nohighlight">\(a_{\rm width}\)</span> = <code class="docutils literal notranslate"><span class="pre">outer_reg_sma_width</span></code> (default
+0.4 × onset). Use it only when you want the inner rings to be exactly
+those of the free fit.</p>
+</section>
+<section id="configuration">
+<span id="5-configuration"></span><h2>5. Configuration<a class="headerlink" href="#configuration" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>field</p></th>
+<th class="head"><p>default</p></th>
+<th class="head"><p>meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">use_outer_center_regularization</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p>Switch the feature on. The name is historical; the centre, <code class="docutils literal notranslate"><span class="pre">eps</span></code> and <code class="docutils literal notranslate"><span class="pre">pa</span></code> are all damped.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">3.0</span></code></p></td>
+<td><p><span class="math notranslate nohighlight">\(\lambda\)</span> in <a class="reference internal" href="#the-rule">section 3</a>. <code class="docutils literal notranslate"><span class="pre">10</span></code> is the stronger setting. <code class="docutils literal notranslate"><span class="pre">0</span></code> damps nothing.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_tolerance</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;center&quot;:</span> <span class="pre">0.05,</span> <span class="pre">&quot;eps&quot;:</span> <span class="pre">0.05,</span> <span class="pre">&quot;pa&quot;:</span> <span class="pre">0.1}</span></code></p></td>
+<td><p><span class="math notranslate nohighlight">\(\tau_p\)</span>: <code class="docutils literal notranslate"><span class="pre">center</span></code> as a fraction of the semi-major axis, <code class="docutils literal notranslate"><span class="pre">eps</span></code> dimensionless, <code class="docutils literal notranslate"><span class="pre">pa</span></code> in radians. All three keys are required and must be positive. A smaller value damps that parameter more; <code class="docutils literal notranslate"><span class="pre">float(&quot;inf&quot;)</span></code> (<code class="docutils literal notranslate"><span class="pre">.inf</span></code> in YAML) leaves it undamped.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>Optional radius (pixels) of a ramp on the strength. <code class="docutils literal notranslate"><span class="pre">None</span></code> means no ramp.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_sma_width</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>Width (pixels) of that ramp; <code class="docutils literal notranslate"><span class="pre">None</span></code> means 0.4 × onset. Used only when the onset is set.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The multi-band configuration (<code class="docutils literal notranslate"><span class="pre">IsosterConfigMB</span></code>) has the same fields
+with the same defaults.</p>
+<p><strong>Result.</strong> The top-level result gains one key,
+<code class="docutils literal notranslate"><span class="pre">result[&quot;use_outer_center_regularization&quot;]</span> <span class="pre">=</span> <span class="pre">True</span></code>. No per-ring column
+is added.</p>
+<p><strong>Warnings issued when the configuration is built:</strong></p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span> <span class="pre">&lt;</span> <span class="pre">sma0</span></code>: the ramp is already past its midpoint
+on the first ring;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code>: the damping is skipped
+(<a class="reference internal" href="#limitations">section 7</a>);</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">geometry_convergence=False</span></code>: it is switched on (section 3).</p></li>
+</ul>
+<p><strong>How it combines with other options:</strong></p>
+<ul class="simple">
+<li><p><em>Automatic LSB lock</em> (<code class="docutils literal notranslate"><span class="pre">lsb_auto_lock</span></code>). The two can be used together.
+The regularization smooths the rings before the lock fires; after the
+lock the geometry is fixed and there is nothing left to damp.</p></li>
+<li><p><em>Central regularization</em> (<code class="docutils literal notranslate"><span class="pre">use_central_regularization</span></code>). It acts on
+the innermost rings and fades within a few pixels; the two do not
+meet. It was put on the same noise scale in 1.3.0
+(<code class="docutils literal notranslate"><span class="pre">docs/02-configuration-reference.md</span></code>, section 9).</p></li>
+<li><p><em>Forced photometry</em> (<code class="docutils literal notranslate"><span class="pre">template=</span></code>). The geometry is prescribed, so the
+feature is ignored, with a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code>.</p></li>
+<li><p><em>Eccentric-anomaly sampling</em> (<code class="docutils literal notranslate"><span class="pre">use_eccentric_anomaly</span></code>). No
+interaction.</p></li>
+</ul>
+</section>
+<section id="evidence">
+<span id="6-evidence"></span><h2>6. Evidence<a class="headerlink" href="#evidence" title="Link to this heading">¶</a></h2>
+<p>The design study of 2026-12-01
+(<code class="docutils literal notranslate"><span class="pre">docs/specs/2026-12-01-scale-free-regularization.md</span></code>) chose the rule.
+Every number of the rule of this page was measured again on isoster 1.7.0
+on 2026-12-05; the record, with the commands and the old values next to
+the new ones, is
+<code class="docutils literal notranslate"><span class="pre">docs/publication/reference/2026-12-05-outer-regularization-1-7-0.md</span></code>.</p>
+<div class="note admonition">
+<p class="admonition-title">Status of the numbers (2026-12-05)</p>
+<p>Rows and values without a label were measured on isoster 1.7.0 (package
+code at git <code class="docutils literal notranslate"><span class="pre">7f72433</span></code>). Rows and values labelled <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code> describe the
+rules removed in 1.3.0 (the 1.2.4 rule, the pull toward an inner
+reference, the penalty in the choice of the recorded iteration, the
+“radius” rule and the centre anchor); they are kept as the design study
+recorded them on 2026-12-01. They cannot be re-run on 1.7.0, because the
+switches that select those rules exist only at the experiment commit
+<code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>. Each of them was measured against the free fit of that commit,
+and the free fit has changed since (1.4.0 to 1.7.0), so compare them with
+the 1.7.0 rows only roughly. The old values of the rescaling test
+(section 6.1) and the old HSC values (sections 6.5 and 7) have no kept
+printout; the old mock and SGA-2020 values are re-printed in the record
+from the kept result tables of the study.</p>
+</div>
+<p>In the tables,
+“noise sN” is the rule of this page at strength N with the default
+tolerances and no onset; “legacy default” is the 1.2.4 rule at its
+defaults.</p>
+<section id="the-fit-does-not-change-when-the-image-is-rescaled">
+<span id="61-the-fit-does-not-change-when-the-image-is-rescaled"></span><h3>6.1 The fit does not change when the image is rescaled<a class="headerlink" href="#the-fit-does-not-change-when-the-image-is-rescaled" title="Link to this heading">¶</a></h3>
+<p>Exponential mock, image multiplied by 0.001 and by 1000; largest
+change of any geometry value against the unscaled fit
+(<code class="docutils literal notranslate"><span class="pre">benchmarks/outer_regularization/flux_scale_dependence.py</span></code>):</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>rule</p></th>
+<th class="head"><p>largest geometry change</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>legacy (1.2.4), <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td><p>0.203</p></td>
+</tr>
+<tr class="row-odd"><td><p>feature off, 1.7.0</p></td>
+<td><p>5.7e-14</p></td>
+</tr>
+<tr class="row-even"><td><p>noise, 1.7.0, no variance map</p></td>
+<td><p>5.7e-14</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise, 1.7.0, with a variance map</p></td>
+<td><p>8.5e-14</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>On the unscaled image the noise rule moves the centre of this fit by up
+to 0.00616 px from the free fit (0.00868 px with the variance map), so
+the test is not empty: the regularization acts, and it acts the same way
+at every flux scale. The changes left are rounding.</p>
+<p>The central regularization had the same flaw (image × 0.001 changed
+the ellipticity by 0.17, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>) and received the same cure. At its
+defaults it does not change the fit of this mock at all; the test that
+shows the cure is <code class="docutils literal notranslate"><span class="pre">tests/unit/test_regularization_scale_free.py</span></code>, which
+uses a noisier mock and a strong penalty and passes on 1.7.0.</p>
+</section>
+<section id="mocks-with-a-known-answer">
+<span id="62-mocks-with-a-known-answer"></span><h3>6.2 Mocks with a known answer<a class="headerlink" href="#mocks-with-a-known-answer" title="Link to this heading">¶</a></h3>
+<p>For each mock galaxy the noiseless image is fitted freely, and that fit
+is taken as the truth. The noisy image is then fitted freely and with
+each setting. Each entry is the median over galaxies of</p>
+<p>(rms error of the setting) / (rms error of the free fit on the same
+noisy image),</p>
+<p>so a value below 1 is an improvement and a value above 1 is damage.
+Rings are grouped by the true intensity in units of the pixel noise:
+<em>bright</em> ≥ 1, <em>faint</em> 0.1 to 1, <em>noise</em> &lt; 0.1.</p>
+<p><strong>Huang2013 mocks, 93 galaxies, “wide” depth with the pixel noise
+multiplied by 5:</strong></p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>setting</p></th>
+<th class="head"><p>zone</p></th>
+<th class="head text-right"><p>centre</p></th>
+<th class="head text-right"><p>eps</p></th>
+<th class="head text-right"><p>PA</p></th>
+<th class="head text-right"><p>intensity</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>noise s3</p></td>
+<td><p>bright</p></td>
+<td class="text-right"><p>0.90</p></td>
+<td class="text-right"><p>0.94</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>0.93</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s3</p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.68</p></td>
+<td class="text-right"><p>0.64</p></td>
+<td class="text-right"><p>0.56</p></td>
+<td class="text-right"><p>0.85</p></td>
+</tr>
+<tr class="row-even"><td><p>noise s3</p></td>
+<td><p>noise (23 galaxies)</p></td>
+<td class="text-right"><p>0.76</p></td>
+<td class="text-right"><p>0.58</p></td>
+<td class="text-right"><p>0.37</p></td>
+<td class="text-right"><p>1.07</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s10</p></td>
+<td><p>bright</p></td>
+<td class="text-right"><p>0.79</p></td>
+<td class="text-right"><p>0.90</p></td>
+<td class="text-right"><p>0.99</p></td>
+<td class="text-right"><p>0.87</p></td>
+</tr>
+<tr class="row-even"><td><p>noise s10</p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.52</p></td>
+<td class="text-right"><p>0.48</p></td>
+<td class="text-right"><p>0.43</p></td>
+<td class="text-right"><p>0.90</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s10</p></td>
+<td><p>noise</p></td>
+<td class="text-right"><p>0.44</p></td>
+<td class="text-right"><p>0.56</p></td>
+<td class="text-right"><p>0.54</p></td>
+<td class="text-right"><p>1.28</p></td>
+</tr>
+<tr class="row-even"><td><p>automatic LSB lock</p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.96</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>1.01</p></td>
+</tr>
+<tr class="row-odd"><td><p>legacy default, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td><p>bright</p></td>
+<td class="text-right"><p>0.08</p></td>
+<td class="text-right"><p>1.05</p></td>
+<td class="text-right"><p>0.99</p></td>
+<td class="text-right"><p>1.05</p></td>
+</tr>
+<tr class="row-even"><td><p>legacy default, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.01</p></td>
+<td class="text-right"><p>0.74</p></td>
+<td class="text-right"><p>0.45</p></td>
+<td class="text-right"><p>0.92</p></td>
+</tr>
+<tr class="row-odd"><td><p>legacy default, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td><p>noise</p></td>
+<td class="text-right"><p>0.01</p></td>
+<td class="text-right"><p>1.23</p></td>
+<td class="text-right"><p>1.08</p></td>
+<td class="text-right"><p>1.04</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The components of these mocks share one centre, so any rule that
+freezes the centre wins the centre column trivially. The legacy
+default’s 0.01 to 0.08 there is that effect and not a merit.</p>
+<p>At the default strength the errors of the ellipticity and position
+angle in the faint zone fall to about 0.6 of the free fit’s (0.64 and
+0.56), and the bright zone is no worse (0.90 to 1.00). In the noise
+zone the intensity error grows: 1.07 times the free fit’s at strength
+3 and 1.28 at strength 10.</p>
+<p><strong>The removed parts, on the same mocks (all at <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>):</strong></p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>setting</p></th>
+<th class="head"><p>zone</p></th>
+<th class="head text-right"><p>centre</p></th>
+<th class="head text-right"><p>eps</p></th>
+<th class="head text-right"><p>PA</p></th>
+<th class="head text-right"><p>intensity</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>pull to inner reference, s3</p></td>
+<td><p>bright</p></td>
+<td class="text-right"><p>0.31</p></td>
+<td class="text-right"><p>3.40</p></td>
+<td class="text-right"><p>1.29</p></td>
+<td class="text-right"><p>2.80</p></td>
+</tr>
+<tr class="row-odd"><td><p>pull to inner reference, s3</p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.17</p></td>
+<td class="text-right"><p>3.61</p></td>
+<td class="text-right"><p>1.53</p></td>
+<td class="text-right"><p>1.60</p></td>
+</tr>
+<tr class="row-even"><td><p>pull to inner reference, s0.3</p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.84</p></td>
+<td class="text-right"><p>1.74</p></td>
+<td class="text-right"><p>1.19</p></td>
+<td class="text-right"><p>1.21</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s1 with the iteration-choice penalty, onset 50 px</p></td>
+<td><p>bright</p></td>
+<td class="text-right"><p>0.84</p></td>
+<td class="text-right"><p>1.05</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>1.19</p></td>
+</tr>
+<tr class="row-even"><td><p>noise s1 with the iteration-choice penalty, onset 50 px</p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.58</p></td>
+<td class="text-right"><p>1.21</p></td>
+<td class="text-right"><p>1.02</p></td>
+<td class="text-right"><p>1.06</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s1 without it, no ramp</p></td>
+<td><p>faint</p></td>
+<td class="text-right"><p>0.90</p></td>
+<td class="text-right"><p>0.80</p></td>
+<td class="text-right"><p>0.63</p></td>
+<td class="text-right"><p>0.92</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The pull damages the ellipticity and the intensity profile at every
+strength tried. The penalty in the choice of the recorded iteration
+turns a gain in the faint-zone ellipticity (0.80) into a loss (1.21).
+The last row is the rule of this page at strength 1; on 1.7.0 it gives
+0.84, 0.78, 0.70 and 0.98 in the faint zone.</p>
+</section>
+<section id="comparison-with-a-rule-that-ignores-the-noise">
+<span id="63-comparison-with-a-rule-that-ignores-the-noise"></span><h3>6.3 Comparison with a rule that ignores the noise<a class="headerlink" href="#comparison-with-a-rule-that-ignores-the-noise" title="Link to this heading">¶</a></h3>
+<p>The “radius” rule is the natural alternative: normalize the harmonic
+amplitude by semi-major axis × gradient and the centre offset by the
+semi-major axis. It is also independent of the flux units
+(largest change below 1e-13 in the test of section 6.1, with or
+without a variance map, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>), but it does not look at the noise.</p>
+<p>S4G disk mocks, 100 galaxies, “wide” depth. The bright zone is shown at
+the original noise, where a regularization must do no harm. The faint
+zone is shown with the noise multiplied by 5.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>setting</p></th>
+<th class="head text-right"><p>bright: eps</p></th>
+<th class="head text-right"><p>bright: PA</p></th>
+<th class="head text-right"><p>bright: intensity</p></th>
+<th class="head text-right"><p>faint: eps</p></th>
+<th class="head text-right"><p>faint: PA</p></th>
+<th class="head text-right"><p>faint: intensity</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>noise s3</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>0.46</p></td>
+<td class="text-right"><p>0.62</p></td>
+<td class="text-right"><p>0.82</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s10</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>0.95</p></td>
+<td class="text-right"><p>0.50</p></td>
+<td class="text-right"><p>0.51</p></td>
+<td class="text-right"><p>0.90</p></td>
+</tr>
+<tr class="row-even"><td><p>noise s30</p></td>
+<td class="text-right"><p>1.01</p></td>
+<td class="text-right"><p>1.00</p></td>
+<td class="text-right"><p>1.01</p></td>
+<td class="text-right"><p>0.31</p></td>
+<td class="text-right"><p>0.45</p></td>
+<td class="text-right"><p>0.80</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s100</p></td>
+<td class="text-right"><p>1.05</p></td>
+<td class="text-right"><p>1.06</p></td>
+<td class="text-right"><p>1.07</p></td>
+<td class="text-right"><p>0.28</p></td>
+<td class="text-right"><p>0.34</p></td>
+<td class="text-right"><p>0.88</p></td>
+</tr>
+<tr class="row-even"><td><p>radius s0.5, no ramp, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td class="text-right"><p>1.59</p></td>
+<td class="text-right"><p>2.02</p></td>
+<td class="text-right"><p>1.15</p></td>
+<td class="text-right"><p>0.94</p></td>
+<td class="text-right"><p>0.49</p></td>
+<td class="text-right"><p>1.01</p></td>
+</tr>
+<tr class="row-odd"><td><p>radius s2, no ramp, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td class="text-right"><p>3.87</p></td>
+<td class="text-right"><p>4.88</p></td>
+<td class="text-right"><p>1.96</p></td>
+<td class="text-right"><p>0.63</p></td>
+<td class="text-right"><p>0.88</p></td>
+<td class="text-right"><p>0.82</p></td>
+</tr>
+<tr class="row-even"><td><p>radius s2, onset 50 px, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td class="text-right"><p>1.31</p></td>
+<td class="text-right"><p>1.49</p></td>
+<td class="text-right"><p>0.99</p></td>
+<td class="text-right"><p>0.49</p></td>
+<td class="text-right"><p>0.48</p></td>
+<td class="text-right"><p>0.84</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The radius rule damaged the bright zone (ellipticity errors 1.3 to 3.9
+times the free fit’s) whenever it was strong enough to help the faint
+zone, even with an onset radius. The noise rule leaves the bright zone
+within 1.00 to 1.01 of the free fit in ellipticity and position angle
+from strength 3 to 30; at strength 100 the bright zone loses a little
+(1.05 to 1.07).</p>
+</section>
+<section id="real-galaxies-sga-2020">
+<span id="64-real-galaxies-sga-2020"></span><h3>6.4 Real galaxies: SGA-2020<a class="headerlink" href="#real-galaxies-sga-2020" title="Link to this heading">¶</a></h3>
+<p>200 galaxies of batch 01 of the SGA-2020 benchmark (Legacy Survey
+images with variance maps). Two kinds of measure:</p>
+<ul class="simple">
+<li><p><em>Residual, win / loss.</em> The residual is the mean of
+|data − model| / noise in a radial zone, with the model image built
+from the fitted rings. The table gives the percentage of galaxies on
+which the setting’s residual is better / worse than the free fit’s.
+A difference counts only when it exceeds what two fits that should
+agree already show (the “null” row). The thresholds (inner 4.3 %,
+mid 3.2 %, outer 0.8 %) are fixed inputs of the script, taken from the
+null comparison of the SGA-2020 campaign analysis of 2026-11-30; they
+were not measured again here. The SGA-2020 re-fit on 1.7.0 measured
+them as 1.8 / 1.4 / 0.7 %, so the win / loss columns are not directly
+comparable with the tables of that re-fit.</p></li>
+<li><p><em>Outer wander.</em> The median over galaxies of the largest change of
+the centre, the ellipticity and the position angle in the outer
+rings.</p></li>
+</ul>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>setting</p></th>
+<th class="head"><p>inner win / loss</p></th>
+<th class="head"><p>mid win / loss</p></th>
+<th class="head"><p>outer win / loss</p></th>
+<th class="head text-right"><p>centre (px)</p></th>
+<th class="head text-right"><p>eps</p></th>
+<th class="head text-right"><p>PA (deg)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>free fit</p></td>
+<td><p>-</p></td>
+<td><p>-</p></td>
+<td><p>-</p></td>
+<td class="text-right"><p>5.76</p></td>
+<td class="text-right"><p>0.083</p></td>
+<td class="text-right"><p>9.33</p></td>
+</tr>
+<tr class="row-odd"><td><p>null (lazy gradient off; should agree with the free fit)</p></td>
+<td><p>1.5 / 1.5</p></td>
+<td><p>0.5 / 0.5</p></td>
+<td><p>3.0 / 2.0</p></td>
+<td class="text-right"><p>5.53</p></td>
+<td class="text-right"><p>0.079</p></td>
+<td class="text-right"><p>8.12</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>noise s3 (default)</strong></p></td>
+<td><p>0.0 / 2.5</p></td>
+<td><p>1.5 / 2.0</p></td>
+<td><p>2.0 / 2.5</p></td>
+<td class="text-right"><p>4.66</p></td>
+<td class="text-right"><p>0.056</p></td>
+<td class="text-right"><p>5.67</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s10</p></td>
+<td><p>1.5 / 4.5</p></td>
+<td><p>0.5 / 3.0</p></td>
+<td><p>1.0 / 4.0</p></td>
+<td class="text-right"><p>3.35</p></td>
+<td class="text-right"><p>0.046</p></td>
+<td class="text-right"><p>3.80</p></td>
+</tr>
+<tr class="row-even"><td><p>noise s30</p></td>
+<td><p>1.5 / 13.5</p></td>
+<td><p>1.5 / 13.5</p></td>
+<td><p>1.0 / 7.0</p></td>
+<td class="text-right"><p>1.97</p></td>
+<td class="text-right"><p>0.035</p></td>
+<td class="text-right"><p>2.87</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s10, onset 50 px</p></td>
+<td><p>0.0 / 1.5</p></td>
+<td><p>1.5 / 2.0</p></td>
+<td><p>1.0 / 5.5</p></td>
+<td class="text-right"><p>3.49</p></td>
+<td class="text-right"><p>0.047</p></td>
+<td class="text-right"><p>4.70</p></td>
+</tr>
+<tr class="row-even"><td><p>automatic LSB lock</p></td>
+<td><p>0.0 / 0.0</p></td>
+<td><p>0.0 / 0.0</p></td>
+<td><p>0.5 / 2.0</p></td>
+<td class="text-right"><p>4.62</p></td>
+<td class="text-right"><p>0.066</p></td>
+<td class="text-right"><p>7.05</p></td>
+</tr>
+<tr class="row-odd"><td><p>legacy default, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td><p>0.0 / 98.0</p></td>
+<td><p>0.5 / 87.5</p></td>
+<td><p>1.5 / 23.5</p></td>
+<td class="text-right"><p>0.00</p></td>
+<td class="text-right"><p>0.000</p></td>
+<td class="text-right"><p>0.00</p></td>
+</tr>
+<tr class="row-even"><td><p>radius s2, onset 50 px, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td><p>4.5 / 44.5</p></td>
+<td><p>0.5 / 27.0</p></td>
+<td><p>2.5 / 3.5</p></td>
+<td class="text-right"><p>3.97</p></td>
+<td class="text-right"><p>0.055</p></td>
+<td class="text-right"><p>3.20</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The two rows labelled <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code> were compared with the free fit of that
+commit (wander 6.47 px, 0.082, 9.11 deg).</p>
+<p>Strength 3 changes the residual about as little as the null row does
+(its inner-zone loss is 2.5 % against 1.5 % for the null). It cuts the
+outer wander of the ellipticity and the position angle by about a third
+or more (0.056 against 0.083, 5.67 against 9.33 deg) and that of the
+centre by about a fifth (4.66 against 5.76 px). That is why it is the
+default. Strength 10 roughly halves the wander (3.35 px, 0.046,
+3.80 deg) at a small cost in the residual (inner-zone loss on 4.5 % of
+galaxies). Strength 30 costs more (inner-zone loss on 13.5 % of
+galaxies).</p>
+</section>
+<section id="real-galaxies-nine-hsc-edge-cases">
+<span id="65-real-galaxies-nine-hsc-edge-cases"></span><h3>6.5 Real galaxies: nine HSC edge cases<a class="headerlink" href="#real-galaxies-nine-hsc-edge-cases" title="Link to this heading">¶</a></h3>
+<p>Nine HSC images with bright neighbours, haloes and blends: six mock
+edge cases and three real cluster centrals, each fitted with its
+variance map and mask (<code class="docutils literal notranslate"><span class="pre">benchmarks/outer_regularization/hsc_edge_cases.py</span></code>,
+which takes the galaxies, loaders and fit settings of
+<code class="docutils literal notranslate"><span class="pre">examples/run_cross_galaxy_outer_reg_sweep.py</span></code>). All columns use the
+rings from 10 px outward. The first three are medians over the nine:
+the centre drift (the largest x offset and the largest y offset from
+the ring at 10 px, added in quadrature), and the largest ring-to-ring
+change of the position angle and of the ellipticity. The last column is
+the total over the nine galaxies of ring-to-ring changes of at least
+90 % of the per-iteration step cap (<code class="docutils literal notranslate"><span class="pre">clip_max_pa</span></code>, <code class="docutils literal notranslate"><span class="pre">clip_max_eps</span></code>).</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>setting</p></th>
+<th class="head text-right"><p>drift (px)</p></th>
+<th class="head text-right"><p>PA step (deg)</p></th>
+<th class="head text-right"><p>eps step</p></th>
+<th class="head"><p>capped steps (PA, eps)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>free fit</p></td>
+<td class="text-right"><p>17.82</p></td>
+<td class="text-right"><p>8.80</p></td>
+<td class="text-right"><p>0.073</p></td>
+<td><p>2, 5</p></td>
+</tr>
+<tr class="row-odd"><td><p>noise s3</p></td>
+<td class="text-right"><p>15.55</p></td>
+<td class="text-right"><p>4.70</p></td>
+<td class="text-right"><p>0.046</p></td>
+<td><p>0, 0</p></td>
+</tr>
+<tr class="row-even"><td><p>noise s10</p></td>
+<td class="text-right"><p>7.89</p></td>
+<td class="text-right"><p>3.91</p></td>
+<td class="text-right"><p>0.037</p></td>
+<td><p>0, 0</p></td>
+</tr>
+<tr class="row-odd"><td><p>automatic LSB lock</p></td>
+<td class="text-right"><p>14.06</p></td>
+<td class="text-right"><p>4.54</p></td>
+<td class="text-right"><p>0.043</p></td>
+<td><p>0, 3</p></td>
+</tr>
+<tr class="row-even"><td><p>free fit, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td class="text-right"><p>19.18</p></td>
+<td class="text-right"><p>5.79</p></td>
+<td class="text-right"><p>0.074</p></td>
+<td><p>2, 5</p></td>
+</tr>
+<tr class="row-odd"><td><p>legacy default, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code></p></td>
+<td class="text-right"><p>0.13</p></td>
+<td class="text-right"><p>2.81</p></td>
+<td class="text-right"><p>0.021</p></td>
+<td><p>0, 0</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The new rule smooths the ellipticity and position-angle profiles: at
+strength 3 the median largest step falls from 8.80 to 4.70 deg in
+position angle and from 0.073 to 0.046 in ellipticity, and no
+ring-to-ring change comes within 10 % of the cap. It does <strong>not</strong> stop
+the centre drift at the default strength: the median drift falls only
+from 17.82 to 15.55 px, and on six of the nine galaxies the drift is
+larger than the free fit’s. At
+strength 10 the median drift is 7.89 px, larger than the free fit’s on
+three of the nine (the three real cluster centrals). This is the main
+limitation and is discussed next.</p>
+</section>
+</section>
+<section id="limitations">
+<span id="7-limitations"></span><h2>7. Limitations<a class="headerlink" href="#limitations" title="Link to this heading">¶</a></h2>
+<p><strong>Centre drift caused by contamination is not handled.</strong> On the HSC
+edge cases the 1.2.4 rule froze the centre (drift 0.13 px, <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>).
+The new rule leaves most of the drift at strength 3 (median 15.55 px
+against 17.82 px for the free fit, and more drift than the free fit on
+six of the nine galaxies). The reason is that this drift is driven by
+bright neighbours and their haloes, and the data report it with high
+confidence. A rule scaled by the noise treats a confident measurement
+as real. The regularization is for noise. For contamination use one of:</p>
+<ul class="simple">
+<li><p>a better mask of the neighbours;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fix_center=True</span></code> when the centre is known;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">lsb_auto_lock=True</span></code>, which freezes the geometry once the gradient
+becomes unreliable.</p></li>
+</ul>
+<p>A mixed rule that damps <code class="docutils literal notranslate"><span class="pre">eps</span></code> and <code class="docutils literal notranslate"><span class="pre">pa</span></code> and pulls only the centre toward
+an inner reference was tried at experiment commit <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>. It gave an
+HSC drift of 20.43 px at strength 3 and 6.09 px at strength 10 (no
+printout kept), with an SGA inner-zone loss on 5.0 % and 10.0 % of
+galaxies. It was not adopted.</p>
+<p><strong>Without a variance map, the noise estimate includes model misfit.</strong>
+In an unweighted fit <span class="math notranslate nohighlight">\(\sigma_{\rm amp}\)</span> comes from the scatter of the
+ring about its fitted harmonic model. That scatter contains everything
+the model does not describe: real structure such as spiral arms, and
+the misfit of an ellipse that starts far from the right shape. Such a
+ring looks noisier than it is, so the first steps of a badly started
+ring are damped. With a variance map the noise comes from the map and
+this does not happen. A good starting geometry also avoids it.</p>
+<p><strong>Very large strengths overshoot at very low signal-to-noise.</strong> On the
+Huang2013 mocks with the pixel noise multiplied by 20, strength 100
+made the ellipticity errors worse than the free fit’s (1.16 in the
+faint zone, 1.53 in the noise zone), and strength 30 made them a little
+worse in the noise zone (1.09). Strengths 3 and 10 did not (at most
+1.00). At this noise level every strength from 3 to 100 made the
+faint-zone intensity error a little worse (1.04 at strength 3, 1.10 at
+10, 1.07 at 30, 1.19 at 100). Stay within 3 to 30, and nearer 3 to 10
+when the outskirts are this faint.</p>
+<p><strong>Skipped when the harmonics are fitted jointly with the geometry.</strong>
+The damping is not connected to the joint fit of the higher harmonics.
+With <code class="docutils literal notranslate"><span class="pre">simultaneous_harmonics=True</span></code> (single-band) or
+<code class="docutils literal notranslate"><span class="pre">multiband_higher_harmonics=&quot;simultaneous_in_loop&quot;</span></code> (multi-band) the
+feature is skipped for the whole fit. The single-band configuration
+warns about it.</p>
+<p><strong>The multi-band fit has only been run on two galaxies.</strong> The joint
+multi-band fit uses the same rule, and the flux-unit tests cover it, but
+there is no multi-band sample with a known answer. The two demonstration
+scripts (<code class="docutils literal notranslate"><span class="pre">benchmarks/multiband/run_outer_reg_damping_pgc.py</span></code> and
+<code class="docutils literal notranslate"><span class="pre">run_outer_reg_damping_asteris.py</span></code>) were rerun on 1.7.0 on 2026-12-05.
+Their damped arm uses the default tolerances (all three parameters
+damped) but strength 2 and an onset radius (40 px for PGC 006669, 80 px
+for the Asteris galaxy), not the defaults. They report the scatter
+(median absolute deviation) of <code class="docutils literal notranslate"><span class="pre">eps</span></code> and <code class="docutils literal notranslate"><span class="pre">pa</span></code> over the last 20 rings,
+which measures smoothness, not correctness:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>galaxy</p></th>
+<th class="head"><p>arm</p></th>
+<th class="head text-right"><p><code class="docutils literal notranslate"><span class="pre">eps</span></code> scatter</p></th>
+<th class="head text-right"><p><code class="docutils literal notranslate"><span class="pre">pa</span></code> scatter (rad)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>PGC 006669 (g, r, z)</p></td>
+<td><p>free fit</p></td>
+<td class="text-right"><p>0.157</p></td>
+<td class="text-right"><p>0.181</p></td>
+</tr>
+<tr class="row-odd"><td><p>PGC 006669</p></td>
+<td><p>all three damped, strength 2, onset 40 px</p></td>
+<td class="text-right"><p>0.194</p></td>
+<td class="text-right"><p>0.102</p></td>
+</tr>
+<tr class="row-even"><td><p>Asteris 37484563299062823 (g, r, i, z, y)</p></td>
+<td><p>free fit</p></td>
+<td class="text-right"><p>0.000</p></td>
+<td class="text-right"><p>0.129</p></td>
+</tr>
+<tr class="row-odd"><td><p>Asteris 37484563299062823</p></td>
+<td><p>all three damped, strength 2, onset 80 px</p></td>
+<td class="text-right"><p>0.007</p></td>
+<td class="text-right"><p>0.128</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The position angle is steadier on PGC 006669 and unchanged on the
+Asteris galaxy; the ellipticity is less steady on both. The measure is
+weak: 4 to 7 of the last 20 rings of each fit failed (stop code -1) and
+carry the geometry of an earlier ring, so the scatter says more about
+where the outer rings fail than about the damping; the free fit of the
+Asteris galaxy has a scatter of 0.000 because 11 of its last 20 rings
+repeat one ellipticity. Two galaxies do not validate the
+rule for multi-band work. On the Asteris galaxy the damped fit took
+1.04 times as long as the undamped one under 1.3.0 on 2026-12-01
+(<code class="docutils literal notranslate"><span class="pre">benchmarks/multiband/bench_outer_reg_damping_asteris.py</span></code>, median of
+three runs; not timed again).</p>
+<p><strong>It slows wander; it does not remove it.</strong> At the default strength the
+outer wander on SGA-2020 falls by a fifth (centre) to two fifths
+(position angle), not to zero. If you need one fixed geometry in the
+outskirts, fix it or use the lock.</p>
+</section>
+<section id="usage">
+<span id="8-usage"></span><h2>8. Usage<a class="headerlink" href="#usage" title="Link to this heading">¶</a></h2>
+<p><strong>Default.</strong> One switch:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">isoster</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">isoster.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">IsosterConfig</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">x0</span><span class="o">=</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="o">=</span><span class="n">y0</span><span class="p">,</span> <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">pa</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>  <span class="c1"># switched on anyway; stating it avoids the warning</span>
+<span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">fit_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">mask</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">variance_map</span><span class="o">=</span><span class="n">variance</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Stronger.</strong> When the outskirts still wander and a small cost in the
+inner residual is acceptable (section 6.4):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">x0</span><span class="o">=</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="o">=</span><span class="n">y0</span><span class="p">,</span> <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">pa</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">outer_reg_strength</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Leaving one parameter free</strong>, for example the position angle of a
+galaxy with a real outer twist:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">x0</span><span class="o">=</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="o">=</span><span class="n">y0</span><span class="p">,</span> <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">pa</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">outer_reg_tolerance</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;center&quot;</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s2">&quot;eps&quot;</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s2">&quot;pa&quot;</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;inf&quot;</span><span class="p">)},</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>An infinite tolerance means no change of that parameter is ever
+“too small to measure”, so its steps are never shrunk. The other two
+keys keep their default values here.</p>
+<p><strong>Changing a tolerance.</strong> A smaller tolerance damps that parameter
+earlier (at higher signal-to-noise); a larger one damps it later. All
+three keys must be given:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">x0</span><span class="o">=</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="o">=</span><span class="n">y0</span><span class="p">,</span> <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">pa</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">outer_reg_tolerance</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;center&quot;</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s2">&quot;eps&quot;</span><span class="p">:</span> <span class="mf">0.03</span><span class="p">,</span> <span class="s2">&quot;pa&quot;</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">},</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Optional onset</strong>, to keep the rings inside a chosen radius exactly as
+in the free fit:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">x0</span><span class="o">=</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="o">=</span><span class="n">y0</span><span class="p">,</span> <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">pa</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">outer_reg_strength</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+    <span class="n">outer_reg_sma_onset</span><span class="o">=</span><span class="mf">50.0</span><span class="p">,</span>   <span class="c1"># pixels</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Together with the automatic LSB lock</strong>, when both noise and
+contamination are present:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">IsosterConfig</span><span class="p">(</span>
+    <span class="n">x0</span><span class="o">=</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="o">=</span><span class="n">y0</span><span class="p">,</span> <span class="n">sma0</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">pa</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">use_outer_center_regularization</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">geometry_convergence</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">lsb_auto_lock</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">debug</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                 <span class="c1"># the lock needs the gradient diagnostics</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>A variance map is recommended whenever one exists (section 7).</p>
+</section>
+<section id="migrating-from-1-2-x">
+<span id="9-migrating-from-12x"></span><h2>9. Migrating from 1.2.x<a class="headerlink" href="#migrating-from-1-2-x" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>1.2.x</p></th>
+<th class="head"><p>1.3.0</p></th>
+<th class="head"><p>what to do</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_mode</span></code> (<code class="docutils literal notranslate"><span class="pre">&quot;damping&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;solver&quot;</span></code>)</p></td>
+<td><p>removed</p></td>
+<td><p>Delete it. Passing it raises an error that says “removed in 1.3.0”.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_ref_sma_factor</span></code></p></td>
+<td><p>removed</p></td>
+<td><p>Delete it. Same error.</p></td>
+</tr>
+<tr class="row-even"><td><p>result keys <code class="docutils literal notranslate"><span class="pre">outer_reg_x0_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_y0_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_eps_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">outer_reg_pa_ref</span></code></p></td>
+<td><p>removed</p></td>
+<td><p>There is no inner reference any more. Remove code that reads them.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_strength</span></code> default <code class="docutils literal notranslate"><span class="pre">2.0</span></code></p></td>
+<td><p>default <code class="docutils literal notranslate"><span class="pre">3.0</span></code>, new meaning</p></td>
+<td><p>An old value does not carry over. Start from the default.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_sma_onset</span></code> default <code class="docutils literal notranslate"><span class="pre">50.0</span></code></p></td>
+<td><p>default <code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>Drop it unless you want the ramp.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_weights</span></code> (single-band default <code class="docutils literal notranslate"><span class="pre">{1,</span> <span class="pre">1,</span> <span class="pre">1}</span></code>, multi-band default <code class="docutils literal notranslate"><span class="pre">{1,</span> <span class="pre">0,</span> <span class="pre">0}</span></code>)</p></td>
+<td><p>removed</p></td>
+<td><p>Delete it. Passing it raises an error that says “removed in 1.3.0”. All three parameters are damped by default, in single-band and multi-band. See the note below the table for the equivalent tolerance.</p></td>
+</tr>
+<tr class="row-even"><td><p>no tolerance</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">outer_reg_tolerance</span></code></p></td>
+<td><p>Keep the default to start.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Replacing <code class="docutils literal notranslate"><span class="pre">outer_reg_weights</span></code>.</strong> The weights were removed because
+under the 1.3.0 rule they would duplicate the tolerances: only the
+combination strength × weight / tolerance² would enter the rule. A weight <span class="math notranslate nohighlight">\(w\)</span> on a
+parameter with tolerance <span class="math notranslate nohighlight">\(\tau\)</span> is the same as a tolerance
+<span class="math notranslate nohighlight">\(\tau / \sqrt{w}\)</span> with no weight:</p>
+<ul class="simple">
+<li><p>weight <code class="docutils literal notranslate"><span class="pre">1</span></code>: keep the tolerance;</p></li>
+<li><p>weight <code class="docutils literal notranslate"><span class="pre">0</span></code> (parameter left undamped): set that tolerance to
+<code class="docutils literal notranslate"><span class="pre">float(&quot;inf&quot;)</span></code> (<code class="docutils literal notranslate"><span class="pre">.inf</span></code> in a YAML file);</p></li>
+<li><p>weight above 1 (damp that parameter more): lower the tolerance;</p></li>
+<li><p>weight between 0 and 1 (damp it less): raise the tolerance.</p></li>
+</ul>
+<p>This equivalence is about the form of the 1.3.0 rule only. The
+strength itself changed meaning in 1.3.0, so a 1.2.x configuration
+does not carry over number for number in any case.</p>
+<p>If you used <code class="docutils literal notranslate"><span class="pre">outer_reg_mode=&quot;solver&quot;</span></code> to hold the outer rings to the
+inner shape, use <code class="docutils literal notranslate"><span class="pre">fix_center</span></code> / <code class="docutils literal notranslate"><span class="pre">fix_eps</span></code> / <code class="docutils literal notranslate"><span class="pre">fix_pa</span></code>, the automatic LSB
+lock, or forced photometry on a template geometry.</p>
+<p>If you relied on the old default to keep the centre from drifting
+toward a neighbour, see the first limitation in section 7.</p>
+<p>Result files written by 1.2.x can still be read: the FITS reader keeps
+only the configuration fields it knows.</p>
+<p>The central regularization kept its options. Its penalty is now
+multiplied by the ring’s amplitude noise, so its results change for
+fits that use it (it is off by default).</p>
+</section>
+<section id="how-to-reproduce">
+<span id="10-how-to-reproduce"></span><h2>10. How to reproduce<a class="headerlink" href="#how-to-reproduce" title="Link to this heading">¶</a></h2>
+<p>The flux-unit test needs nothing but the package and takes a few
+seconds:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>benchmarks/outer_regularization/flux_scale_dependence.py
+</pre></div>
+</div>
+<p>It fits an exponential mock at three flux scales with the feature off,
+on, and on with a variance map. On 1.7.0 every scaled fit differs from
+the unscaled one by at most 8.5e-14.</p>
+<p>The comparison against a known answer:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>benchmarks/outer_regularization/mock_truth.py<span class="w"> </span>ARMS.json<span class="w"> </span>OUT.csv<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--sample<span class="w"> </span>huang2013<span class="w"> </span>--depth<span class="w"> </span>wide<span class="w"> </span>--noise-boost<span class="w"> </span><span class="m">5</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">ARMS.json</span></code> maps a name to configuration overrides, for example</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;noise_s3&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;use_outer_center_regularization&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;noise_s10&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;use_outer_center_regularization&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;outer_reg_strength&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">10.0</span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>The arms of sections 6.2, 6.3 and 7 are in
+<code class="docutils literal notranslate"><span class="pre">benchmarks/outer_regularization/mock_arms_current_rule.json</span></code>; section
+6.3 uses <code class="docutils literal notranslate"><span class="pre">--sample</span> <span class="pre">s4g</span> <span class="pre">--n</span> <span class="pre">100</span></code> (noise unchanged, then <code class="docutils literal notranslate"><span class="pre">--noise-boost</span> <span class="pre">5</span></code>),
+and the last limitation <code class="docutils literal notranslate"><span class="pre">--noise-boost</span> <span class="pre">20</span></code>. The free fit always runs. The
+script reads the round-2 mock images from an external disk (the path is
+at the top of the script), so it runs only where those images are
+available.</p>
+<p>The HSC edge cases (section 6.5) take a few seconds:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>benchmarks/outer_regularization/hsc_edge_cases.py
+</pre></div>
+</div>
+<p>The SGA-2020 harness is tracked in the <code class="docutils literal notranslate"><span class="pre">sga_isoster</span></code> repository as
+<code class="docutils literal notranslate"><span class="pre">scripts/onetime/_qa_scale_free_regularization.py</span></code>; the arms of section
+6.4 are in <code class="docutils literal notranslate"><span class="pre">benchmarks/outer_regularization/sga_arms_current_rule.json</span></code>
+of this repository. The exact commands of the 1.7.0 runs are in the
+record named at the top of section 6.</p>
+<p>The rows for the legacy, radius and pull rules, the iteration-choice
+penalty and the centre anchor cannot be reproduced on 1.7.0: the
+switches they need exist only at commit <code class="docutils literal notranslate"><span class="pre">31f5f82</span></code>. The arm files,
+result tables and harnesses of the study are in
+<code class="docutils literal notranslate"><span class="pre">outputs/benchmark_outer_regularization/experiment_2026_12_01/</span></code> (not
+tracked).</p>
+</section>
+<section id="where-the-code-lives">
+<span id="11-where-the-code-lives"></span><h2>11. Where the code lives<a class="headerlink" href="#where-the-code-lives" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>what</p></th>
+<th class="head"><p>where</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>configuration fields and warnings</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">isoster/config.py</span></code>, <code class="docutils literal notranslate"><span class="pre">isoster/multiband/config_mb.py</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>shrink fraction <span class="math notranslate nohighlight">\(\alpha_p\)</span></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">isoster/_shared.py</span></code>, <code class="docutils literal notranslate"><span class="pre">_tikhonov_alpha</span></code> (the name is historical)</p></td>
+</tr>
+<tr class="row-even"><td><p>amplitude noise and the damped steps</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">isoster/fitting.py</span></code>, <code class="docutils literal notranslate"><span class="pre">fit_isophote</span></code>; <code class="docutils literal notranslate"><span class="pre">isoster/multiband/fitting_mb.py</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>tests</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tests/unit/test_regularization_scale_free.py</span></code>, <code class="docutils literal notranslate"><span class="pre">tests/integration/test_outer_center_regularization.py</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="references">
+<h2>References<a class="headerlink" href="#references" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Jedrzejewski, R. I. 1987, MNRAS, 226, 747 (the isophote-fitting
+method).</p></li>
+<li><p>Ciambur, B. C. 2015, ApJ, 810, 120 (joint fit of the higher
+harmonics).</p></li>
+</ul>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="09-exhausted-benchmark.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Exhausted Benchmark Campaign</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="07-lsb-features.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">LSB Regime Features: Design and Implementation</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, isoster contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Outer Regularization: Noise-Scaled Step Damping</a><ul>
+<li><a class="reference internal" href="#motivation-geometry-that-wanders-in-the-faint-outskirts">1. Motivation: geometry that wanders in the faint outskirts</a></li>
+<li><a class="reference internal" href="#the-flaw-of-the-rule-used-up-to-1-2-4">2. The flaw of the rule used up to 1.2.4</a></li>
+<li><a class="reference internal" href="#the-rule">3. The rule</a></li>
+<li><a class="reference internal" href="#why-noise-scaling-replaces-the-onset-radius">4. Why noise scaling replaces the onset radius</a></li>
+<li><a class="reference internal" href="#configuration">5. Configuration</a></li>
+<li><a class="reference internal" href="#evidence">6. Evidence</a><ul>
+<li><a class="reference internal" href="#the-fit-does-not-change-when-the-image-is-rescaled">6.1 The fit does not change when the image is rescaled</a></li>
+<li><a class="reference internal" href="#mocks-with-a-known-answer">6.2 Mocks with a known answer</a></li>
+<li><a class="reference internal" href="#comparison-with-a-rule-that-ignores-the-noise">6.3 Comparison with a rule that ignores the noise</a></li>
+<li><a class="reference internal" href="#real-galaxies-sga-2020">6.4 Real galaxies: SGA-2020</a></li>
+<li><a class="reference internal" href="#real-galaxies-nine-hsc-edge-cases">6.5 Real galaxies: nine HSC edge cases</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#limitations">7. Limitations</a></li>
+<li><a class="reference internal" href="#usage">8. Usage</a></li>
+<li><a class="reference internal" href="#migrating-from-1-2-x">9. Migrating from 1.2.x</a></li>
+<li><a class="reference internal" href="#how-to-reproduce">10. How to reproduce</a></li>
+<li><a class="reference internal" href="#where-the-code-lives">11. Where the code lives</a></li>
+<li><a class="reference internal" href="#references">References</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=030dc6f6"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script>const note_style_root_url = new URL(
+  document.documentElement.getAttribute("data-content_root") || "./",
+  document.baseURI,
+);
+
+window.MathJax = window.MathJax || {};
+window.MathJax.output = {
+  ...window.MathJax.output,
+  font: "mathjax-newcm",
+  fontPath: new URL("_static/vendor/mathjax_newcm_font", note_style_root_url).href,
+};
+</script>
+    <script defer="defer" src="_static/vendor/mathjax/tex-mml-chtml.js?v=26396ac8"></script>
+    <script src="_static/note_style_theme.js?v=79ce013a"></script>
+    </body>
+</html>
