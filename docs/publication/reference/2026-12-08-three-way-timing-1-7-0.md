@@ -314,8 +314,10 @@ the August workspaces were, after two checks:
   byte for byte with their sources.
 
 Kept: the summary, the three session files, `attempt.json` (with the monitoring trace),
-`baseline.json`, the preserved logs, `launch.log` and the frozen `source/`. Not copied to
-`/Volumes/galaxy/isophote/isoster/benchmarks/`. SHA-256:
+`baseline.json`, the preserved logs, `launch.log` and the frozen `source/`. Copied on
+2026-12-10 to `/Volumes/galaxy/isophote/isoster/benchmarks/stage4_session_b_1_7_0`, next to the
+August campaign: 1016 files on both sides, and a checksum comparison (`rsync --checksum
+--dry-run`) found no difference. SHA-256 (same on both copies):
 
 | File | SHA-256 |
 |---|---|

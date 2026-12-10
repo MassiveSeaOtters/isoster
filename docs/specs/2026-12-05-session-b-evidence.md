@@ -5,7 +5,8 @@ Status: agreed with the user on 2026-12-05; complete on 2026-12-09. Units B1-B6 
 on 2026-12-08 under the shared-machine rules below (record
 `docs/publication/reference/2026-12-08-three-way-timing-1-7-0.md`); B9, the independent check,
 on 2026-12-09: two read-only reviewers on the frozen export `fa8bc14` recomputed a sample of
-numbers from every record; no number was wrong; one miscount and some wording were corrected,
+numbers from every record (their scripts in `outputs/benchmark_session_b/b9/`, untracked); no
+number was wrong; one miscount and some wording were corrected,
 and the OS upgrade of 2026-12-06 (macOS 15.7.3, as recorded by B1-B3 on 2026-12-05, to 27.2.1 for B7) is recorded. Source: items N1-N9 of the
 pre-drafting review (`docs/archive/review-pre-drafting-2026-12-03.md`, rows N1-N9), the status
 table in `docs/publication/README.md`, and the session B inventory (journal
