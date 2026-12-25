@@ -18,11 +18,11 @@ from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.ndimage import distance_transform_cdt, map_coordinates, spline_filter
+from scipy.ndimage import distance_transform_cdt, map_coordinates
 
 from .._shared import _prepare_mask_float
 from ..numba_kernels import compute_ellipse_coords
-from ..sampling import fill_non_finite_pixels
+from ..sampling import fill_non_finite_pixels, spline_coefficients
 from .numba_kernels_mb import (
     bilinear_sample_stack,
     cubic_sample_stack,
@@ -91,8 +91,8 @@ def prepare_sampling_stack(
 
     Multi-band counterpart of :func:`isoster.sampling.prepare_sampling_image`.
     For ``"cubic"`` every band is converted once into cubic B-spline
-    coefficients, the only O(pixels) step (about 20 ms per megapixel per
-    band), and each later ring read is one :func:`cubic_sample_stack` call.
+    coefficients, the only O(pixels) step
+    (:func:`isoster.sampling.spline_coefficients`), and each later ring read is one :func:`cubic_sample_stack` call.
     Non-finite pixels are replaced by their nearest finite neighbour before
     filtering (:func:`isoster.sampling.fill_non_finite_pixels`) so they cannot poison the
     coefficients; the kernel still returns NaN for any sample whose bilinear
@@ -111,7 +111,7 @@ def prepare_sampling_stack(
         filled = image_stack[:, nearest[0], nearest[1]]
     else:
         filled = [fill_non_finite_pixels(band) for band in image_stack]
-    return np.stack([spline_filter(band, order=3) for band in filled], axis=0), 3
+    return np.stack([spline_coefficients(band) for band in filled], axis=0), 3
 
 
 def ring_sampling_stack(

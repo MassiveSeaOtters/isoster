@@ -5,7 +5,7 @@ import sys
 import time
 import warnings
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -94,12 +94,18 @@ def run_isoster_benchmark(image, info, use_lazy):
         nclip=2, sclip=3.0
     )
 
-    # Instrument extract_isophote_data to count calls
-    with patch('isoster.fitting.extract_isophote_data', wraps=isoster.fitting.extract_isophote_data) as mock_extract:
+    # Count the ring reads outside the compiled iteration: the gradient rings, whether they
+    # go through the compiled read or, for the rings it does not take, extract_isophote_data.
+    compiled_read = isoster.fitting.read_clipped_ring_samples
+    counted_read = Mock(wraps=compiled_read) if compiled_read is not None else None
+    with (
+        patch('isoster.fitting.extract_isophote_data', wraps=isoster.fitting.extract_isophote_data) as mock_extract,
+        patch('isoster.fitting.read_clipped_ring_samples', counted_read),
+    ):
         start_time = time.perf_counter()
         results = isoster.fit_image(image, None, config)
         runtime = time.perf_counter() - start_time
-        call_count = mock_extract.call_count
+        call_count = mock_extract.call_count + (counted_read.call_count if counted_read is not None else 0)
         total_iters = sum([iso['niter'] for iso in results['isophotes']])
 
     return results, runtime, call_count, total_iters

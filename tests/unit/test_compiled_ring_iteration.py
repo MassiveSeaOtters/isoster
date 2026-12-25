@@ -127,7 +127,9 @@ def test_short_arc_is_handed_back():
 
 def _fit(image, monkeypatch=None, variance=None, mask=None, **overrides):
     if monkeypatch is not None:
+        # Every ring read, not only the fitted ring's, goes through the separate functions.
         monkeypatch.setattr(fitting, "ring_iteration", None)
+        monkeypatch.setattr(fitting, "read_clipped_ring_samples", None)
     config = IsosterConfig(x0=60.0, y0=60.0, eps=0.2, pa=0.4, sma0=8.0, maxsma=45.0, **overrides)
     return fit_image(image, mask=mask, config=config, variance_map=variance)["isophotes"]
 

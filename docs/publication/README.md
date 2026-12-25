@@ -105,6 +105,10 @@ Supporting documents, in order of events:
   1.4.1. Where the default fit spent its time, the compiled ring iteration that halves it,
   how far results move (rounding, and the fit's own sensitivity on unsettled rings), and
   the study of the all-parameter update on the round-2 mocks (no default change).
+- [Tuned compiled routines](reference/2026-12-25-tuned-kernels.md): after isoster 1.7.0,
+  not released. The default fit takes about half the time of 1.7.0; what a C++ version would
+  add; how far results move (within the fit's own sensitivity to rounding). No number quoted
+  in the paper has been re-measured with it.
 - [Multi-band harmonics](reference/2026-12-03-multiband-harmonics.md): isoster 1.5.0.
   The multi-band fitter gets the centred gradient per band, measures harmonics on the
   reported ellipse and stores none where the gradient fails the fit's test (two-band mocks

@@ -18,7 +18,14 @@ from .config import IsosterConfig
 from .intensity_error import intensity_error_with_geometry
 
 # Import numba-accelerated kernels (with numpy fallback)
-from .numba_kernels import build_harmonic_matrix, clip_ring_values, harmonic_model, ring_iteration
+from .numba_kernels import (
+    build_harmonic_matrix,
+    clip_ring_values,
+    harmonic_model,
+    harmonic_pair_fit,
+    read_clipped_ring_samples,
+    ring_iteration,
+)
 from .sampling import extract_isophote_data, ring_sample_count
 
 
@@ -642,12 +649,39 @@ DEVIATIONS_SINGULAR = "singular"
 DEVIATIONS_NO_FACTOR = "zero_normalization_factor"
 
 
+def _is_float64_vector(array):
+    """True for a 1-D array of native float64, the only kind the compiled harmonic fit takes."""
+    return isinstance(array, np.ndarray) and array.ndim == 1 and array.dtype == np.float64 and array.dtype.isnative
+
+
+def _fit_harmonic_pair(phi, intens, order, variances):
+    """``(a, b, a_err, b_err)`` of one harmonic order from the compiled fit, or None.
+
+    None when numba is missing, when the inputs are not float64 arrays of one length, and when
+    the fit is underdetermined or nearly degenerate: :func:`compute_deviations` then uses
+    its own solve, which also decides what such a ring reports.
+    """
+    if harmonic_pair_fit is None:
+        return None
+    use_variance = variances is not None
+    arrays = (phi, intens, variances) if use_variance else (phi, intens)
+    if not all(_is_float64_vector(array) and array.size == intens.size for array in arrays):
+        return None
+    # Strided arrays (a row of a multi-band stack) are copied, not refused: the result must
+    # not depend on how the samples lie in memory.
+    arrays = [np.ascontiguousarray(array) for array in arrays]
+    *values, usable = harmonic_pair_fit(arrays[0], arrays[1], arrays[-1], use_variance, float(order))
+    return values if usable else None
+
+
 def compute_deviations(phi, intens, sma, gradient, order, variances=None, return_status=False):
     """Compute deviations from perfect ellipticity (higher order harmonics).
 
-    Both paths use an explicit design-matrix solve: WLS with the exact
+    Both paths solve the same least-squares problem: WLS with the exact
     covariance when variances are provided, otherwise OLS with the inverse
-    normal equations scaled by the residual variance.
+    normal equations scaled by the residual variance. The compiled fit
+    (``numba_kernels.harmonic_pair_fit``) does it when it can; the explicit
+    design-matrix solve below is its reference and takes every other case.
 
     With ``return_status=True`` a fifth element names how the result was
     obtained. The failure paths return zeros, which cannot be told apart from
@@ -655,11 +689,15 @@ def compute_deviations(phi, intens, sma, gradient, order, variances=None, return
     "measured, and round" from "not measured" should ask for the status.
     """
     try:
-        s_n = np.sin(order * phi)
-        c_n = np.cos(order * phi)
-
-        if variances is not None:
+        compiled_fit = _fit_harmonic_pair(phi, intens, order, variances)
+        if compiled_fit is not None:
+            # Laid out as the design-matrix solves return them: constant, sine, cosine.
+            coeffs = (np.nan, compiled_fit[0], compiled_fit[1])
+            errors = (np.nan, compiled_fit[2], compiled_fit[3])
+        elif variances is not None:
             # WLS: explicit weighted solve
+            s_n = np.sin(order * phi)
+            c_n = np.cos(order * phi)
             A = np.column_stack([np.ones_like(phi), s_n, c_n])
             weights = 1.0 / variances
             AW = A * weights[:, None]
@@ -673,6 +711,8 @@ def compute_deviations(phi, intens, sma, gradient, order, variances=None, return
             # (Same construction as the WLS branch. Review finding B1:
             # scipy leastsq returns cov_x=None on noise-free data, which used
             # to silently zero out correct coefficients.)
+            s_n = np.sin(order * phi)
+            c_n = np.cos(order * phi)
             A = np.column_stack([np.ones_like(phi), s_n, c_n])
             coeffs, _, _, _ = np.linalg.lstsq(A, intens, rcond=None)
             ata_inv = np.linalg.inv(A.T @ A)
@@ -957,6 +997,7 @@ def _ring_average(intens, variances, integrator, scatter, noise_floor=None):
 
 
 _NO_VARIANCES = np.empty(0)
+_NO_MASK = np.zeros((1, 1), dtype=np.bool_)
 
 
 def _read_clipped_ring(
@@ -978,8 +1019,36 @@ def _read_clipped_ring(
     ``clip`` is ``(sclip, nclip, sclip_low, sclip_high)``; the variances are clipped in
     lockstep. Used for the rings :func:`compute_gradient` compares with the fitted ring,
     so that both sides of the difference are the same statistic of the same kind of
-    sample set.
+    sample set. The read and the clipping run in one compiled call under the same
+    conditions as the compiled ring iteration (:func:`_compiled_read_supports`).
     """
+    sclip, nclip, sclip_low, sclip_high = clip
+    low = sclip_low if sclip_low is not None else sclip
+    high = sclip_high if sclip_high is not None else sclip
+    if (
+        read_clipped_ring_samples is not None
+        and not use_eccentric_anomaly
+        and 0.0 <= eps < 1.0  # extract_isophote_data rejects any other ellipticity
+        and _compiled_read_supports(image, mask, variance_map, variance_map_prepared, interpolation_order)
+    ):
+        use_variance = variance_map is not None
+        intens, variances = read_clipped_ring_samples(
+            image,
+            interpolation_order,
+            mask if mask is not None else _NO_MASK,
+            mask is not None,
+            variance_map if use_variance else image,
+            use_variance,
+            float(x0),
+            float(y0),
+            float(sma),
+            float(eps),
+            float(pa),
+            float(low),
+            float(high),
+            int(nclip),
+        )
+        return intens, (variances if use_variance else None)
     data = extract_isophote_data(
         image,
         mask,
@@ -994,9 +1063,6 @@ def _read_clipped_ring(
         interpolation_order=interpolation_order,
     )
     intens, variances = data.intens, data.variances
-    sclip, nclip, sclip_low, sclip_high = clip
-    low = sclip_low if sclip_low is not None else sclip
-    high = sclip_high if sclip_high is not None else sclip
     if nclip > 0 and clip_ring_values is not None:
         # Compiled, in place: both arrays are fresh copies made by the read.
         use_variance = variances is not None
@@ -1246,9 +1312,10 @@ def compute_harmonic_gradient(
     relative_step = config["astep"] / sma if config["linear_growth"] else config["astep"]
     inner_sma, outer_sma = sma / (1.0 + relative_step), sma * (1.0 + relative_step)
 
+    clip = (config.get("sclip", 3.0), config.get("nclip", 0), config.get("sclip_low"), config.get("sclip_high"))
     ring_values = []
     for ring_sma in (inner_sma, outer_sma):
-        data = extract_isophote_data(
+        intens, _ = _read_clipped_ring(
             image,
             mask,
             geometry["x0"],
@@ -1256,19 +1323,12 @@ def compute_harmonic_gradient(
             ring_sma,
             geometry["eps"],
             geometry["pa"],
-            use_eccentric_anomaly=config["use_eccentric_anomaly"],
-            variance_map=variance_map,
-            variance_map_prepared=variance_map_prepared,
-            interpolation_order=interpolation_order,
+            config["use_eccentric_anomaly"],
+            clip,
+            variance_map,
+            variance_map_prepared,
+            interpolation_order,
         )
-        intens = sigma_clip(
-            data.angles,
-            data.intens,
-            config.get("sclip", 3.0),
-            config.get("nclip", 0),
-            config.get("sclip_low"),
-            config.get("sclip_high"),
-        )[1]
         if intens.size == 0:
             return None
         ring_values.append(_ring_statistic_and_variance(intens, None, config["integrator"])[0])
@@ -1417,6 +1477,22 @@ def _compiled_iteration_supports(array, shape=None):
         and array.dtype == np.float64
         and array.dtype.isnative
         and (shape is None or array.shape == shape)
+    )
+
+
+def _compiled_read_supports(image, mask, variance_map, variance_map_prepared, interpolation_order):
+    """True when the compiled ring reads can take these arrays (see :func:`_compiled_iteration_supports`).
+
+    The mask must be absent or boolean, and a variance map must have been validated by
+    ``fit_image`` (unusable entries NaN); both must have the image's shape.
+    """
+    return (
+        interpolation_order in (1, 3)
+        and _compiled_iteration_supports(image)
+        and (mask is None or (isinstance(mask, np.ndarray) and mask.dtype == np.bool_ and mask.shape == image.shape))
+        and (
+            variance_map is None or (variance_map_prepared and _compiled_iteration_supports(variance_map, image.shape))
+        )
     )
 
 
@@ -1626,19 +1702,10 @@ def fit_isophote(
         ring_iteration is not None
         and not use_eccentric_anomaly
         and not (simultaneous_harmonics and isofit_mode == "in_loop")
-        and interpolation_order in (1, 3)
-        and _compiled_iteration_supports(sampling_image)
-        and (
-            mask is None
-            or (isinstance(mask, np.ndarray) and mask.dtype == np.bool_ and mask.shape == sampling_image.shape)
-        )
-        and (
-            variance_map is None
-            or (variance_map_prepared and _compiled_iteration_supports(variance_map, sampling_image.shape))
-        )
+        and _compiled_read_supports(sampling_image, mask, variance_map, variance_map_prepared, interpolation_order)
     )
     if compiled_iteration:
-        kernel_mask = mask if mask is not None else np.zeros((1, 1), dtype=np.bool_)
+        kernel_mask = mask if mask is not None else _NO_MASK
         kernel_variance = variance_map if variance_map is not None else sampling_image
         kernel_clip_low = float(sclip_low if sclip_low is not None else sclip)
         kernel_clip_high = float(sclip_high if sclip_high is not None else sclip)
@@ -1671,27 +1738,24 @@ def fit_isophote(
         kernel_fit = None
         # An ellipticity outside [0, 1) is left to extract_isophote_data, which rejects it.
         if compiled_iteration and 0.0 <= eps < 1.0:
-            try:
-                kernel_fit = ring_iteration(
-                    sampling_image,
-                    interpolation_order,
-                    kernel_mask,
-                    mask is not None,
-                    kernel_variance,
-                    variance_map is not None,
-                    float(x0),
-                    float(y0),
-                    float(sma),
-                    float(eps),
-                    float(pa),
-                    kernel_clip_low,
-                    kernel_clip_high,
-                    nclip,
-                )
-                if not kernel_fit[7]:
-                    kernel_fit = None  # nearly degenerate fit: the separate functions handle it
-            except np.linalg.LinAlgError:
-                kernel_fit = None  # singular fit, likewise
+            kernel_fit = ring_iteration(
+                sampling_image,
+                interpolation_order,
+                kernel_mask,
+                mask is not None,
+                kernel_variance,
+                variance_map is not None,
+                float(x0),
+                float(y0),
+                float(sma),
+                float(eps),
+                float(pa),
+                kernel_clip_low,
+                kernel_clip_high,
+                nclip,
+            )
+            if not kernel_fit[7]:
+                kernel_fit = None  # singular or nearly degenerate fit: the separate functions handle it
         if kernel_fit is not None:
             angles, intens, variances, total_points = kernel_fit[:4]
             phi = angles

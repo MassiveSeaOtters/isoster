@@ -179,6 +179,8 @@ def test_compiled_and_numpy_comparison_ring_clip_agree(monkeypatch, with_varianc
 
     image = hot_pixel_image()
     variance = np.full(image.shape, 0.04) if with_variance else None
+    # The compiled read clips the ring itself; without it both ways below read with SciPy.
+    monkeypatch.setattr(fitting, "read_clipped_ring_samples", None)
     rings = {}
     for label, kernel in (("compiled", fitting.clip_ring_values), ("numpy", None)):
         monkeypatch.setattr(fitting, "clip_ring_values", kernel)

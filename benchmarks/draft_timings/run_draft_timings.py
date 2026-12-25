@@ -581,17 +581,23 @@ def bench_maxsma() -> Dict[str, object]:
     gradients --- rather than inferred from one nominal pass per output ring,
     which undercounts by a large factor.
 
-    Two kinds of read are counted, because since 1.4.1 the default fit reads
-    most of its rings where a wrapper around the reference read cannot see them:
+    Three kinds of read are counted, because the default fit reads its rings
+    where a wrapper around the reference read cannot see them (the fitted rings
+    since 1.4.1, the gradient rings in the versions after 1.7.0):
 
     - ``compiled_reads``: calls of ``numba_kernels.ring_iteration``, the compiled
       iteration that reads, clips and fits a ring in one call. Its points are
       taken from its own return value (element 3, the usable samples read before
       clipping), so no read is inferred.
+    - ``comparison_reads``: calls of ``numba_kernels.read_clipped_ring_samples``,
+      the compiled read of the gradient rings and of the centred harmonic
+      gradient. It returns the samples left after clipping, so the points are
+      counted by a second, unclipped read of the same ring (this pass is not
+      timed). Zero on versions without that routine.
     - ``reference_reads``: calls of ``sampling.extract_isophote_data``, which the
-      fit still uses for the gradient rings, the centred harmonic gradient, and
-      any iteration the compiled call hands back. Its points are the usable
-      samples it returns, the same quantity.
+      fit uses for any ring the compiled calls do not take or hand back (up to
+      1.7.0 also for every gradient ring). Its points are the usable samples it
+      returns, the same quantity.
 
     ``sampling_calls`` and ``sampled_points`` are the sums. The first version of
     this block wrapped only ``extract_isophote_data``; on 1.4.1 and later it
@@ -606,6 +612,7 @@ def bench_maxsma() -> Dict[str, object]:
 
     original_read = fitting_module.extract_isophote_data
     original_kernel = fitting_module.ring_iteration
+    original_comparison = getattr(fitting_module, "read_clipped_ring_samples", None)
     tally: Counter = Counter()
 
     def counted_read(*args, **kwargs):
@@ -620,17 +627,26 @@ def bench_maxsma() -> Dict[str, object]:
         tally["compiled_points"] += int(kernel_result[3])
         return kernel_result
 
+    def counted_comparison(*args):
+        tally["comparison_reads"] += 1
+        tally["comparison_points"] += int(np.size(original_comparison(*args[:-1], 0)[0]))
+        return original_comparison(*args)
+
     out: Dict[str, object] = {"fixture": "wide", "compiled_iteration_available": original_kernel is not None}
     for label, cfg in configs.items():
         fitting_module.extract_isophote_data = counted_read
         if original_kernel is not None:
             fitting_module.ring_iteration = counted_kernel
+        if original_comparison is not None:
+            fitting_module.read_clipped_ring_samples = counted_comparison
         tally.clear()
         try:
             result = fit_image(image, config=cfg)
         finally:
             fitting_module.extract_isophote_data = original_read
             fitting_module.ring_iteration = original_kernel
+            if original_comparison is not None:
+                fitting_module.read_clipped_ring_samples = original_comparison
         sampling = dict(tally)
 
         isophotes = [iso for iso in result["isophotes"] if iso.get("sma")]
@@ -640,10 +656,14 @@ def bench_maxsma() -> Dict[str, object]:
             "stop_codes": dict(Counter(int(iso["stop_code"]) for iso in isophotes)),
             "median_iterations": statistics.median(iterations) if iterations else None,
             "total_iterations": sum(iterations),
-            "sampling_calls": sampling.get("compiled_reads", 0) + sampling.get("reference_reads", 0),
-            "sampled_points": sampling.get("compiled_points", 0) + sampling.get("reference_points", 0),
+            "sampling_calls": sum(sampling.get(f"{kind}_reads", 0) for kind in ("compiled", "comparison", "reference")),
+            "sampled_points": sum(
+                sampling.get(f"{kind}_points", 0) for kind in ("compiled", "comparison", "reference")
+            ),
             "compiled_reads": sampling.get("compiled_reads", 0),
             "compiled_points": sampling.get("compiled_points", 0),
+            "comparison_reads": sampling.get("comparison_reads", 0),
+            "comparison_points": sampling.get("comparison_points", 0),
             "reference_reads": sampling.get("reference_reads", 0),
             "reference_points": sampling.get("reference_points", 0),
         }

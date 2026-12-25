@@ -35,6 +35,7 @@ current counts run `uv run pytest tests/ --collect-only -q`.
 | `test_huang2013_campaign_fault_tolerance.py` | 811 | 20 | Fault-tolerance and status-check logic for the Huang2013 campaign runner |
 | `test_model.py` | 294 | 11 | `build_isoster_model()`, pixel assignment, model completeness |
 | `test_public_api.py` | 187 | 4 | Public surface (`fit_image`, `isophote_results_to_fits`, `build_isoster_model`) |
+| `test_tuned_ring_kernels.py` | 455 | 120 | Compiled gradient-ring read, harmonic fit, spline filter, angle tables and matrix inverse against the NumPy and SciPy code; whole fits with all of them on and off |
 | `test_sampling.py` | 49 | 2 | `sample_isophote()` — basic path sampling smoke tests |
 | **integration/** | | | |
 | `test_cli.py` | 69 | 1 | CLI entry-point (`isoster` command) basic invocation |
