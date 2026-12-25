@@ -17,8 +17,8 @@ Five categories under `tests/`:
 | `real_data/` | 4 | Real images; **deselected by default** (needs bundled data, and LaTeX fonts for the figure tests) |
 
 On 2026-12-25 (branch `perf/tuned-ring-kernels`, after 1.7.0) `unit/`, `integration/`,
-`validation/` and `multiband/` gave 2124 passed and 2 skipped, and with `NUMBA_DISABLE_JIT=1`
-1807 passed and 319 skipped (tests of compiled routines); `real_data/` was not run. The table above
+`validation/` and `multiband/` gave 2125 passed and 2 skipped, and with `NUMBA_DISABLE_JIT=1`
+1807 passed and 320 skipped (tests of compiled routines); `real_data/` was not run. The table above
 is older. As of 2026-12-04 (1.6.0) pytest discovers 1870 tests and deselects 5 (the four
 under `real_data/` and the one in `integration/`), leaving 1865 selected; the full
 run on that date reported 1865 passed. A full run with `NUMBA_DISABLE_JIT=1` has not

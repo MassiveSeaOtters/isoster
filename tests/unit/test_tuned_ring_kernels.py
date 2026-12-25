@@ -447,6 +447,20 @@ def test_every_tuned_routine_is_used_by_default(monkeypatch):
     assert min(calls.values()) >= 1 and len(calls) == 4
 
 
+@needs_numba
+def test_warmup_runs_every_tuned_routine(monkeypatch):
+    """Benchmarks call it before timing; it once kept an old argument list and raised TypeError."""
+    names = ("ring_iteration", "read_clipped_ring_samples", "harmonic_pair_fit", "cubic_spline_coefficients")
+    called = set()
+    for name in names:
+        original = getattr(kernels, name)
+        monkeypatch.setattr(
+            kernels, name, lambda *args, name=name, original=original: called.add(name) or original(*args)
+        )
+    kernels.warmup_numba()
+    assert called == set(names)
+
+
 def test_fit_runs_without_the_compiled_routines(monkeypatch):
     """What an installation without numba does."""
     _disable_tuned_kernels(monkeypatch)

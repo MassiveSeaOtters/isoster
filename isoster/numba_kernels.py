@@ -1924,11 +1924,15 @@ def warmup_numba():
     _ = _build_harmonic_matrix_numba(phi)
     image = np.ones((32, 32))
     for order in (1, 3):
-        _ = _ring_iteration_numba(
-            image, order, np.zeros((32, 32), dtype=np.bool_), True, image, False, 16.0, 16.0, 5.0, 0.2, 0.3, 3.0, 3.0, 1
-        )
+        ring = (image, order, np.zeros((32, 32), dtype=np.bool_), True, image, False, 16.0, 16.0, 5.0, 0.2, 0.3)
+        # Through the functions a fit calls, which add the read-only angle tables: numba
+        # compiles read-only and writable arrays separately.
+        _ = ring_iteration(*ring, 3.0, 3.0, 1)
+        _ = read_clipped_ring_samples(*ring, 3.0, 3.0, 1)
+    _ = cubic_spline_coefficients(image)
     _ = _clip_ring_values_numba(np.arange(8.0), np.empty(0), False, 3.0, 3.0, 1)
     intens = 1.0 + np.cos(3.0 * phi)
+    _ = harmonic_pair_fit(phi, intens, intens, False, 3.0)
     for order in (1, 3):
         for use_variance, median in ((False, False), (True, True)):
             _ = _ring_intensity_error_numba(

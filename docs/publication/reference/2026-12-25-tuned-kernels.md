@@ -84,10 +84,10 @@ image in any version; this change does not cure that and does not make it worse.
 
 ## Tests
 
-`tests/unit/test_tuned_ring_kernels.py`, 120 tests: each routine against the NumPy and SciPy code,
+`tests/unit/test_tuned_ring_kernels.py`, 121 tests: each routine against the NumPy and SciPy code,
 and whole fits in 14 configurations with all of them on and off. Fifteen guarded lines were
 broken one at a time in a copy; each break made a test fail. Suite (`unit`, `integration`,
-`validation`, `multiband`): 2124 passed, 2 skipped; with `NUMBA_DISABLE_JIT=1` 1807 passed, 319
+`validation`, `multiband`): 2125 passed, 2 skipped; with `NUMBA_DISABLE_JIT=1` 1807 passed, 320
 skipped.
 
 Two defects of the first draft were found by tests and fixed before the commit:
@@ -106,6 +106,8 @@ Two defects of the first draft were found by tests and fixed before the commit:
 - The spline filter runs on one thread. Four C++ threads took 38 ms at 4000 px against 125 ms on one.
 - Compiling the whole ring loop was not attempted. Adding up the measured parts gives an upper
   limit of about 5 times the speed of 1.7.0 with numba and 6 with C++, before any bookkeeping.
-- No independent review of the code was made.
+- No independent review of the code was made. A second reading by its author after the first
+  commit (`de8cb15`) found that `warmup_numba()`, which benchmarks call before timing, still used an old argument list and raised a TypeError; no test called it. Fixed,
+  with a test. No fit was affected.
 - Benchmarks that count ring reads were adapted (`draft_timings`, `lazy_gradient`,
   `profile_bare_fit.py`); the count at 100 px is still 579 (410 iterations, 169 gradient rings).
