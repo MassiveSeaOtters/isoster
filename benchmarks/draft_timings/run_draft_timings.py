@@ -486,7 +486,7 @@ def bench_multiband_bands() -> Dict[str, object]:
     ``fit_image`` of the first band's image is timed in the same interleaved set,
     as the reference a joint fit is compared with.
 
-    What runs: after 1.7.0 the whole loop of a ring is one compiled call
+    What runs: since 1.8.0 the whole loop of a ring is one compiled call
     (``ring_loop_mb.joint_ring_loop``), built on the iteration described next, which
     ran on its own before. Since 1.5.1 every iteration of the default fit (joint intercepts,
     shared validity) is one compiled call, ``numba_kernels_mb.joint_ring_iteration``,
@@ -590,7 +590,7 @@ def bench_maxsma() -> Dict[str, object]:
 
     Three kinds of read are counted, because the default fit reads its rings
     where a wrapper around the reference read cannot see them (the fitted rings
-    since 1.4.1, the gradient rings in the versions after 1.7.0):
+    since 1.4.1, the gradient rings since 1.8.0):
 
     - ``compiled_reads``: calls of ``numba_kernels.ring_iteration``, the compiled
       iteration that reads, clips and fits a ring in one call. Its points are

@@ -16,7 +16,7 @@ Five categories under `tests/`:
 | `multiband/` | 758 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
 | `real_data/` | 4 | Real images; **deselected by default** (needs bundled data, and LaTeX fonts for the figure tests) |
 
-On 2026-12-26 (branch `perf/tuned-ring-kernels`, after 1.7.0) `unit/`, `integration/`,
+On 2026-12-26 (1.8.0) `unit/`, `integration/`,
 `validation/` and `multiband/` gave 2376 passed and 2 skipped, and with `NUMBA_DISABLE_JIT=1`
 1919 passed and 459 skipped. The day before, `unit/`, `integration/`,
 `validation/` and `multiband/` gave 2125 passed and 2 skipped, and with `NUMBA_DISABLE_JIT=1`

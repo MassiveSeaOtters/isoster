@@ -1,5 +1,8 @@
 # Compiled ring loop, and two errors fixed (2026-12-26, after isoster 1.7.0)
 
+> Released as isoster 1.8.0 on 2026-12-26. The text below was written before the release and calls
+> this code "after 1.7.0" or by its branch.
+
 Branch `perf/tuned-ring-kernels`, on top of the [tuned compiled routines](2026-12-25-tuned-kernels.md)
 ("the branch before" below). The package version is still 1.7.0 and nothing is released. **No
 number quoted in the paper has been re-measured with this code.**
@@ -87,6 +90,6 @@ passed and 2 skipped with numba, 1910 passed and 378 skipped without.
 
 - Multi-band fits keep their Python loop here; they got a compiled one the same day
   ([record](2026-12-26-multiband-ring-loop.md)).
-- The paper's timings and the version number are left as they are. The two benchmark scripts that
+- The paper's timings are left as they are. The two benchmark scripts that
   could not be used for a new run (the three-way launcher; `lazy_gradient`, which counted numba's
   compilation as fit time) were repaired afterwards, without a new timing.

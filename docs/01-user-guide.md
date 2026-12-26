@@ -39,6 +39,31 @@ three bands is now faster than fitting the bands separately (about half the time
 since 1.5.2). It applies with one mask, per-band masks and, since 1.5.3, `loose_validity=True`.
 See `docs/10-multiband.md`, "Joint fit against separate single-band fits".
 
+## What changes in 1.8.0
+
+Release 1.8.0 makes the default fits faster and corrects two errors. No option, column or
+default changes.
+
+- **Faster fits.** The whole iteration loop of a default ring now runs in one compiled call. On
+  SGA-2020 cutouts the default single-band fit takes about a quarter of its 1.7.0 time (0.28 with
+  a variance map), and a joint fit of two or three bands a bit more than a third. These ratios
+  were measured on a laptop in use, so they are rough. The speed figures elsewhere in these
+  pages were measured with the version they name and are not updated. Fits with loose validity, the
+  median, the reference-band mode or regularization gain less, from the faster parts only.
+- **`fix_pa=True` holds the position angle.** Up to 1.7.0 a ring whose ellipticity stepped
+  below zero had its PA turned by 90° in spite of `fix_pa`, with stop code 0. Now the
+  ellipticity stops at 0. On a round galaxy about half of the rings report `eps = 0`, and their
+  `eps_err` does not describe a value on this limit. Refit if you used `fix_pa=True` with a free
+  ellipticity.
+- **Central regularization and the PA.** The penalty now takes 179° and 1° as 2° apart, not
+  178°. The option is off by default.
+- **Other results agree with 1.7.0 to rounding**, except on rings that never settle (stop code 2 or
+  a gradient failure). There the iterations amplify rounding, and a ring can end elsewhere, as
+  it does in 1.7.0 when the image is changed in its 13th digit.
+- **Known limit, now documented.** The errors of the harmonics, and on rings of about 6 to 8 px
+  those of the geometry, are smaller than the actual scatter; see "The harmonic errors are too
+  small" below. The columns are not corrected.
+
 ## What changes in 1.7.0
 
 Release 1.7.0 changes multi-band fits only; single-band fits are unchanged.

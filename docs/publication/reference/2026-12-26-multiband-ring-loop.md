@@ -1,5 +1,8 @@
 # Second review of the compiled ring loop, and the same loop for multi-band (2026-12-26, after isoster 1.7.0)
 
+> Released as isoster 1.8.0 on 2026-12-26. The text below was written before the release and calls
+> this code "after 1.7.0" or by its branch.
+
 Branch `perf/tuned-ring-kernels`, on top of the [compiled ring loop](2026-12-26-compiled-ring-loop.md)
 ("the commit before" below, `f18c147`). The package version is still 1.7.0 and nothing is
 released. **No number quoted in the paper has been re-measured with this code.**
@@ -99,7 +102,6 @@ thing run after an installation. One installation gives the same digits in every
 
 ## Not done
 
-- The accurate timing on a quiet laptop, the paper's timings, the version number and the repair of
-  the benchmark scripts.
+- An accurate timing on a quiet machine, and the paper's timings.
 - Loose validity, the median, the reference-band mode and regularized fits keep the Python loop.
 - Correcting the harmonic errors, and the geometry errors of the smallest rings.

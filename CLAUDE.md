@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project Overview
 
-ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical isophote fitting in galaxy images. It runs tens of times faster than `photutils.isophote` (median 58x over the 237 of 243 synthetic Sersic configurations photutils could fit; median of 5 timings per case after a warm-up, archived in `benchmarks/performance/reference_speedup.json`; measured with isoster 1.7.0 on 2026-12-05). Each iteration of the default ring fit (read, clipping, harmonic solve) runs as one compiled Numba call; scipy's `map_coordinates` is the reference read.
+ISOSTER (ISOphote on STERoid) is an accelerated Python library for elliptical isophote fitting in galaxy images. It runs tens of times faster than `photutils.isophote` (median 58x over the 237 of 243 synthetic Sersic configurations photutils could fit; median of 5 timings per case after a warm-up, archived in `benchmarks/performance/reference_speedup.json`; measured with isoster 1.7.0 on 2026-12-05). The whole iteration loop of a default ring fit (read, clipping, harmonic solve, geometry step) runs as one compiled Numba call since 1.8.0, single-band and multi-band; scipy's `map_coordinates` is the reference read.
 
 ## Non-negotiable Rules for developing
 

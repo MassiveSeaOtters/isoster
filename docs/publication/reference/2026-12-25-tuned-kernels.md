@@ -1,5 +1,7 @@
 # Tuned compiled routines, and whether C++ would help (2026-12-25, after isoster 1.7.0)
 
+> Released as part of isoster 1.8.0 on 2026-12-26.
+
 Branch `perf/tuned-ring-kernels`, from main at `b96f53b`. The package version is still 1.7.0 and
 nothing is released. **No number quoted in the paper has been re-measured with this code**: the
 archived timings describe 1.7.0 as released.

@@ -135,16 +135,16 @@ outside the public docs tree.
 - `isoster/utils.py`: serialization to/from FITS and Astropy tables.
 - `isoster/plotting.py`: QA visualization (`plot_qa_summary`, `plot_qa_summary_extended`, `plot_comparison_qa_figure`). Multi-method comparison figures support three auto-detected layout modes (solo, 1v1, 3-way), cross-method PA anchoring, errorbars, stop-code markers, mask overlays, contour-gated isophote overlays, model iso-brightness contours, and optional asinh SB-profile scaling with an intensity-zero reference line. Isophote contours dispatch by tool and harmonic convention: isoster phi-mode uses image-azimuth contours, isoster EA/psi-mode and photutils use eccentric-anomaly contours, and AutoProf deliberately falls back to pure ellipses until its coefficient scale is ported. `build_method_profile()` standardizes isophote lists or array dicts into a common profile format. `METHOD_STYLES` provides default visual styles for isoster/photutils/autoprof.
 - `isoster/cli.py`: command-line interface entry point.
-- `isoster/numba_kernels.py`: Numba kernels, each with a NumPy fallback that runs when numba cannot be imported or `NUMBA_DISABLE_JIT=1` (numba is a required dependency since 1.4.1; the compiled ring iteration halved the default fit's time then, median ratio 0.51 on SGA-2020 galaxies, `docs/publication/reference/2026-12-02-speed-review.md`), and `ring_iteration`, the compiled routine that does one whole iteration of the ring fit (1.4.1; see "Compiled ring iteration"), and `ring_intensity_error`, one call per ring for `intens_err_with_geometry` (1.6.0). After 1.7.0 also `read_clipped_ring_samples` (the gradient rings), `harmonic_pair_fit` (one harmonic order), `cubic_spline_coefficients` (the spline filter) and `fill_non_finite` (the nearest finite pixel of every hole).
-- `isoster/ring_loop.py` (after 1.7.0): `ring_loop`, the compiled iteration loop of a default single-band ring, and the rules it shares with the Python loop of `fit_isophote`: `largest_free_harmonic`, `step_geometry`, `step_ellipticity` (all three also serve the multi-band loops). See "Compiled ring loop".
-- `isoster/_numba_cache.py` (after 1.7.0): `stamp_all_sources`, which makes numba's cache on disk notice a change in any file with compiled code. See "Compiled code and numba's cache".
+- `isoster/numba_kernels.py`: Numba kernels, each with a NumPy fallback that runs when numba cannot be imported or `NUMBA_DISABLE_JIT=1` (numba is a required dependency since 1.4.1; the compiled ring iteration halved the default fit's time then, median ratio 0.51 on SGA-2020 galaxies, `docs/publication/reference/2026-12-02-speed-review.md`), and `ring_iteration`, the compiled routine that does one whole iteration of the ring fit (1.4.1; see "Compiled ring iteration"), and `ring_intensity_error`, one call per ring for `intens_err_with_geometry` (1.6.0). Since 1.8.0 also `read_clipped_ring_samples` (the gradient rings), `harmonic_pair_fit` (one harmonic order), `cubic_spline_coefficients` (the spline filter) and `fill_non_finite` (the nearest finite pixel of every hole).
+- `isoster/ring_loop.py` (1.8.0): `ring_loop`, the compiled iteration loop of a default single-band ring, and the rules it shares with the Python loop of `fit_isophote`: `largest_free_harmonic`, `step_geometry`, `step_ellipticity` (all three also serve the multi-band loops). See "Compiled ring loop".
+- `isoster/_numba_cache.py` (1.8.0): `stamp_all_sources`, which makes numba's cache on disk notice a change in any file with compiled code. See "Compiled code and numba's cache".
 - `isoster/intensity_error.py`: `intens_err_with_geometry` (1.6.0): the interpolation kernel as pixel weights, the geometry derivatives, the NumPy reference `intensity_error_numpy` and the dispatcher `intensity_error_with_geometry`, which calls the compiled kernel when numba is available. See "Gradient error and ring statistics" below and `docs/03-algorithm.md`, "Intensity error with the geometry refit".
 - `isoster/output_paths.py`: output directory and file path construction helpers.
 - `isoster/optimize.py`: compatibility facade re-exporting driver/fitting APIs.
 - `isoster/multiband/`: parallel module tree for
   joint multi-band free fit. Sibling of the core modules, never edits
   them. Contains `sampling_mb.py`, `fitting_mb.py`, `driver_mb.py`,
-  `ring_loop_mb.py` (after 1.7.0: the compiled loop of a default ring, see
+  `ring_loop_mb.py` (1.8.0: the compiled loop of a default ring, see
   "Compiled multi-band loop"), `config_mb.py`, `utils_mb.py`, `plotting_mb.py`, `band_noise_mb.py`
   (1.7.0: per-band noise scales, entry normalization and the scale-back
   of flux-unit columns), and a multi-band
@@ -407,7 +407,7 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
   (`extract_isophote_data`, `sigma_clip`, `fit_first_and_second_harmonics`), which are also
   the reference the compiled routine is tested against. The ring of forced photometry always
   uses the separate functions.
-- **Gradient rings and harmonic fits (after 1.7.0).** The rings `compute_gradient` and
+- **Gradient rings and harmonic fits (1.8.0).** The rings `compute_gradient` and
   `compute_harmonic_gradient` compare with the fitted one go through `_read_clipped_ring`,
   which makes one compiled call, `read_clipped_ring_samples`, under the same conditions on the
   arrays (`_compiled_read_supports`); in free fits and forced photometry alike. The harmonic
@@ -415,7 +415,7 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
   samples, eccentric anomaly included, whatever their memory layout. Fits it flags (3 samples
   or fewer, nearly degenerate, a sample that is not finite) fall to the design-matrix solve,
   which also decides what such a ring reports.
-- **What makes the kernels fast (after 1.7.0).** (1) The sines and cosines of the sample angles
+- **What makes the kernels fast (1.8.0).** (1) The sines and cosines of the sample angles
   depend only on the number of samples, so they are computed once per ring size and kept
   (`_ring_angle_table`, the 256 sizes used last, read-only). (2) A ring that stays 3 px clear of
   the image edge is read without the tests for mirrored pixels. (3) The small normal matrices
@@ -442,7 +442,7 @@ of the iteration (gradient, geometry step, convergence test, bookkeeping) is unc
 
 ### Compiled ring loop
 
-After 1.7.0 the whole loop of a default ring runs in one compiled call, `ring_loop.ring_loop`:
+Since 1.8.0 the whole loop of a default ring runs in one compiled call, `ring_loop.ring_loop`:
 the ring iteration above, the gradient, the convergence tests, the best iteration and the
 geometry step. `fit_isophote` keeps what comes before and after the loop: the errors, the
 reported average, the harmonics, the aperture photometry.
@@ -486,7 +486,7 @@ first fit compiles again, for some tens of seconds.
 
 ### Compiled multi-band loop
 
-After 1.7.0 the whole loop of a default multi-band ring runs in one compiled call as well,
+Since 1.8.0 the whole loop of a default multi-band ring runs in one compiled call as well,
 `multiband/ring_loop_mb.joint_ring_loop`, as in single-band ("Compiled ring loop" above).
 `fit_isophote_mb` keeps the errors, the output row, the harmonics and the fixed-shape averages.
 
@@ -512,7 +512,7 @@ After 1.7.0 the whole loop of a default multi-band ring runs in one compiled cal
 
 A cubic read needs the image's B-spline coefficients, one filter pass over the whole image
 (`sampling.prepare_sampling_image`; per band in `multiband/sampling_mb.prepare_sampling_stack`).
-After 1.7.0 both call `sampling.spline_coefficients`, which runs the compiled
+Since 1.8.0 both call `sampling.spline_coefficients`, which runs the compiled
 `numba_kernels.cubic_spline_coefficients` or, without numba, `scipy.ndimage.spline_filter`. It is
 SciPy's recursion with its mirror boundary and agrees with it to rounding. It is faster because
 it filters many neighbouring lines side by side, in blocks that fit in the processor's cache,
@@ -851,7 +851,7 @@ interface is as follows.
   4e2952c, `outputs/benchmark_prepaper_fixes/u4/timing_summary.out`), within the 15 %
   budget of the pre-paper round.
 - It changes no other number: the fit never reads it.
-- After 1.7.0 the mean of a five-term fit has its own shorter routine,
+- Since 1.8.0 the mean of a five-term fit has its own shorter routine,
   `_mean_intensity_error_numba`, which sums over the pixels the ring touches instead of over
   pairs of samples. The median, in-loop ISOFIT and a nearly degenerate fit keep the general
   `_ring_intensity_error_numba`; `ring_intensity_error` chooses. The two agree to 1e-9 or
