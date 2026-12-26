@@ -113,6 +113,9 @@ Supporting documents, in order of events:
   routines, not released. The default fit takes about a quarter of the time of 1.7.0 (rough
   ratio); `fix_pa` and the central regularization's PA difference corrected; how much too small
   the harmonic errors are.
+- [Second review, and the multi-band loop](reference/2026-12-26-multiband-ring-loop.md): on top
+  of the compiled ring loop, not released. Six defects at unusual inputs or in source checkouts
+  corrected; a default multi-band fit takes about 0.34 to 0.42 of its time before (rough ratio).
 - [Multi-band harmonics](reference/2026-12-03-multiband-harmonics.md): isoster 1.5.0.
   The multi-band fitter gets the centred gradient per band, measures harmonics on the
   reported ellipse and stores none where the gradient fails the fit's test (two-band mocks

@@ -1823,10 +1823,13 @@ def fit_isophote(
                 best_gradient_relative_error = fit.relative_error
             if compute_errors:
                 use_error = cfg.use_corrected_errors and not np.isnan(fit.gradient_error)
+                # NumPy numbers, as the Python loop has: a square that overflows is then
+                # infinite, where a Python float raises OverflowError.
+                ellipse = (np.float64(value) for value in (fit.x0, fit.y0, sma, fit.eps, fit.pa, fit.gradient))
                 best_error_inputs = (
-                    (best_angles, best_intens, fit.x0, fit.y0, sma, fit.eps, fit.pa, fit.gradient),
+                    (best_angles, best_intens, *ellipse),
                     dict(
-                        gradient_error=fit.gradient_error if use_error else None,
+                        gradient_error=np.float64(fit.gradient_error) if use_error else None,
                         cov_matrix=fit.covariance,
                         coeffs=fit.coeffs,
                         use_exact_covariance=variance_map is not None,

@@ -26,6 +26,8 @@ from typing import Tuple
 import numpy as np
 from numpy.typing import NDArray
 
+from ._numba_cache import stamp_all_sources
+
 # Try to import numba, set flag for availability
 # Also check NUMBA_DISABLE_JIT environment variable
 try:
@@ -423,7 +425,7 @@ def build_harmonic_matrix(phi: NDArray[np.floating]) -> NDArray[np.floating]:
 # =============================================================================
 
 
-@njit(cache=True)
+@njit
 def _interpolate_pixel(array, y, x, order, weights_y, weights_x):
     """Value of ``array`` at (y, x), as ``scipy.ndimage.map_coordinates`` computes it.
 
@@ -468,7 +470,7 @@ def _interpolate_pixel(array, y, x, order, weights_y, weights_x):
             row = -row
         elif row > height - 1:
             row = 2 * (height - 1) - row
-        if row < 0:  # an axis of length one has nothing to mirror onto
+        if row < 0 or row > height - 1:  # an axis of length one has nothing to mirror onto
             row = 0
         for b in range(n_taps):
             column = first_x + b
@@ -476,7 +478,7 @@ def _interpolate_pixel(array, y, x, order, weights_y, weights_x):
                 column = -column
             elif column > width - 1:
                 column = 2 * (width - 1) - column
-            if column < 0:
+            if column < 0 or column > width - 1:
                 column = 0
             value += array[row, column] * weights_y[a] * weights_x[b]
     return value
@@ -497,6 +499,11 @@ MAX_VARIANCE_INFLATION = 1.0e4
 #: Functions compiled with these flags must test with :func:`_is_finite`, never with
 #: ``np.isfinite``: numba writes that as ``x - x == 0``, and a compiler that may reorder
 #: sums cancels ``x - x`` and lets every NaN through.
+#:
+#: Helpers that end up in such a kernel and are never called from Python have no cache of
+#: their own (``@njit`` without ``cache=True``). A kernel compiled in a process that loads a
+#: helper from the cache is optimized differently from one compiled with the helper, so its
+#: last digits would depend on which fit happened to run first after an installation.
 _ROUNDING_FASTMATH = {"reassoc", "nsz", "contract", "arcp"}
 
 #: Distance (pixels) a ring keeps from the image edge to be read without edge handling.
@@ -576,7 +583,7 @@ def _interpolate_interior_pixel(array, y, x, order):
     return value
 
 
-@njit(cache=True, fastmath=_ROUNDING_FASTMATH)
+@njit(fastmath=_ROUNDING_FASTMATH)
 def _sample_ring(
     image,
     order,
@@ -618,10 +625,13 @@ def _sample_ring(
         x[i] = x0 + x_rot * cos_pa - y_rot * sin_pa
         y[i] = y0 + x_rot * sin_pa + y_rot * cos_pa
 
-    # No point of the ellipse is further than sma from its centre. A NaN centre fails
-    # these comparisons and is rejected sample by sample below.
+    # No point of the ellipse is further than sma from its centre. A NaN centre, a position
+    # angle that is not finite and a negative sma fail these comparisons; the samples are
+    # then tested one by one below.
     interior = (
-        x0 - sma >= _INTERIOR_MARGIN
+        sma >= 0.0
+        and abs(pa) < np.inf
+        and x0 - sma >= _INTERIOR_MARGIN
         and y0 - sma >= _INTERIOR_MARGIN
         and x0 + sma <= width - 1 - _INTERIOR_MARGIN
         and y0 + sma <= height - 1 - _INTERIOR_MARGIN
@@ -663,7 +673,7 @@ def _sample_ring(
     return count
 
 
-@njit(cache=True, fastmath=_ROUNDING_FASTMATH)
+@njit(fastmath=_ROUNDING_FASTMATH)
 def _clip_sampled_ring(intens, variances, use_variance, index, count, clip_low, clip_high, nclip):
     """Sigma-clip the first ``count`` samples in place; return the number kept.
 
@@ -697,7 +707,7 @@ def _clip_sampled_ring(intens, variances, use_variance, index, count, clip_low, 
     return count
 
 
-@njit(cache=True)
+@njit
 def _invert_normal_matrix(matrix):
     """``(inverse, usable)`` of the small symmetric matrix of a least-squares fit.
 
@@ -1021,8 +1031,8 @@ def _harmonic_pair_fit_numba(angles, intens, variances, use_variance, order):
 
     Returns:
         (a, b, a_err, b_err, usable), raw amplitudes in image units. ``usable`` is False
-        with 3 samples or fewer, for a nearly degenerate fit (``MAX_VARIANCE_INFLATION``)
-        and when a sample is not finite; the caller then uses its own solve.
+        with 3 samples or fewer, for a nearly degenerate fit (``MAX_VARIANCE_INFLATION``),
+        when a sample is not finite and when a variance is not positive; the caller then uses its own solve.
     """
     count = intens.shape[0]
     if count <= 3:
@@ -1034,6 +1044,8 @@ def _harmonic_pair_fit_numba(angles, intens, variances, use_variance, order):
         cosines[i] = np.cos(order * angles[i])
     s0 = s1 = s2 = s11 = s12 = s22 = r0 = r1 = r2 = 0.0
     for i in range(count):
+        if use_variance and not variances[i] > 0.0:
+            return 0.0, 0.0, 0.0, 0.0, False
         weight = 1.0 / variances[i] if use_variance else 1.0
         weighted_sine = weight * sines[i]
         weighted_cosine = weight * cosines[i]
@@ -1092,7 +1104,7 @@ _COLUMN_BLOCK = 64
 _ROW_BLOCK = 8
 
 
-@njit(cache=True, fastmath=_ROUNDING_FASTMATH)
+@njit(fastmath=_ROUNDING_FASTMATH)
 def _filter_spline_lines(lines, count):
     """Filter the first ``count`` columns of ``lines`` along axis 0, in place.
 
@@ -1327,7 +1339,7 @@ def _axis_taps(coordinate, order, length, indices, weights):
             index = -index
         elif index > length - 1:
             index = 2 * (length - 1) - index
-        if index < 0:  # an axis of length one has nothing to mirror onto
+        if index < 0 or index > length - 1:  # an axis of length one has nothing to mirror onto
             index = 0
         indices[a] = index
     return first
@@ -1346,7 +1358,7 @@ def _usable_variance(value, fallback):
 _TAP_PAD = 3
 
 
-@njit(cache=True)
+@njit
 def _edge_pair_covariance(
     i, j, taps, index_y, index_x, padded_y, padded_x, use_variance, variance_map, fallback_variance
 ):
@@ -1948,7 +1960,7 @@ def _ring_intensity_error_numba(
     return variance_fixed, max(variance_fixed + variance_geometry, 0.0)
 
 
-@njit(cache=True, fastmath=_ROUNDING_FASTMATH)
+@njit(fastmath=_ROUNDING_FASTMATH)
 def _pixel_covariance_sums(
     x, y, order, height, width, weighted_design, use_variance, variance_map, fallback_variance, box_y0, box_x0, slots
 ):
@@ -2091,6 +2103,9 @@ def _mean_intensity_error_numba(
             fallback_variance += variances[i] / n
             for k in range(5):
                 weighted_design[i, k] = design[i, k] * weight
+        # The square of the total weight, used below, must stay within the range of a float.
+        if not (weight_total > 1e-100 and weight_total < 1e100):
+            return np.nan, np.nan, False
     normal_matrix = np.zeros((5, 5))
     right_side = np.zeros(5)
     square_sums = np.zeros(4)
@@ -2214,8 +2229,9 @@ def _compiled_intensity_error(
     """
     if not median and extra_orders.size == 0:
         # Every tap lies within sma + 3 pixels of the center, mirrored ones included.
-        box_y0, box_y1 = max(int(y0 - sma) - 4, 0), min(int(y0 + sma) + 5, height)
-        box_x0, box_x1 = max(int(x0 - sma) - 4, 0), min(int(x0 + sma) + 5, width)
+        reach = abs(sma)  # a direct call of fit_isophote may pass a negative sma
+        box_y0, box_y1 = max(int(y0 - reach) - 4, 0), min(int(y0 + reach) + 5, height)
+        box_x0, box_x1 = max(int(x0 - reach) - 4, 0), min(int(x0 + reach) + 5, width)
         variance_fixed, variance_total, usable = _mean_intensity_error_numba(
             height,
             width,
@@ -2349,6 +2365,8 @@ def warmup_numba():
 # =============================================================================
 # Module Initialization
 # =============================================================================
+
+stamp_all_sources(globals())
 
 if __name__ == "__main__":
     # Test the implementations

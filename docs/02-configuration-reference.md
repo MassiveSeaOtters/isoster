@@ -240,7 +240,9 @@ Fix individual geometry parameters during iterative fitting.
 - `fix_pa=True` with a free ellipticity: where the galaxy is elongated at right angles to
   the fixed PA, the best allowed shape is a circle, and the ring reports `eps = 0` at the
   fixed PA. Up to 1.7.0 such a ring, or a nearly round one that noise pushed below
-  `eps = 0`, had its PA turned by 90° in spite of `fix_pa`, with stop code 0.
+  `eps = 0`, had its PA turned by 90° in spite of `fix_pa`, with stop code 0. On a round
+  galaxy about half of the rings therefore report exactly `eps = 0`; their `eps_err` does not
+  describe a value that sits on this limit.
 - When all three are `True`, fitting becomes pure photometry extraction with
   predetermined geometry (still iterates for convergence unless using `template`).
 - Constraints are respected by both `'largest'` and `'simultaneous'`

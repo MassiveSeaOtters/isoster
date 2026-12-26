@@ -333,3 +333,73 @@ def test_free_pa_still_turns_when_the_ellipticity_changes_sign():
     config = IsosterConfig(x0=60.0, y0=60.0, eps=0.2, pa=0.5 + np.pi / 2, sma0=8.0, maxsma=20.0)
     rings = [ring for ring in fit_image(_galaxy(noise=0.02), config=config)["isophotes"] if ring["sma"] > 5.0]
     assert all(abs((ring["pa"] - 0.5 + np.pi / 2) % np.pi - np.pi / 2) < 0.1 for ring in rings)
+
+
+def test_extremely_faint_flux_does_not_stop_the_fit():
+    """Gradients whose square leaves the range of a float give infinite errors, not an exception."""
+    image = _galaxy(noise=0.0) * 1e-160
+    with np.errstate(all="ignore"):
+        rings = fit_image(image, config=IsosterConfig(x0=60.0, y0=60.0, sma0=8.0, maxsma=40.0))["isophotes"]
+    assert len(rings) > 20
+
+
+_BOUNDS_CHECKED = """
+import warnings
+import numpy as np
+import isoster
+warnings.simplefilter("ignore")
+from isoster.config import IsosterConfig
+from isoster.fitting import fit_isophote
+from isoster.sampling import prepare_sampling_image
+y, x = np.mgrid[:121, :121]
+image = 100.0 * np.exp(-np.hypot(x - 60.0, y - 60.0) / 15.0)
+prepared, order = prepare_sampling_image(image, "cubic")
+start = dict(x0=60.0, y0=60.0, eps=0.2, pa=0.4)
+for sma, change in ((30.0, dict(pa=np.nan)), (30.0, dict(pa=np.inf)), (30.0, dict(x0=np.nan)), (-30.0, {}), (-8.0, {})):
+    row = fit_isophote(image, None, sma, {**start, **change}, IsosterConfig(), sampling_image=prepared,
+                       interpolation_order=order)
+    print(row["stop_code"])
+strip = np.exp(-np.arange(101.0) / 20.0)[None, :]
+for thin in (strip, strip.T):  # an image one pixel high, and one pixel wide
+    isoster.fit_image(thin, config=IsosterConfig(sma0=3.0, minsma=1.0, maxsma=10.0))
+"""
+
+
+@needs_numba
+def test_impossible_start_ellipses_read_no_pixel_outside_the_image(tmp_path):
+    """A NaN angle or centre and a negative radius, with numba checking every array index."""
+    environment = {
+        **os.environ,
+        "NUMBA_BOUNDSCHECK": "1",
+        "NUMBA_CACHE_DIR": str(tmp_path),
+        "PYTHONPATH": os.pathsep.join(sys.path),
+    }
+    run = subprocess.run([sys.executable, "-c", _BOUNDS_CHECKED], env=environment, capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert run.stdout.split()[:3] == ["3", "3", "3"]
+
+
+@pytest.mark.parametrize("scale", [1e-300, 1e-170, 1e-120, 1e120, 1e170, 1e300])
+def test_variance_maps_of_any_scale_give_the_same_intensity_error(scale):
+    """Image and map in other flux units, far outside any real one: the errors scale with the image."""
+    image, start = _galaxy(), {"x0": 60.0, "y0": 60.0, "sma0": 8.0, "minsma": 7.0, "maxsma": 9.0}
+
+    def fit(factor):
+        variance = np.full(image.shape, factor)
+        with np.errstate(all="ignore"):
+            ring = fit_image(image * np.sqrt(factor), config=IsosterConfig(**start), variance_map=variance)[
+                "isophotes"
+            ][-1]
+        return ring["intens_err"], ring["intens_err_with_geometry"]
+
+    np.testing.assert_allclose(np.array(fit(scale)) / np.sqrt(scale), fit(1.0), rtol=1e-6)
+
+
+def test_deviations_with_a_zero_variance_do_not_raise():
+    """``fit_image`` drops such samples; a direct call gets the answer of the NumPy solve."""
+    angles = np.linspace(0.0, 2 * np.pi, 20, endpoint=False)
+    variances = np.ones(20)
+    variances[4] = 0.0
+    with np.errstate(all="ignore"):
+        a, b, _, _ = fitting.compute_deviations(angles, 10.0 + np.sin(3 * angles), 10.0, -1.0, 3, variances=variances)
+    assert np.isnan(a) and np.isnan(b)

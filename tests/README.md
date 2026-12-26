@@ -36,6 +36,8 @@ current counts run `uv run pytest tests/ --collect-only -q`.
 | `test_model.py` | 294 | 11 | `build_isoster_model()`, pixel assignment, model completeness |
 | `test_public_api.py` | 187 | 4 | Public surface (`fit_image`, `isophote_results_to_fits`, `build_isoster_model`) |
 | `test_tuned_ring_kernels.py` | 469 | 121 | Compiled gradient-ring read, harmonic fit, spline filter, angle tables and matrix inverse against the NumPy and SciPy code; whole fits with all of them on and off |
+| `test_ring_loop.py` | 405 | 91 | Compiled single-band ring loop against the Python loop; fixed PA; impossible start ellipses; extreme flux and variance scales |
+| `test_numba_cache.py` | 78 | 3 | Cached compiled routines notice a change in any kernel file; digits do not depend on which kind of fit ran first |
 | `test_sampling.py` | 49 | 2 | `sample_isophote()` — basic path sampling smoke tests |
 | **integration/** | | | |
 | `test_cli.py` | 69 | 1 | CLI entry-point (`isoster` command) basic invocation |

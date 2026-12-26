@@ -36,6 +36,7 @@ from isoster.multiband import IsosterConfigMB, fit_image_multiband
 STEPS = [
     (driver_mb, "prepare_sampling_stack", "cubic-spline coefficients, once per galaxy", 0),
     (driver_mb, "fit_isophote_mb", "ring fits", 0),
+    (fitting_mb, "joint_ring_loop", "compiled loop: every iteration of a ring, with its gradients", 1),
     (fitting_mb, "joint_ring_iteration", "compiled iteration: read, clip, joint fit, scatter", 1),
     (fitting_mb, "joint_ring_iteration_loose", "compiled iteration, loose validity", 1),
     (fitting_mb, "loose_ring_samples", "compiled read and clipping, loose validity, other solves", 1),

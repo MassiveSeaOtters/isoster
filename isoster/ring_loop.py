@@ -22,6 +22,7 @@ from collections import namedtuple
 
 import numpy as np
 
+from ._numba_cache import stamp_all_sources
 from ._shared import _tikhonov_alpha
 from .numba_kernels import (
     NUMBA_AVAILABLE,
@@ -589,3 +590,5 @@ def _compiled_ring_loop(
 
 #: None when numba is not available: ``fit_isophote`` then iterates in Python.
 ring_loop = _compiled_ring_loop if NUMBA_AVAILABLE else None
+
+stamp_all_sources(globals())

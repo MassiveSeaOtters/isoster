@@ -25,11 +25,14 @@ when ``NUMBA_AVAILABLE = False`` or ``NUMBA_DISABLE_JIT=1``.
 """
 
 import os
+from functools import lru_cache
 
 import numpy as np
 from numpy.typing import NDArray
 
-from ..numba_kernels import MAX_VARIANCE_INFLATION, _compute_ellipse_coords_numba
+from .. import numba_kernels
+from .._numba_cache import stamp_all_sources
+from ..numba_kernels import _compute_ellipse_coords_numba
 
 # Mirror the single-band kernel's numba availability detection.
 try:
@@ -48,6 +51,14 @@ if not NUMBA_AVAILABLE:
         if len(args) == 1 and callable(args[0]):
             return args[0]
         return decorator
+
+
+# The single-band routine, compiled a second time. Sharing the compiled one would make the last
+# digits of a single-band fit depend on whether a multi-band fit was compiled before it: see the
+# note at ``numba_kernels._ROUNDING_FASTMATH``.
+_invert_normal_matrix = numba_kernels._invert_normal_matrix
+if NUMBA_AVAILABLE:
+    _invert_normal_matrix = njit(_invert_normal_matrix.py_func)
 
 
 @njit(cache=True)
@@ -382,54 +393,43 @@ cubic_sample_stack = _cubic_sample_stack_numba if NUMBA_AVAILABLE else _cubic_sa
 
 
 @njit(cache=True)
-def _read_ring_stack_numba(
-    sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, y_coords, x_coords, angle_full, phi_full
+def _fill_ring_samples(
+    sampling_stack,
+    raw_stack,
+    order,
+    masks,
+    n_masks,
+    var_stack,
+    use_variance,
+    y_coords,
+    x_coords,
+    intens,
+    variances,
+    index,
 ):
-    """Read a ring in every band and keep the samples that are usable in all of them.
+    """The read of :func:`_read_ring_stack_numba` into the caller's arrays; returns the number kept.
 
-    One call does what the shared-validity branch of
-    ``sampling_mb._sample_along_ellipse`` does with separate calls: the image
-    read (``bilinear_sample_stack`` or ``cubic_sample_stack``), the bilinear
-    variance read, the nearest-pixel mask lookup, and the rule that drops a
-    sample from every band when it is off the image, masked, NaN in any band,
-    or without a finite positive variance in any band. The arithmetic of each
-    read is that of the separate kernels, term for term, so the returned
-    arrays are bit-for-bit those of the separate calls. On a ring of a few
-    hundred samples the separate NumPy and SciPy calls cost three times more
-    than the reads themselves, which is what this saves.
-
-    Args:
-        sampling_stack: (B, H, W) cubic spline coefficients; read when ``order`` is 3.
-        raw_stack: (B, H, W) pixels; read bilinearly when ``order`` is 1, and
-            under ``order`` 3 a sample whose bilinear footprint touches a NaN
-            pixel is dropped, as ``cubic_sample_stack`` does.
-        masks, n_masks: tuple of (H, W) float masks (bad where the value is
-            not below 0.5) and how many of them to apply; a sample is dropped
-            from every band when any of them flags it, so one mask shared by
-            all bands is a tuple of one and per-band masks are the distinct
-            arrays. With ``n_masks`` 0 the tuple holds a placeholder. The
-            nearest pixel is ``int(coordinate + 0.5)``, the rule of
-            ``scipy.ndimage.map_coordinates(order=0)`` inside the image.
-        var_stack, use_variance: (B, H, W) variances, unusable entries NaN,
-            and whether to read them.
-        y_coords, x_coords: (N,) sample positions on the ellipse.
-        angle_full, phi_full: (N,) the two angle arrays to filter alongside.
-
-    Returns:
-        (angles, phi, intens, variances): the kept samples; ``intens`` and
-        ``variances`` are (B, n_kept), ``variances`` is (B, 0) without a
-        variance map.
+    ``intens`` and ``variances`` are filled up to that number, and ``index`` holds the
+    position of each kept sample on the ring. A cubic read of a ring that stays two pixels
+    clear of the image edge takes a shorter path: no pixel of its footprints has to be
+    mirrored. Its arithmetic is that of the general path, term for term.
     """
     n_bands, height, width = raw_stack.shape
-    n_samples = y_coords.shape[0]
     h_max = height - 1
     w_max = width - 1
-    angles = np.empty(n_samples)
-    phi = np.empty(n_samples)
-    intens = np.empty((n_bands, n_samples))
-    variances = np.empty((n_bands, n_samples if use_variance else 0))
+    if order == 3 and height > 4 and width > 4:
+        inside = True
+        for n in range(y_coords.shape[0]):
+            # Written so that a NaN position counts as outside.
+            if not (y_coords[n] >= 1.0 and y_coords[n] < h_max - 1 and x_coords[n] >= 1.0 and x_coords[n] < w_max - 1):
+                inside = False
+        if inside:
+            return _fill_inner_ring_samples(
+                sampling_stack, raw_stack, masks, n_masks, var_stack, use_variance, y_coords, x_coords,
+                intens, variances, index,
+            )  # fmt: skip
     count = 0
-    for n in range(n_samples):
+    for n in range(y_coords.shape[0]):
         y = y_coords[n]
         x = x_coords[n]
         # Written so that a NaN position is rejected too.
@@ -508,10 +508,128 @@ def _read_ring_stack_numba(
                 variances[b, count] = variance
         if not usable:
             continue
-        angles[count] = angle_full[n]
-        phi[count] = phi_full[n]
+        index[count] = n
         count += 1
-    return angles[:count].copy(), phi[:count].copy(), intens[:, :count].copy(), variances[:, :count].copy()
+    return count
+
+
+@njit(cache=True)
+def _fill_inner_ring_samples(
+    sampling_stack, raw_stack, masks, n_masks, var_stack, use_variance, y_coords, x_coords, intens, variances, index
+):
+    """:func:`_fill_ring_samples` for a cubic read whose footprints all lie inside the image.
+
+    The indices are unsigned because numba then skips its test for negative ones.
+    """
+    n_bands = raw_stack.shape[0]
+    count = 0
+    for n in range(y_coords.shape[0]):
+        y = y_coords[n]
+        x = x_coords[n]
+        masked = False
+        for m in range(n_masks):
+            if not (masks[m][np.uint64(int(y + 0.5)), np.uint64(int(x + 0.5))] < 0.5):
+                masked = True
+                break
+        if masked:
+            continue
+        row = int(y)
+        col = int(x)
+        wy = y - row
+        wx = x - col
+        r0, r1, r2, r3 = np.uint64(row - 1), np.uint64(row), np.uint64(row + 1), np.uint64(row + 2)
+        c0, c1, c2, c3 = np.uint64(col - 1), np.uint64(col), np.uint64(col + 1), np.uint64(col + 2)
+        wy0, wy1, wy2, wy3 = _cubic_weights(wy)
+        wx0, wx1, wx2, wx3 = _cubic_weights(wx)
+        usable = True
+        for band in range(n_bands):
+            b = np.uint64(band)
+            if (
+                np.isnan(raw_stack[b, r1, c1])
+                or np.isnan(raw_stack[b, r1, c2])
+                or np.isnan(raw_stack[b, r2, c1])
+                or np.isnan(raw_stack[b, r2, c2])
+            ):
+                usable = False
+                break
+            s = sampling_stack
+            sum0 = wx0 * s[b, r0, c0] + wx1 * s[b, r0, c1] + wx2 * s[b, r0, c2] + wx3 * s[b, r0, c3]
+            sum1 = wx0 * s[b, r1, c0] + wx1 * s[b, r1, c1] + wx2 * s[b, r1, c2] + wx3 * s[b, r1, c3]
+            sum2 = wx0 * s[b, r2, c0] + wx1 * s[b, r2, c1] + wx2 * s[b, r2, c2] + wx3 * s[b, r2, c3]
+            sum3 = wx0 * s[b, r3, c0] + wx1 * s[b, r3, c1] + wx2 * s[b, r3, c2] + wx3 * s[b, r3, c3]
+            value = wy0 * sum0 + wy1 * sum1 + wy2 * sum2 + wy3 * sum3
+            if np.isnan(value):
+                usable = False
+                break
+            intens[b, count] = value
+            if use_variance:
+                variance = (
+                    (1.0 - wy) * (1.0 - wx) * var_stack[b, r1, c1]
+                    + (1.0 - wy) * wx * var_stack[b, r1, c2]
+                    + wy * (1.0 - wx) * var_stack[b, r2, c1]
+                    + wy * wx * var_stack[b, r2, c2]
+                )
+                if not (np.isfinite(variance) and variance > 0.0):
+                    usable = False
+                    break
+                variances[b, count] = variance
+        if not usable:
+            continue
+        index[count] = n
+        count += 1
+    return count
+
+
+@njit(cache=True)
+def _read_ring_stack_numba(
+    sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, y_coords, x_coords, angle_full, phi_full
+):
+    """Read a ring in every band and keep the samples that are usable in all of them.
+
+    One call does what the shared-validity branch of
+    ``sampling_mb._sample_along_ellipse`` does with separate calls: the image
+    read (``bilinear_sample_stack`` or ``cubic_sample_stack``), the bilinear
+    variance read, the nearest-pixel mask lookup, and the rule that drops a
+    sample from every band when it is off the image, masked, NaN in any band,
+    or without a finite positive variance in any band. The arithmetic of each
+    read is that of the separate kernels, term for term, so the returned
+    arrays are bit-for-bit those of the separate calls. On a ring of a few
+    hundred samples the separate NumPy and SciPy calls cost three times more
+    than the reads themselves, which is what this saves.
+
+    Args:
+        sampling_stack: (B, H, W) cubic spline coefficients; read when ``order`` is 3.
+        raw_stack: (B, H, W) pixels; read bilinearly when ``order`` is 1, and
+            under ``order`` 3 a sample whose bilinear footprint touches a NaN
+            pixel is dropped, as ``cubic_sample_stack`` does.
+        masks, n_masks: tuple of (H, W) float masks (bad where the value is
+            not below 0.5) and how many of them to apply; a sample is dropped
+            from every band when any of them flags it, so one mask shared by
+            all bands is a tuple of one and per-band masks are the distinct
+            arrays. With ``n_masks`` 0 the tuple holds a placeholder. The
+            nearest pixel is ``int(coordinate + 0.5)``, the rule of
+            ``scipy.ndimage.map_coordinates(order=0)`` inside the image.
+        var_stack, use_variance: (B, H, W) variances, unusable entries NaN,
+            and whether to read them.
+        y_coords, x_coords: (N,) sample positions on the ellipse.
+        angle_full, phi_full: (N,) the two angle arrays to filter alongside.
+
+    Returns:
+        (angles, phi, intens, variances): the kept samples; ``intens`` and
+        ``variances`` are (B, n_kept), ``variances`` is (B, 0) without a
+        variance map.
+    """
+    n_bands = raw_stack.shape[0]
+    n_samples = y_coords.shape[0]
+    intens = np.empty((n_bands, n_samples))
+    variances = np.empty((n_bands, n_samples if use_variance else 0))
+    index = np.empty(n_samples, dtype=np.int64)
+    count = _fill_ring_samples(
+        sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, y_coords, x_coords,
+        intens, variances, index,
+    )  # fmt: skip
+    kept = index[:count]
+    return angle_full[kept], phi_full[kept], intens[:, :count].copy(), variances[:, :count].copy()
 
 
 #: None when numba is not available: the sampler then uses the separate calls.
@@ -782,6 +900,185 @@ def _clip_ring(angles, intens, variances, use_variance, count, clip_low, clip_hi
 
 
 @njit(cache=True)
+def _harmonic_table_numba(n_samples):
+    """``(angles, terms)`` of a full ring: ``terms`` holds sin, cos, sin 2x and cos 2x as rows."""
+    angles = np.empty(n_samples)
+    terms = np.empty((4, n_samples))
+    for i in range(n_samples):
+        angle = 2.0 * np.pi * i / n_samples
+        angles[i] = angle
+        terms[0, i] = np.sin(angle)
+        terms[1, i] = np.cos(angle)
+        terms[2, i] = np.sin(2.0 * angle)
+        terms[3, i] = np.cos(2.0 * angle)
+    return angles, terms
+
+
+@lru_cache(maxsize=256)
+def harmonic_table(sma):
+    """The table of :func:`_harmonic_table_numba` for a ring at ``sma``, kept and read-only.
+
+    The sample angles depend only on the number of samples, so every iteration of a ring,
+    and every ring of the same length, uses the same table.
+    """
+    return _table_of_samples(max(64, int(2.0 * np.pi * sma)))
+
+
+@lru_cache(maxsize=256)
+def _table_of_samples(n_samples):
+    table = _harmonic_table_numba(n_samples)
+    for array in table:
+        array.setflags(write=False)
+    return table
+
+
+@njit(cache=True)
+def _ring_positions(sma, eps, pa, x0, y0, use_eccentric_anomaly, terms):
+    """``(x, y)`` of a ring's samples: those of ``_compute_ellipse_coords_numba``, bit for bit."""
+    n_samples = terms.shape[1]
+    if use_eccentric_anomaly:
+        x_coords, y_coords, _, _ = _compute_ellipse_coords_numba(n_samples, sma, eps, pa, x0, y0, True)
+        return x_coords, y_coords
+    x_coords = np.empty(n_samples)
+    y_coords = np.empty(n_samples)
+    one_minus_eps = 1.0 - eps
+    cos_pa = np.cos(pa)
+    sin_pa = np.sin(pa)
+    for i in range(n_samples):
+        sine = terms[0, i]
+        cosine = terms[1, i]
+        radius = sma * one_minus_eps / np.sqrt((one_minus_eps * cosine) ** 2 + sine**2)
+        x_rotated = radius * cosine
+        y_rotated = radius * sine
+        x_coords[i] = x0 + x_rotated * cos_pa - y_rotated * sin_pa
+        y_coords[i] = y0 + x_rotated * sin_pa + y_rotated * cos_pa
+    return x_coords, y_coords
+
+
+@njit(cache=True)
+def _clipped_ring_samples(
+    sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, x0, y0, sma, eps, pa,
+    use_eccentric_anomaly, clip_low, clip_high, nclip, terms,
+):  # fmt: skip
+    """``(index, intens, variances, n_valid)`` of a ring, read in every band and clipped.
+
+    The samples of :func:`_read_ring_stack_numba` and :func:`_clip_ring`; ``index`` gives
+    their positions on the ring and ``n_valid`` their number before clipping.
+    """
+    n_bands = raw_stack.shape[0]
+    n_samples = terms.shape[1]
+    x_coords, y_coords = _ring_positions(sma, eps, pa, x0, y0, use_eccentric_anomaly, terms)
+    intens = np.empty((n_bands, n_samples))
+    variances = np.empty((n_bands, n_samples if use_variance else 0))
+    index = np.empty(n_samples, dtype=np.int64)
+    n_valid = _fill_ring_samples(
+        sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, y_coords, x_coords,
+        intens, variances, index,
+    )  # fmt: skip
+    count = _clip_ring(index, intens, variances, use_variance, n_valid, clip_low, clip_high, nclip)
+    return index[:count].copy(), intens[:, :count].copy(), variances[:, :count].copy(), n_valid
+
+
+@njit(cache=True)
+def _solve_joint_ring(terms, intens, variances, use_variance, band_weights, shared_scale):
+    """Weighted joint fit of a ring's samples: ``(coeffs, covariance, rms, weighted_rms, band_rms)``.
+
+    The model and the outputs are those of :func:`_joint_ring_iteration_numba`; ``terms``
+    holds the four harmonic terms at the samples. The sums over the shared terms are taken
+    once for all bands: with ``w`` the weight of a sample and ``s_b`` the band's factor, the
+    normal matrix needs ``sum_b w s_b**2`` and ``sum_b w s_b I_b`` at each angle only.
+    """
+    n_bands, count = intens.shape
+    n_terms = n_bands + 4
+    normal_matrix = np.zeros((n_terms, n_terms))
+    right_side = np.zeros(n_terms)
+    pooled_weight = np.zeros(count)
+    pooled_flux = np.zeros(count)
+    for b in range(n_bands):
+        band_weight = band_weights[b]
+        scale = shared_scale[b]
+        total = flux = sum0 = sum1 = sum2 = sum3 = 0.0
+        for i in range(count):
+            weight = band_weight / variances[b, i] if use_variance else band_weight
+            weighted_value = weight * intens[b, i]
+            total += weight
+            flux += weighted_value
+            sum0 += weight * terms[0, i]
+            sum1 += weight * terms[1, i]
+            sum2 += weight * terms[2, i]
+            sum3 += weight * terms[3, i]
+            pooled_weight[i] += scale * scale * weight
+            pooled_flux[i] += scale * weighted_value
+        normal_matrix[b, b] = total
+        right_side[b] = flux
+        normal_matrix[b, n_bands] = scale * sum0
+        normal_matrix[b, n_bands + 1] = scale * sum1
+        normal_matrix[b, n_bands + 2] = scale * sum2
+        normal_matrix[b, n_bands + 3] = scale * sum3
+    for k in range(4):
+        total = sum0 = sum1 = sum2 = sum3 = 0.0
+        for i in range(count):
+            term = terms[k, i]
+            weighted_term = term * pooled_weight[i]
+            total += term * pooled_flux[i]
+            sum0 += weighted_term * terms[0, i]
+            sum1 += weighted_term * terms[1, i]
+            sum2 += weighted_term * terms[2, i]
+            sum3 += weighted_term * terms[3, i]
+        right_side[n_bands + k] = total
+        row = normal_matrix[n_bands + k]
+        row[n_bands], row[n_bands + 1], row[n_bands + 2], row[n_bands + 3] = sum0, sum1, sum2, sum3
+    for a in range(n_terms):
+        for c in range(a):
+            normal_matrix[a, c] = normal_matrix[c, a]
+    covariance, usable = _invert_normal_matrix(normal_matrix)
+    if usable:
+        coeffs = np.zeros(n_terms)
+        for a in range(n_terms):
+            for c in range(n_terms):
+                coeffs[a] += covariance[a, c] * right_side[c]
+    else:  # a nearly degenerate ring; a singular one raises here
+        coeffs = np.linalg.solve(normal_matrix, right_side)
+        covariance = np.linalg.inv(normal_matrix)
+
+    band_rms = np.empty(n_bands)
+    all_sum = all_squares = weight_sum = weighted_squares = 0.0
+    a1, b1, a2, b2 = coeffs[n_bands], coeffs[n_bands + 1], coeffs[n_bands + 2], coeffs[n_bands + 3]
+    for b in range(n_bands):
+        band_sum = band_squares = 0.0
+        for i in range(count):
+            shared = a1 * terms[0, i] + b1 * terms[1, i] + a2 * terms[2, i] + b2 * terms[3, i]
+            residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)
+            band_sum += residual
+            band_squares += residual * residual
+            if use_variance:
+                weight = band_weights[b] / variances[b, i]
+                weight_sum += weight
+                weighted_squares += weight * residual * residual
+        # The fitted intercepts keep the mean residual small against the scatter, so
+        # nothing cancels here.
+        band_rms[b] = np.sqrt(max(band_squares / count - (band_sum / count) ** 2, 0.0))
+        all_sum += band_sum
+        all_squares += band_squares
+    n_values = count * n_bands
+    rms = np.sqrt(max(all_squares / n_values - (all_sum / n_values) ** 2, 0.0))
+    weighted_rms = np.nan
+    if use_variance and np.isfinite(weight_sum) and weight_sum > 0.0:
+        weighted_rms = np.sqrt(weighted_squares / weight_sum)
+    return coeffs, covariance, rms, weighted_rms, band_rms
+
+
+@njit(cache=True)
+def _terms_at(terms, index):
+    """The harmonic terms at the kept samples of a ring."""
+    kept = np.empty((4, index.shape[0]))
+    for k in range(4):
+        for i in range(index.shape[0]):
+            kept[k, i] = terms[k, index[i]]
+    return kept
+
+
+@njit(cache=True)
 def _joint_ring_iteration_numba(
     sampling_stack,
     raw_stack,
@@ -801,6 +1098,7 @@ def _joint_ring_iteration_numba(
     nclip,
     band_weights,
     shared_scale,
+    table,
 ):
     """One iteration of the joint multi-band ring fit in a single compiled call.
 
@@ -835,9 +1133,10 @@ def _joint_ring_iteration_numba(
         clip_low, clip_high, nclip: sigma-clipping limits and passes.
         band_weights: (B,) weight of each band in the fit.
         shared_scale: (B,) factor ``s_b`` of the shared terms.
+        table: :func:`harmonic_table` of ``sma``.
 
     Returns:
-        (angles, intens, variances, n_valid, coeffs, covariance, rms, weighted_rms)
+        (angles, intens, variances, n_valid, coeffs, covariance, rms, weighted_rms, band_rms)
         ``angles`` (n,), ``intens`` and ``variances`` (B, n) are the samples
         that survive clipping (``variances`` is (B, 0) without a variance
         map); ``n_valid`` counts the samples before clipping. ``coeffs`` is
@@ -845,113 +1144,63 @@ def _joint_ring_iteration_numba(
         ``covariance`` the inverse of the normal matrix (``(A^T W A)^-1``).
         ``rms`` is the scatter of all residuals about their mean and
         ``weighted_rms`` is ``sqrt(sum(w r^2) / sum(w))`` with the weights of
-        the fit (NaN without a variance map). With fewer than ``6 + B``
+        the fit (NaN without a variance map). ``band_rms`` (B,) is the scatter
+        of each band's residuals about their mean. With fewer than ``6 + B``
         samples left nothing is fitted: ``coeffs`` and ``covariance`` are
-        zero and both scatters NaN. A singular matrix, or one with a
+        zero and all scatters NaN. A singular matrix, or one with a
         non-finite entry (an infinite pixel, a NaN factor), raises
         ``numpy.linalg.LinAlgError``; the caller then redoes the iteration
         with the separate functions.
     """
     n_bands = raw_stack.shape[0]
-    n_samples = max(64, int(2.0 * np.pi * sma))
-    x_coords, y_coords, angle_full, phi_full = _compute_ellipse_coords_numba(
-        n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly
+    angle_full, terms = table
+    index, intens, variances, n_valid = _clipped_ring_samples(
+        sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, x0, y0, sma, eps, pa,
+        use_eccentric_anomaly, clip_low, clip_high, nclip, terms,
+    )  # fmt: skip
+    angles = angle_full[index]
+    if index.shape[0] < 6 + n_bands:
+        n_terms = n_bands + 4
+        return (
+            angles, intens, variances, n_valid,
+            np.zeros(n_terms), np.zeros((n_terms, n_terms)), np.nan, np.nan, np.full(n_bands, np.nan),
+        )  # fmt: skip
+    coeffs, covariance, rms, weighted_rms, band_rms = _solve_joint_ring(
+        _terms_at(terms, index), intens, variances, use_variance, band_weights, shared_scale
     )
-    angles, _, intens, variances = _read_ring_stack_numba(
-        sampling_stack,
-        raw_stack,
-        order,
-        masks,
-        n_masks,
-        var_stack,
-        use_variance,
-        y_coords,
-        x_coords,
-        angle_full,
-        phi_full,
-    )
-    count = angles.shape[0]
-    n_valid = count
+    return angles, intens, variances, n_valid, coeffs, covariance, rms, weighted_rms, band_rms
 
-    count = _clip_ring(angles, intens, variances, use_variance, count, clip_low, clip_high, nclip)
 
-    n_terms = n_bands + 4
-    coeffs = np.zeros(n_terms)
-    covariance = np.zeros((n_terms, n_terms))
-    rms = np.nan
-    weighted_rms = np.nan
-    if count >= 6 + n_bands:
-        sines = np.sin(angles[:count])
-        cosines = np.cos(angles[:count])
-        normal_matrix = np.zeros((n_terms, n_terms))
-        right_side = np.zeros(n_terms)
-        basis = np.empty(4)
-        for i in range(count):
-            basis[0] = sines[i]
-            basis[1] = cosines[i]
-            basis[2] = np.sin(2.0 * angles[i])
-            basis[3] = np.cos(2.0 * angles[i])
-            for b in range(n_bands):
-                weight = band_weights[b] / variances[b, i] if use_variance else band_weights[b]
-                value = intens[b, i]
-                normal_matrix[b, b] += weight
-                right_side[b] += weight * value
-                for k in range(4):
-                    scaled = basis[k] * shared_scale[b]
-                    weighted = scaled * weight
-                    normal_matrix[b, n_bands + k] += weighted
-                    right_side[n_bands + k] += weighted * value
-                    for m in range(k, 4):
-                        normal_matrix[n_bands + k, n_bands + m] += weighted * basis[m] * shared_scale[b]
-        for a in range(n_terms):
-            for c in range(a):
-                normal_matrix[a, c] = normal_matrix[c, a]
-        coeffs = np.linalg.solve(normal_matrix, right_side)
-        covariance = np.linalg.inv(normal_matrix)
-
-        residuals = np.empty((n_bands, count))
-        mean = 0.0
-        weight_sum = 0.0
-        weighted_squares = 0.0
-        for i in range(count):
-            shared = (
-                coeffs[n_bands] * sines[i]
-                + coeffs[n_bands + 1] * cosines[i]
-                + coeffs[n_bands + 2] * np.sin(2.0 * angles[i])
-                + coeffs[n_bands + 3] * np.cos(2.0 * angles[i])
-            )
-            for b in range(n_bands):
-                residual = intens[b, i] - (coeffs[b] + shared_scale[b] * shared)
-                residuals[b, i] = residual
-                mean += residual
-                if use_variance:
-                    weight = band_weights[b] / variances[b, i]
-                    weight_sum += weight
-                    weighted_squares += weight * residual * residual
-        total = count * n_bands
-        mean /= total
-        scatter = 0.0
-        for b in range(n_bands):
-            for i in range(count):
-                scatter += (residuals[b, i] - mean) ** 2
-        rms = np.sqrt(scatter / total)
-        if use_variance and np.isfinite(weight_sum) and weight_sum > 0.0:
-            weighted_rms = np.sqrt(weighted_squares / weight_sum)
-
-    return (
-        angles[:count].copy(),
-        intens[:, :count].copy(),
-        variances[:, :count].copy(),
-        n_valid,
-        coeffs,
-        covariance,
-        rms,
-        weighted_rms,
-    )
+def _joint_ring_iteration(*arguments):
+    """:func:`_joint_ring_iteration_numba` with the angle table of the ring."""
+    return _joint_ring_iteration_numba(*arguments, harmonic_table(arguments[9]))
 
 
 #: None when numba is not available: the fit then uses the separate functions.
-joint_ring_iteration = _joint_ring_iteration_numba if NUMBA_AVAILABLE else None
+joint_ring_iteration = _joint_ring_iteration if NUMBA_AVAILABLE else None
+
+
+@njit(cache=True)
+def _sample_statistics(intens, variances, use_variance):
+    """``(means, mean_variances, scatters)`` of each band's samples; see :func:`_ring_statistics_numba`."""
+    n_bands, count = intens.shape
+    means = np.full(n_bands, np.nan)
+    mean_variances = np.full(n_bands, np.nan)
+    scatters = np.full(n_bands, np.nan)
+    if count > 0:
+        values = np.empty(count)
+        scratch = np.empty(count)
+        for b in range(n_bands):
+            for i in range(count):
+                values[i] = intens[b, i]
+            mean, variance = _mean_and_variance(values, count, scratch)
+            means[b] = mean
+            scatters[b] = np.sqrt(variance)
+            if use_variance:
+                for i in range(count):
+                    values[i] = variances[b, i]
+                mean_variances[b] = _pairwise_sum(values, 0, count) / (count * count)
+    return means, mean_variances, scatters
 
 
 @njit(cache=True)
@@ -972,6 +1221,7 @@ def _ring_statistics_numba(
     clip_low,
     clip_high,
     nclip,
+    table,
 ):
     """Mean of each band on a ring, and the variance of that mean, in one compiled call.
 
@@ -992,46 +1242,21 @@ def _ring_statistics_numba(
         when no sample is left; ``mean_variances`` is NaN without a variance
         map.
     """
-    n_bands = raw_stack.shape[0]
-    n_samples = max(64, int(2.0 * np.pi * sma))
-    x_coords, y_coords, angle_full, phi_full = _compute_ellipse_coords_numba(
-        n_samples, sma, eps, pa, x0, y0, use_eccentric_anomaly
-    )
-    angles, _, intens, variances = _read_ring_stack_numba(
-        sampling_stack,
-        raw_stack,
-        order,
-        masks,
-        n_masks,
-        var_stack,
-        use_variance,
-        y_coords,
-        x_coords,
-        angle_full,
-        phi_full,
-    )
-    count = _clip_ring(angles, intens, variances, use_variance, angles.shape[0], clip_low, clip_high, nclip)
-    means = np.full(n_bands, np.nan)
-    mean_variances = np.full(n_bands, np.nan)
-    scatters = np.full(n_bands, np.nan)
-    if count > 0:
-        values = np.empty(count)
-        scratch = np.empty(count)
-        for b in range(n_bands):
-            for i in range(count):
-                values[i] = intens[b, i]
-            mean, variance = _mean_and_variance(values, count, scratch)
-            means[b] = mean
-            scatters[b] = np.sqrt(variance)
-            if use_variance:
-                for i in range(count):
-                    values[i] = variances[b, i]
-                mean_variances[b] = _pairwise_sum(values, 0, count) / (count * count)
-    return count, means, mean_variances, scatters
+    index, intens, variances, _ = _clipped_ring_samples(
+        sampling_stack, raw_stack, order, masks, n_masks, var_stack, use_variance, x0, y0, sma, eps, pa,
+        use_eccentric_anomaly, clip_low, clip_high, nclip, table[1],
+    )  # fmt: skip
+    means, mean_variances, scatters = _sample_statistics(intens, variances, use_variance)
+    return index.shape[0], means, mean_variances, scatters
+
+
+def _ring_statistics(*arguments):
+    """:func:`_ring_statistics_numba` with the angle table of the ring."""
+    return _ring_statistics_numba(*arguments, harmonic_table(arguments[9]))
 
 
 #: None when numba is not available: the gradients then use the separate functions.
-ring_statistics = _ring_statistics_numba if NUMBA_AVAILABLE else None
+ring_statistics = _ring_statistics if NUMBA_AVAILABLE else None
 
 
 @njit(cache=True)
@@ -1445,51 +1670,57 @@ def _harmonic_deviations_numba(angles, intens, variances, use_variance, orders, 
     residuals = np.empty(n)
     scratch = np.empty(n)
     normal_matrix = np.empty((3, 3))
-    right_side = np.empty(3)
-    row = np.empty(3)
-    row[0] = 1.0
+    covariance = np.empty((3, 3))
+    well_posed = True
     for order_index in range(n_orders):
         order = orders[order_index]
         for i in range(n):
             sines[i] = np.sin(order * angles[i])
             cosines[i] = np.cos(order * angles[i])
         for b in range(n_bands):
-            normal_matrix[:, :] = 0.0
-            right_side[:] = 0.0
+            if use_variance or b == 0:  # without a variance map every band has the same matrix
+                n00 = n01 = n02 = n11 = n12 = n22 = 0.0
+                for i in range(n):
+                    weight = 1.0 / variances[b, i] if use_variance else 1.0
+                    weighted_sine = weight * sines[i]
+                    weighted_cosine = weight * cosines[i]
+                    n00 += weight
+                    n01 += weighted_sine
+                    n02 += weighted_cosine
+                    n11 += weighted_sine * sines[i]
+                    n12 += weighted_sine * cosines[i]
+                    n22 += weighted_cosine * cosines[i]
+                normal_matrix[0, 0], normal_matrix[1, 1], normal_matrix[2, 2] = n00, n11, n22
+                normal_matrix[0, 1] = normal_matrix[1, 0] = n01
+                normal_matrix[0, 2] = normal_matrix[2, 0] = n02
+                normal_matrix[1, 2] = normal_matrix[2, 1] = n12
+                covariance, well_posed = _invert_normal_matrix(normal_matrix)
+                if use_variance and not well_posed:
+                    covariance = np.linalg.inv(normal_matrix)
+            if not use_variance and not well_posed:
+                usable[b, order_index] = False
+                continue
+            r0 = r1 = r2 = 0.0
             for i in range(n):
-                row[1] = sines[i]
-                row[2] = cosines[i]
-                weight = 1.0 / variances[b, i] if use_variance else 1.0
-                for a in range(3):
-                    weighted = row[a] * weight
-                    right_side[a] += weighted * intens[b, i]
-                    for c in range(a, 3):
-                        normal_matrix[a, c] += weighted * row[c]
-            for a in range(3):
-                for c in range(a):
-                    normal_matrix[a, c] = normal_matrix[c, a]
-            coeffs = np.linalg.solve(normal_matrix, right_side)
-            covariance = np.linalg.inv(normal_matrix)
+                value = intens[b, i] / variances[b, i] if use_variance else intens[b, i]
+                r0 += value
+                r1 += value * sines[i]
+                r2 += value * cosines[i]
+            c0 = covariance[0, 0] * r0 + covariance[0, 1] * r1 + covariance[0, 2] * r2
+            c1 = covariance[1, 0] * r0 + covariance[1, 1] * r1 + covariance[1, 2] * r2
+            c2 = covariance[2, 0] * r0 + covariance[2, 1] * r1 + covariance[2, 2] * r2
             scale = 1.0
             if not use_variance:
-                flagged = False
-                for a in range(3):
-                    inflation = covariance[a, a] * normal_matrix[a, a]
-                    if not (inflation > 0.0 and inflation < MAX_VARIANCE_INFLATION):
-                        flagged = True
-                if flagged:
-                    usable[b, order_index] = False
-                    continue
                 for i in range(n):
-                    residuals[i] = intens[b, i] - (coeffs[0] + coeffs[1] * sines[i] + coeffs[2] * cosines[i])
+                    residuals[i] = intens[b, i] - (c0 + c1 * sines[i] + c2 * cosines[i])
                 # The variance of the residuals about their mean, three degrees of freedom removed.
                 _, variance = _mean_and_variance(residuals, n, scratch)
                 scale = variance * n / (n - 3)
             factor = sma * abs(gradients[b])
             if factor == 0.0:
                 continue
-            values[b, order_index, 0] = coeffs[1] / factor
-            values[b, order_index, 1] = coeffs[2] / factor
+            values[b, order_index, 0] = c1 / factor
+            values[b, order_index, 1] = c2 / factor
             values[b, order_index, 2] = np.sqrt(covariance[1, 1] * scale) / factor
             values[b, order_index, 3] = np.sqrt(covariance[2, 2] * scale) / factor
     return values, usable
@@ -1771,9 +2002,7 @@ def warmup_numba_mb() -> None:
         _read_ring_stack_loose_numba(
             stack, stack, order, (stack[0], stack[1]), np.array([True, False]), stack, True, ys, xs
         )
-        _ring_statistics_numba(
-            stack, stack, order, (stack[0],), 1, stack, True, 4.0, 4.0, 2.0, 0.2, 0.3, False, 3.0, 3.0, 1
-        )
+        _ring_statistics(stack, stack, order, (stack[0],), 1, stack, True, 4.0, 4.0, 2.0, 0.2, 0.3, False, 3.0, 3.0, 1)
         # Compiles the loose samples (and the one-band clipping) it calls as well.
         _ring_statistics_loose_numba(
             stack,
@@ -1793,7 +2022,7 @@ def warmup_numba_mb() -> None:
             3.0,
             1,
         )
-        _joint_ring_iteration_numba(
+        _joint_ring_iteration(
             stack,
             stack,
             order,
@@ -2279,3 +2508,6 @@ def build_joint_design_matrix_jagged(
         n_bands,
         normalize,
     )
+
+
+stamp_all_sources(globals())

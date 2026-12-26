@@ -26,7 +26,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
-from .._shared import _ring_statistic_and_variance, _tikhonov_alpha, _weighted_mean_variance
+from .._shared import _ring_statistic_and_variance, _weighted_mean_variance
 from ..fitting import (
     MIN_RING_SAMPLES,
     _ring_average,
@@ -37,7 +37,7 @@ from ..fitting import (
     sigma_clip,
 )
 from ..numba_kernels import build_harmonic_matrix
-from ..ring_loop import largest_free_harmonic, step_ellipticity
+from ..ring_loop import largest_free_harmonic, limit_or_infinity, step_geometry
 from ..sampling import ring_sample_count
 from .config_mb import IsosterConfigMB
 from .numba_kernels_mb import (
@@ -53,6 +53,7 @@ from .numba_kernels_mb import (
     ring_statistics,
     ring_statistics_loose,
 )
+from .ring_loop_mb import joint_ring_loop
 from .sampling_mb import (
     MultiIsophoteData,
     compiled_loose_read_arguments,
@@ -2259,6 +2260,7 @@ def _best_iteration_row(
     last_intens_per_band_loose,
     last_variances_per_band_loose,
     last_phi_per_band_loose=None,
+    band_rms=None,
 ) -> Tuple[Dict[str, object], Optional[NDArray[np.float64]]]:
     """Output row of one iteration: geometry and its errors, per-band intensity, error and scatter.
 
@@ -2297,7 +2299,7 @@ def _best_iteration_row(
         ref_ols_var_residual=ref_ols_var_residual,
         intercept_rms_convention=True,
     )
-    if model_per_band is None:
+    if model_per_band is None and band_rms is None:
         # The compiled iterations do not return the model; see fit_isophote_mb.
         if loose_validity:
             model_per_band = _loose_model_per_band(
@@ -2368,7 +2370,9 @@ def _best_iteration_row(
         # Per-band rms from band b residuals; intens_err_b from the
         # diagonal of the solve's covariance at row b, or from the band's
         # own ring statistic (below).
-        if loose_validity:
+        if band_rms is not None:
+            rms_b = float(band_rms[b_idx])
+        elif loose_validity:
             band_intens_kept = (
                 last_intens_per_band_loose[b_idx]
                 if last_intens_per_band_loose is not None
@@ -2589,6 +2593,15 @@ def _empty_isophote_dict(
     return row
 
 
+def _joint_ring_loop_supports(config: IsosterConfigMB, outer_damp_on: bool) -> bool:
+    """True when :func:`isoster.multiband.ring_loop_mb.joint_ring_loop` covers the options of this fit.
+
+    Asked after the conditions of the compiled joint iteration (shared validity, joint
+    intercepts); the loop adds the mean integrator and no regularization.
+    """
+    return config.integrator == "mean" and not outer_damp_on and not config.use_central_regularization
+
+
 def fit_isophote_mb(
     images: Sequence[NDArray[np.floating]],
     masks: Union[None, NDArray[np.bool_], Sequence[Optional[NDArray[np.bool_]]]],
@@ -2791,8 +2804,90 @@ def fit_isophote_mb(
     # (393 times the truth at a flux ratio of 1e6), and that iteration's max_amp was
     # a different estimator from the later ones it was ranked against.
     # Reference mode solves one band and never rescales, so it needs no seed.
+    # The whole loop runs in one compiled call (ring_loop_mb.joint_ring_loop) for the
+    # default kind of fit. It leaves a few rings to the loop below, which then starts
+    # afresh: those that end with stop code 1 or 3, a singular solve, an empty ring.
+    ring_fit = None
+    if (
+        joint_ring_loop is not None
+        and compiled_iteration
+        and 0.0 <= eps < 1.0
+        and _joint_ring_loop_supports(config, outer_damp_on)
+    ):
+        ring_fit = joint_ring_loop(
+            kernel_images,
+            x0,
+            y0,
+            sma,
+            eps,
+            pa,
+            config,
+            band_weights_arr,
+            going_inwards,
+            convergence_scale,
+            0.0 if config.sigma_bg is None else _convergence_sigma_bg(config, band_weights_arr),
+        )
+        if ring_fit is not None and not ring_fit.finished:
+            ring_fit = None
+    if ring_fit is not None:
+        stop_code, niter, converged = ring_fit.stop_code, ring_fit.niter, ring_fit.converged
+        n_kept = len(ring_fit.angles)
+        gradient_error = None if np.isnan(ring_fit.gradient_error) else ring_fit.gradient_error
+        band_gradients = ring_fit.band_gradients.tolist()
+        band_gradient_errors = [None if np.isnan(error) else error for error in ring_fit.band_gradient_errors.tolist()]
+        ring_variances = ring_fit.variances if var_stack is not None else None
+        best_n_valid_per_band = np.full(n_bands, n_kept, dtype=np.int64)
+        best_row_inputs = dict(
+            config=config,
+            bands=bands,
+            sma=sma,
+            debug=debug,
+            loose_validity=False,
+            use_ref_only=False,
+            eval_orders_in_loop=None,
+            band_weights_arr=band_weights_arr,
+            x0=ring_fit.x0,
+            y0=ring_fit.y0,
+            eps=ring_fit.eps,
+            pa=ring_fit.pa,
+            coeffs=ring_fit.coeffs,
+            cov_full=ring_fit.covariance,
+            wls_mode=var_stack is not None,
+            grad_joint=ring_fit.gradient,
+            grad_err_joint=gradient_error,
+            per_band_grad=band_gradients,
+            per_band_err=band_gradient_errors,
+            angles=ring_fit.angles,
+            phi_solve=[],
+            intens_per_band=ring_fit.intens,
+            variances_per_band=ring_variances,
+            model_per_band=None,
+            surviving_idx=np.arange(n_bands),
+            band_geometry_scale=ring_fit.band_scale,
+            ref_ols_var_residual=None,
+            rms=ring_fit.rms,
+            band_rms=ring_fit.band_rms,
+            actual_points=n_kept,
+            total_points=ring_fit.total_points,
+            last_dropped_band_indices=[],
+            last_intens_per_band_loose=None,
+            last_variances_per_band_loose=None,
+        )
+        best_harmonic_inputs = dict(
+            coeffs=ring_fit.coeffs,
+            angles=ring_fit.angles,
+            intens=ring_fit.intens,
+            variances=ring_variances,
+            jagged=False,
+            band_scale=ring_fit.band_scale,
+            dropped=set(),
+            gradient_relative_error=None if np.isnan(ring_fit.relative_error) else ring_fit.relative_error,
+            per_band_grad=band_gradients,
+            per_band_err=band_gradient_errors,
+        )
+
     seed_gradient = None
-    if config.geometry_parameterized_solve and not use_ref_only:
+    if config.geometry_parameterized_solve and not use_ref_only and ring_fit is None:
         seed_gradient = compute_joint_gradient(
             image_stack,
             masks_resolved,
@@ -2811,7 +2906,7 @@ def fit_isophote_mb(
         cached_gradient, cached_gradient_error, cached_per_band_grad, cached_per_band_grad_err = seed_gradient
     reuse_seed_gradient = cached_gradient is not None
 
-    for i in range(config.maxit):
+    for i in range(config.maxit) if ring_fit is None else ():
         niter = i + 1
         # Set when this iteration's solve returned geometry steps rather than
         # amplitudes, so the pooled-gradient rescale below knows to run.
@@ -2924,6 +3019,7 @@ def fit_isophote_mb(
                 cov_full,
                 kernel_rms,
                 kernel_weighted_rms,
+                kernel_band_rms,
             ) = kernel_fit
             phi = angles
             variances_per_band = kernel_variances if var_stack is not None else None
@@ -3402,6 +3498,8 @@ def fit_isophote_mb(
                     break
                 lexceed = True
 
+        # The scatter of each band, when the compiled call measured it.
+        band_rms = None
         # RMS of the joint model fit (per-band-stacked residuals).
         # Under loose validity, ``intens_per_band`` is a jagged list and
         # the bands sample at potentially different angles, so we
@@ -3480,6 +3578,7 @@ def fit_isophote_mb(
             # The model itself is only needed for the output row, which
             # evaluates it for the one iteration it reports.
             model_per_band = None
+            band_rms = kernel_band_rms
             rms = float(kernel_rms)
             if np.isfinite(kernel_weighted_rms):
                 convergence_rms = float(kernel_weighted_rms)
@@ -3632,6 +3731,7 @@ def fit_isophote_mb(
                 band_geometry_scale=band_geometry_scale,
                 ref_ols_var_residual=ref_ols_var_residual,
                 rms=rms,
+                band_rms=band_rms,
                 actual_points=actual_points,
                 total_points=total_points,
                 last_dropped_band_indices=last_dropped_band_indices,
@@ -3682,104 +3782,38 @@ def fit_isophote_mb(
 
         # Geometry update (Jedrzejewski-1987, joint gradient denominator).
         damping = config.geometry_damping
-        if grad_err_joint is not None and abs(grad_joint) > 0.0:
+        if grad_err_joint:  # neither None nor an error of zero, which needs no damping
             grad_snr = abs(grad_joint / grad_err_joint)
             snr_damping = float(np.clip(grad_snr / 3.0, 0.1, 1.0))
             damping *= snr_damping
 
-        if outer_damp_on:
-            # sigma_amp / tolerance: multiplied by a step-per-amplitude coefficient it
-            # gives (1-sigma uncertainty of the parameter) / (its tolerance).
-            reg_center = sigma_amp / outer_damp_tau_center
-            reg_eps = sigma_amp / outer_damp_tau_eps
-            reg_pa = sigma_amp / outer_damp_tau_pa
-
-        if config.geometry_update_mode == "simultaneous":
-            # All four parameters update each iteration.
-            if not config.fix_center:
-                coeff_c_minor = (1.0 - eps) / grad_joint
-                coeff_c_major = 1.0 / grad_joint
-                aux_minor = -A1 * coeff_c_minor * damping
-                aux_major = -B1 * coeff_c_major * damping
-                if outer_damp_on:
-                    alpha_minor = _tikhonov_alpha(coeff_c_minor * reg_center, outer_damp_lambda)
-                    alpha_major = _tikhonov_alpha(coeff_c_major * reg_center, outer_damp_lambda)
-                    aux_minor = (1.0 - alpha_minor) * aux_minor
-                    aux_major = (1.0 - alpha_major) * aux_major
-                if config.clip_max_shift is not None:
-                    max_iter_shift = max(config.clip_max_shift, 0.05 * sma)
-                    shift_len = float(np.sqrt(aux_minor**2 + aux_major**2))
-                    if shift_len > max_iter_shift:
-                        scale = max_iter_shift / shift_len
-                        aux_minor *= scale
-                        aux_major *= scale
-                x0 += -aux_minor * np.sin(pa) + aux_major * np.cos(pa)
-                y0 += aux_minor * np.cos(pa) + aux_major * np.sin(pa)
-            if not config.fix_pa:
-                denom = (1.0 - eps) ** 2 - 1.0
-                if abs(denom) < 1e-10:
-                    denom = -1e-10
-                coeff_pa = 2.0 * (1.0 - eps) / sma / grad_joint / denom
-                pa_corr = A2 * coeff_pa * damping
-                if outer_damp_on:
-                    alpha_pa = _tikhonov_alpha(coeff_pa * reg_pa, outer_damp_lambda)
-                    pa_corr = (1.0 - alpha_pa) * pa_corr
-                if config.clip_max_pa is not None:
-                    pa_corr = float(np.clip(pa_corr, -config.clip_max_pa, config.clip_max_pa))
-                pa = (pa + pa_corr) % np.pi
-            if not config.fix_eps:
-                coeff_eps = 2.0 * (1.0 - eps) / sma / grad_joint
-                eps_corr = B2 * coeff_eps * damping
-                if outer_damp_on:
-                    alpha_eps = _tikhonov_alpha(coeff_eps * reg_eps, outer_damp_lambda)
-                    eps_corr = (1.0 - alpha_eps) * eps_corr
-                if config.clip_max_eps is not None:
-                    eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))
-                eps, pa = step_ellipticity(eps, pa, eps_corr, config.fix_pa)
-        else:
-            # 'largest' mode: update only the geometry parameter with the
-            # largest |harmonic|.
-            if max_idx == 0 and not config.fix_center:
-                coeff = (1.0 - eps) / grad_joint
-                aux = -max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
-                    aux = (1.0 - alpha) * aux
-                if config.clip_max_shift is not None:
-                    aux = float(np.clip(aux, -config.clip_max_shift, config.clip_max_shift))
-                x0 -= aux * np.sin(pa)
-                y0 += aux * np.cos(pa)
-            elif max_idx == 1 and not config.fix_center:
-                coeff = 1.0 / grad_joint
-                aux = -max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
-                    aux = (1.0 - alpha) * aux
-                if config.clip_max_shift is not None:
-                    aux = float(np.clip(aux, -config.clip_max_shift, config.clip_max_shift))
-                x0 += aux * np.cos(pa)
-                y0 += aux * np.sin(pa)
-            elif max_idx == 2 and not config.fix_pa:
-                denom = (1.0 - eps) ** 2 - 1.0
-                if abs(denom) < 1e-10:
-                    denom = -1e-10
-                coeff = 2.0 * (1.0 - eps) / sma / grad_joint / denom
-                pa_corr = max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_pa, outer_damp_lambda)
-                    pa_corr = (1.0 - alpha) * pa_corr
-                if config.clip_max_pa is not None:
-                    pa_corr = float(np.clip(pa_corr, -config.clip_max_pa, config.clip_max_pa))
-                pa = (pa + pa_corr) % np.pi
-            elif max_idx == 3 and not config.fix_eps:
-                coeff = 2.0 * (1.0 - eps) / sma / grad_joint
-                eps_corr = max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_eps, outer_damp_lambda)
-                    eps_corr = (1.0 - alpha) * eps_corr
-                if config.clip_max_eps is not None:
-                    eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))
-                eps, pa = step_ellipticity(eps, pa, eps_corr, config.fix_pa)
+        # The single-band rule. sigma_amp / tolerance, multiplied by a step-per-amplitude
+        # coefficient, gives (1-sigma uncertainty of the parameter) / (its tolerance).
+        x0, y0, eps, pa = step_geometry(
+            x0,
+            y0,
+            eps,
+            pa,
+            sma,
+            grad_joint,
+            A1,
+            B1,
+            A2,
+            B2,
+            max_idx,
+            damping,
+            config.geometry_update_mode == "simultaneous",
+            config.fix_center,
+            config.fix_pa,
+            config.fix_eps,
+            limit_or_infinity(config.clip_max_shift),
+            limit_or_infinity(config.clip_max_pa),
+            limit_or_infinity(config.clip_max_eps),
+            outer_damp_lambda if outer_damp_on else 0.0,
+            sigma_amp / outer_damp_tau_center if outer_damp_on else 0.0,
+            sigma_amp / outer_damp_tau_eps if outer_damp_on else 0.0,
+            sigma_amp / outer_damp_tau_pa if outer_damp_on else 0.0,
+        )
 
         if config.geometry_convergence and i >= config.minit:
             gx0, gy0, geps, gpa = prev_geom

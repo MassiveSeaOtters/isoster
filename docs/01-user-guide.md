@@ -800,7 +800,9 @@ With the default `harmonic_orders=[3, 4]`, this produces: `a3`, `b3`, `a3_err`, 
 | 5.7 to 7.6 px | 0.50 to 0.66 |
 | 8.7 to 53 px | mostly 0.73 to 0.87 |
 
-A coefficient quoted at 3σ is therefore closer to 2.4σ, and to about 1.6σ on the smallest of these rings. With a variance map the ratio was 0.87 to 0.94 in a similar test. The coefficients themselves are not affected: planted harmonics are recovered to about 1e-4. Before you call a harmonic significant, divide its error by the ratio above, or measure the scatter on noise draws of your own data. The noise of a resampled coadd is correlated between pixels as well, which makes the reported errors smaller still. The multi-band harmonic errors rest on the same assumption; their ratio has not been measured. `intens_err_with_geometry` does account for shared pixels.
+A coefficient quoted at 3σ is therefore closer to 2.4σ, and to about 1.6σ on the smallest of these rings. With a variance map (400 draws, uniform and photon noise) the ratio was 0.72 to 0.85 at 5.7 to 7.6 px and 0.86 to 1.00 further out. The coefficients themselves are not affected: planted harmonics are recovered to about 1e-4. Before you call a harmonic significant, divide its error by the ratio above, or measure the scatter on noise draws of your own data. The noise of a resampled coadd is correlated between pixels as well, which makes the reported errors smaller still. The multi-band harmonic errors rest on the same assumption; their ratio has not been measured. `intens_err_with_geometry` does account for shared pixels.
+
+**The geometry errors are too small on the smallest rings.** In the same test the reported errors of `x0`, `y0`, `eps` and `pa` were 0.56 to 0.79 of the actual scatter at 5.7 to 7.6 px without a variance map (0.71 to 0.97 with one), 0.8 to 1.0 at 8.7 to 13 px, and about right or up to 1.25 times too large beyond (1.45 with a map). Version 1.7.0 gives the same errors.
 
 ### Per-Isophote Fields: Curve of Growth
 

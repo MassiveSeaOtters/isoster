@@ -85,6 +85,7 @@ passed and 2 skipped with numba, 1910 passed and 378 skipped without.
 
 ## Not done
 
-- Multi-band fits keep their Python loop. A trial version took 0.62 to 0.67 of their present time.
+- Multi-band fits keep their Python loop here; they got a compiled one the same day
+  ([record](2026-12-26-multiband-ring-loop.md)).
 - The paper's timings, the version number and the benchmark scripts that need repair before a new
   run (the three-way launcher, `lazy_gradient` timed without a warm-up) are left as they are.

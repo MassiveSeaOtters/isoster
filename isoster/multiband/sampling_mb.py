@@ -18,7 +18,7 @@ from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.ndimage import distance_transform_cdt, map_coordinates
+from scipy.ndimage import map_coordinates
 
 from .._shared import _prepare_mask_float
 from ..numba_kernels import compute_ellipse_coords
@@ -103,15 +103,10 @@ def prepare_sampling_stack(
         return image_stack, 1
     if interpolation != "cubic":
         raise ValueError(f"Unknown sampling interpolation: {interpolation!r}")
-    non_finite = ~np.isfinite(image_stack)
-    if non_finite.any() and (non_finite == non_finite[0]).all():
-        # One pattern of bad pixels in every band (one mask, since masked pixels are
-        # NaN): one nearest-pixel search instead of one per band, same values.
-        nearest = distance_transform_cdt(non_finite[0], metric="taxicab", return_distances=False, return_indices=True)
-        filled = image_stack[:, nearest[0], nearest[1]]
-    else:
-        filled = [fill_non_finite_pixels(band) for band in image_stack]
-    return np.stack([spline_coefficients(band) for band in filled], axis=0), 3
+    coefficients = np.empty(image_stack.shape)
+    for index, band in enumerate(image_stack):
+        coefficients[index] = spline_coefficients(fill_non_finite_pixels(band))
+    return coefficients, 3
 
 
 def ring_sampling_stack(

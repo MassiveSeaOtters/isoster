@@ -486,7 +486,9 @@ def bench_multiband_bands() -> Dict[str, object]:
     ``fit_image`` of the first band's image is timed in the same interleaved set,
     as the reference a joint fit is compared with.
 
-    What runs: since 1.5.1 every iteration of the default fit (joint intercepts,
+    What runs: after 1.7.0 the whole loop of a ring is one compiled call
+    (``ring_loop_mb.joint_ring_loop``), built on the iteration described next, which
+    ran on its own before. Since 1.5.1 every iteration of the default fit (joint intercepts,
     shared validity) is one compiled call, ``numba_kernels_mb.joint_ring_iteration``,
     which reads the ring in all bands, clips, and accumulates the ``(B + 4)``
     normal equations sample by sample, so its cost per iteration is linear in
