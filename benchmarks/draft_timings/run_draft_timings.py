@@ -347,6 +347,7 @@ def bench_lazy_gradient() -> Dict[str, object]:
     configs = _lazy_pair_configs(centre)
 
     original = fitting_module.compute_gradient
+    original_loop = getattr(fitting_module, "ring_loop", None)
     counter = {"n": 0}
 
     def counted(*args, **kwargs):
@@ -357,10 +358,14 @@ def bench_lazy_gradient() -> Dict[str, object]:
     profiles = {}
     for label, cfg in configs.items():
         fitting_module.compute_gradient = counted
+        # The compiled loop measures gradients out of sight of the counter. The Python
+        # loop, which gives the same rings, takes over while they are counted.
+        fitting_module.ring_loop = None
         counter["n"] = 0
         profiles[label] = fit_image(image, config=cfg)["isophotes"]
         gradient_calls = counter["n"]
         fitting_module.compute_gradient = original
+        fitting_module.ring_loop = original_loop
         rings = [iso for iso in profiles[label] if iso.get("sma")]
         out[label] = {
             "gradient_evaluations": gradient_calls,
@@ -613,6 +618,7 @@ def bench_maxsma() -> Dict[str, object]:
     original_read = fitting_module.extract_isophote_data
     original_kernel = fitting_module.ring_iteration
     original_comparison = getattr(fitting_module, "read_clipped_ring_samples", None)
+    original_loop = getattr(fitting_module, "ring_loop", None)
     tally: Counter = Counter()
 
     def counted_read(*args, **kwargs):
@@ -635,6 +641,9 @@ def bench_maxsma() -> Dict[str, object]:
     out: Dict[str, object] = {"fixture": "wide", "compiled_iteration_available": original_kernel is not None}
     for label, cfg in configs.items():
         fitting_module.extract_isophote_data = counted_read
+        # The compiled loop reads its rings out of sight of these counters; the Python
+        # loop reads the same ones.
+        fitting_module.ring_loop = None
         if original_kernel is not None:
             fitting_module.ring_iteration = counted_kernel
         if original_comparison is not None:
@@ -645,6 +654,7 @@ def bench_maxsma() -> Dict[str, object]:
         finally:
             fitting_module.extract_isophote_data = original_read
             fitting_module.ring_iteration = original_kernel
+            fitting_module.ring_loop = original_loop
             if original_comparison is not None:
                 fitting_module.read_clipped_ring_samples = original_comparison
         sampling = dict(tally)

@@ -237,6 +237,10 @@ Fix individual geometry parameters during iterative fitting.
 
 - Fixed parameters retain their initial values (from `x0`/`y0`/`eps`/`pa` config or
   inherited from the previous isophote) throughout all iterations.
+- `fix_pa=True` with a free ellipticity: where the galaxy is elongated at right angles to
+  the fixed PA, the best allowed shape is a circle, and the ring reports `eps = 0` at the
+  fixed PA. Up to 1.7.0 such a ring, or a nearly round one that noise pushed below
+  `eps = 0`, had its PA turned by 90° in spite of `fix_pa`, with stop code 0.
 - When all three are `True`, fitting becomes pure photometry extraction with
   predetermined geometry (still iterates for convergence unless using `template`).
 - Constraints are respected by both `'largest'` and `'simultaneous'`
@@ -361,7 +365,8 @@ lambda_c(sma) = central_reg_strength * exp(-(sma / central_reg_sma_threshold)^2)
 ```
 
 `dp` is the change of parameter `p` from the previous ring (pixels for
-the centre, dimensionless for `eps`, radians for `pa`), and `sigma_amp`
+the centre, dimensionless for `eps`, radians for `pa`, where 179° and 1°
+are 2° apart; up to 1.7.0 they counted as 178° apart), and `sigma_amp`
 is the 1-sigma error of a geometry harmonic amplitude on the ring.
 Since 1.3.0 the penalty is multiplied by `sigma_amp`, which puts it in
 the flux units of the image: the fit no longer changes when the image is

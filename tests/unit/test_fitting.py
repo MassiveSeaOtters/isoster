@@ -359,7 +359,7 @@ def test_pa_wraparound_vectorized():
         central_reg_sma_threshold=10.0,
     )
 
-    # Test cases: various PA differences that should wrap to [-π, π]
+    # Test cases: various PA differences that should wrap to [-π/2, π/2]
     test_cases = [
         # (current_pa, previous_pa, description)
         (0.1, 0.0, "Small positive difference"),
@@ -387,16 +387,15 @@ def test_pa_wraparound_vectorized():
         )
         assert penalty >= 0.0, f"Penalty should be non-negative for {description}, got {penalty}"
 
-        # Manually compute delta_pa with vectorized formula
-        delta_pa = current_pa - previous_pa
-        delta_pa_wrapped = ((delta_pa + np.pi) % (2 * np.pi)) - np.pi
+        # The penalty is that of the smallest turn between the two ellipses, which are the
+        # same after half a turn (until 1.7.0 the period was a full turn).
+        turn = np.arcsin(abs(np.sin(current_pa - previous_pa)))
+        assert penalty == pytest.approx(0.1 * np.exp(-0.25) * turn**2, abs=1e-12), description
 
-        # Verify wrapped value is in [-π, π]
-        assert -np.pi - 1e-10 <= delta_pa_wrapped <= np.pi + 1e-10, (
-            f"Wrapped delta_pa {delta_pa_wrapped:.6f} not in [-π, π] for {description}"
-        )
-
-    print("✓ PA wrap-around vectorized test passed")
+    # The case that occurs in fits, where the PA is kept in [0, π): 179 against 1 degree.
+    rings = [{"x0": 50.0, "y0": 50.0, "eps": 0.3, "pa": np.radians(angle)} for angle in (179.0, 1.0)]
+    penalty = compute_central_regularization_penalty(*rings, sma=5.0, config=config)
+    assert penalty == pytest.approx(0.1 * np.exp(-0.25) * np.radians(2.0) ** 2)
 
 
 if __name__ == "__main__":

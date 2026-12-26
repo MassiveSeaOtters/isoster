@@ -784,14 +784,23 @@ Present when `compute_deviations=True` or `simultaneous_harmonics=True`. For eac
 |-------|------|-------------|
 | `a{n}` | float | Sine harmonic coefficient (normalized by sma × \|gradient\|) |
 | `b{n}` | float | Cosine harmonic coefficient (normalized by sma × \|gradient\|) |
-| `a{n}_err` | float | Uncertainty in `a{n}` |
-| `b{n}_err` | float | Uncertainty in `b{n}` |
+| `a{n}_err` | float | Uncertainty in `a{n}`; too small, see "The harmonic errors are too small" below |
+| `b{n}_err` | float | Uncertainty in `b{n}`; same caution |
 
 With the default `harmonic_orders=[3, 4]`, this produces: `a3`, `b3`, `a3_err`, `b3_err`, `a4`, `b4`, `a4_err`, `b4_err`.
 
 **When a value is 0.0.** In regular fitting, harmonics are reported only for rings with stop code 0 or 2 whose relative gradient error is within `maxgerr` (1.2.0); every other ring, and the central pixel, stores 0.0 for `a{n}`, `b{n}` and their errors. A measured harmonic never has a zero error, so the error columns tell the two apart. With `simultaneous_harmonics=True` and `isofit_mode='original'` the columns are filled only when `compute_deviations=True`. The values are measured on the samples and gradient of the best iteration, the one whose geometry and intensity the ring reports (1.2.4). Forced photometry uses `NaN`, not 0.0, for an unmeasured harmonic and does not apply the `maxgerr` rule.
 
 **Normalization convention.** Stored `a{n}`/`b{n}` are the raw harmonic amplitudes divided by `sma × |gradient|` (absolute value of the radial intensity gradient), making them dimensionless fractional-radius perturbations. This coincides with the Bender et al. form `-A_n/(a · dI/da)` because the gradient is always negative where harmonics are stored: since 1.4.0 a ring whose harmonic gradient is not a finite negative number (for example a rising profile in the LSB regime) stores no harmonics (0.0 in a free fit, `NaN` in forced photometry), so no stored value has the opposite sign to the Bender form. Since 1.4.0 the gradient of this division is measured for the purpose: a centred difference between the rings at `sma / (1 + astep)` and `sma * (1 + astep)` on the reported ellipse (debug column `grad_harmonic`), not the fit's own one-sided gradient (`grad`). Up to 1.3.0, and in photutils and IRAF `ellipse`, the one-sided gradient is used, which is too shallow on a profile that flattens outward: the harmonics came out 13 % too large at the effective radius of a de Vaucouleurs profile and more further out. isoster's values are therefore smaller than photutils' on the same image, by `grad / grad_harmonic` per ring (no fixed factor). A ring whose harmonic gradient cannot be measured stores 0.0 (free fit) or `NaN` (forced photometry). Multi-band fits do the same per band since 1.5.0 (debug column `grad_harmonic_<b>`; see [Multi-band](10-multiband.md)). See "Gradient of the harmonic normalization" in the algorithm notes.
+
+**The harmonic errors are too small.** `a{n}_err` and `b{n}_err` treat the samples of a ring as independent. They are not: neighbouring samples are interpolated from the same pixels, so their noise is correlated, and the scatter of the ring understates the noise of the pixels. Over 220 noise draws of an exponential galaxy fitted without a variance map (`astep = 0.15`, orders 3 and 4), the median reported error divided by the actual scatter of the coefficient was
+
+| Semi-major axis | Reported error / actual scatter |
+|---|---|
+| 5.7 to 7.6 px | 0.50 to 0.66 |
+| 8.7 to 53 px | mostly 0.73 to 0.87 |
+
+A coefficient quoted at 3σ is therefore closer to 2.4σ, and to about 1.6σ on the smallest of these rings. With a variance map the ratio was 0.87 to 0.94 in a similar test. The coefficients themselves are not affected: planted harmonics are recovered to about 1e-4. Before you call a harmonic significant, divide its error by the ratio above, or measure the scatter on noise draws of your own data. The noise of a resampled coadd is correlated between pixels as well, which makes the reported errors smaller still. The multi-band harmonic errors rest on the same assumption; their ratio has not been measured. `intens_err_with_geometry` does account for shared pixels.
 
 ### Per-Isophote Fields: Curve of Growth
 

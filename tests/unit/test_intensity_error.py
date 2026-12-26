@@ -12,6 +12,7 @@ import pytest
 from scipy.ndimage import map_coordinates, spline_filter1d
 
 import isoster.intensity_error as intensity_error_module
+import isoster.numba_kernels as numba_kernels
 from isoster import IsosterConfig, fit_image
 from isoster.driver import fit_central_pixel
 from isoster.fitting import extract_forced_photometry
@@ -23,7 +24,12 @@ from isoster.intensity_error import (
     ring_sample_positions,
     sample_covariance_matrix,
 )
-from isoster.numba_kernels import _ring_covariance_sums, _ring_intensity_error_numba
+from isoster.numba_kernels import (
+    _compiled_intensity_error,
+    _mean_intensity_error_numba,
+    _ring_covariance_sums,
+    _ring_intensity_error_numba,
+)
 from isoster.sampling import extract_isophote_data, prepare_sampling_image, ring_sample_count
 
 
@@ -135,10 +141,15 @@ def run_kernel(
     free=(True, True, True),
     extra_orders=(),
     eccentric=False,
+    kernel=_ring_intensity_error_numba,
 ):
-    """The compiled kernel's own function (pure Python under NUMBA_DISABLE_JIT)."""
+    """The compiled kernel's own function (pure Python under NUMBA_DISABLE_JIT).
+
+    ``kernel=_compiled_intensity_error`` is what a fit calls: the shorter routine for the
+    mean and the five-term fit, this general one for the rest.
+    """
     use_variance = variances is not None
-    return _ring_intensity_error_numba(
+    return kernel(
         shape[0], shape[1], order, geometry["x0"], geometry["y0"], geometry["sma"], geometry["eps"], geometry["pa"],
         angles, intens, variances if use_variance else np.zeros(1), use_variance,
         variance_map if use_variance else np.zeros((1, 1)), eccentric, np.asarray(extra_orders, dtype=np.int64),
@@ -150,11 +161,12 @@ def run_kernel(
 @pytest.mark.parametrize("use_map", [False, True], ids=["no_map", "map"])
 @pytest.mark.parametrize("order", [1, 3], ids=["bilinear", "cubic"])
 @pytest.mark.parametrize("name", ["complete", "masked", "small", "thin", "edge", "wrap", "large"])
-def test_compiled_kernel_equals_reference(name, order, use_map, median):
+@pytest.mark.parametrize("kernel", [_ring_intensity_error_numba, _compiled_intensity_error], ids=["general", "chosen"])
+def test_compiled_kernel_equals_reference(name, order, use_map, median, kernel):
     # Small rings take the kernel's pixel-buffer path for the mean, large ones and the
     # median the pair path; the NumPy reference builds the sparse K S K^T.
     shape, geometry, angles, intens, variances, variance_map = ring_case(name, order, use_map)
-    compiled = run_kernel(shape, order, geometry, angles, intens, variances, variance_map, median)
+    compiled = run_kernel(shape, order, geometry, angles, intens, variances, variance_map, median, kernel=kernel)
     reference = intensity_error_numpy(
         shape,
         order,
@@ -169,6 +181,37 @@ def test_compiled_kernel_equals_reference(name, order, use_map, median):
     assert reference[1] > reference[0] > 0.0
 
 
+def test_infinite_and_zero_variances_count_as_unusable():
+    # The mean's routine may reorder sums, where np.isfinite would let an infinity through.
+    shape, geometry, angles, intens, variances, variance_map = ring_case("complete", 3, True)
+    x, y, _, _ = ring_sample_positions(angles, **geometry)
+    for i, value in ((3, np.inf), (40, 0.0), (80, -1.0)):
+        variance_map[int(y[i]) + 2, int(x[i])] = value
+    expected = run_kernel(shape, 3, geometry, angles, intens, variances, variance_map, False)
+    chosen = run_kernel(
+        shape, 3, geometry, angles, intens, variances, variance_map, False, kernel=_compiled_intensity_error
+    )
+    assert np.all(np.isfinite(expected))
+    np.testing.assert_allclose(chosen, expected, rtol=1e-9)
+
+
+def test_nearly_degenerate_fit_takes_the_general_routine(monkeypatch):
+    # A short arc: the shorter routine declines it and the answer is the general one's.
+    shape, geometry, angles, intens, _, _ = ring_case("complete", 1, False)
+    arc = angles < 0.6
+    returned = []
+
+    def recorded(*args):
+        returned.append(_mean_intensity_error_numba(*args))
+        return returned[-1]
+
+    monkeypatch.setattr(numba_kernels, "_mean_intensity_error_numba", recorded)
+    got = run_kernel(shape, 1, geometry, angles[arc], intens[arc], None, None, False, kernel=_compiled_intensity_error)
+    assert len(returned) == 1 and not returned[0][2]
+    general = run_kernel(shape, 1, geometry, angles[arc], intens[arc], None, None, False)
+    np.testing.assert_array_equal(got, general)
+
+
 @pytest.mark.parametrize(
     "free, extra_orders, eccentric",
     [
@@ -180,9 +223,12 @@ def test_compiled_kernel_equals_reference(name, order, use_map, median):
     ids=["eps_fixed", "isofit_design", "eccentric_anomaly", "all_fixed"],
 )
 @pytest.mark.parametrize("name", ["complete", "small"])
-def test_compiled_kernel_equals_reference_for_fit_options(name, free, extra_orders, eccentric):
+@pytest.mark.parametrize("kernel", [_ring_intensity_error_numba, _compiled_intensity_error], ids=["general", "chosen"])
+def test_compiled_kernel_equals_reference_for_fit_options(name, free, extra_orders, eccentric, kernel):
     shape, geometry, angles, intens, variances, variance_map = ring_case(name, 3, False)
-    compiled = run_kernel(shape, 3, geometry, angles, intens, None, None, False, free, extra_orders, eccentric)
+    compiled = run_kernel(
+        shape, 3, geometry, angles, intens, None, None, False, free, extra_orders, eccentric, kernel=kernel
+    )
     reference = intensity_error_numpy(
         shape, 3, **geometry, angles=angles, intens=intens, use_eccentric_anomaly=eccentric, extra_orders=extra_orders,
         free_center=free[0], free_eps=free[1], free_pa=free[2],

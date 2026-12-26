@@ -27,12 +27,14 @@ def traced_fit(job, arm, compiled):
     overrides, use_variance, _ = ARMS[arm]
     trace = []
     original_penalty, original_kernel = fitting.compute_central_regularization_penalty, fitting.ring_iteration
+    original_loop = fitting.ring_loop
 
     def record(current_geom, previous_geom, sma, config):
         trace.append((sma, current_geom["x0"], current_geom["y0"], current_geom["eps"], current_geom["pa"]))
         return original_penalty(current_geom, previous_geom, sma, config)
 
     fitting.compute_central_regularization_penalty = record
+    fitting.ring_loop = None  # it would iterate out of sight of the trace, on the same ellipses
     if not compiled:
         fitting.ring_iteration = None
     try:
@@ -44,6 +46,7 @@ def traced_fit(job, arm, compiled):
         )
     finally:
         fitting.compute_central_regularization_penalty, fitting.ring_iteration = original_penalty, original_kernel
+        fitting.ring_loop = original_loop
     return np.array(trace)
 
 

@@ -198,8 +198,9 @@ def test_a_numeric_mask_is_read_as_its_boolean(dtype):
         assert all(np.array_equal(new[key], old[key], equal_nan=True) for key in old)
 
 
-def test_compiled_iteration_is_used_by_default(monkeypatch):
+def test_compiled_iteration_is_used_by_the_python_loop(monkeypatch):
     calls = []
+    monkeypatch.setattr(fitting, "ring_loop", None)
     original = fitting.ring_iteration
     monkeypatch.setattr(fitting, "ring_iteration", lambda *args: calls.append(1) or original(*args))
     _fit(_galaxy())

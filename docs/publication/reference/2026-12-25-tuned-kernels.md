@@ -104,7 +104,7 @@ Two defects of the first draft were found by tests and fixed before the commit:
 - Eccentric-anomaly sampling and in-loop ISOFIT keep the separate ring read; they gain the spline
   filter and, where it applies, the harmonic fit. Their run time was not measured.
 - The spline filter runs on one thread. Four C++ threads took 38 ms at 4000 px against 125 ms on one.
-- Compiling the whole ring loop was not attempted. Adding up the measured parts gives an upper
+- Compiling the whole ring loop was not attempted here; [it was the day after](2026-12-26-compiled-ring-loop.md). Adding up the measured parts gives an upper
   limit of about 5 times the speed of 1.7.0 with numba and 6 with C++, before any bookkeeping.
 - No independent review of the code was made. A second reading by its author after the first
   commit (`de8cb15`) found that `warmup_numba()`, which benchmarks call before timing, still used an old argument list and raised a TypeError; no test called it. Fixed,

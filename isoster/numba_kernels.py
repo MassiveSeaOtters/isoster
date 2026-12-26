@@ -9,7 +9,7 @@ The kernels here are designed to:
 2. Provide 2-5x speedup on hot paths
 3. Maintain bit-for-bit identical numerical results (the exceptions agree with the
    functions they replace to rounding: ``ring_iteration``, ``read_clipped_ring_samples``,
-   ``harmonic_pair_fit`` and ``cubic_spline_coefficients``)
+   ``harmonic_pair_fit``, ``cubic_spline_coefficients`` and ``ring_intensity_error``)
 
 Usage:
     # Automatic selection (numba if available, else numpy)
@@ -1176,6 +1176,60 @@ cubic_spline_coefficients = _cubic_spline_coefficients_numba if NUMBA_AVAILABLE 
 
 
 @njit(cache=True)
+def _fill_non_finite_numba(image):
+    """``(filled, count)``: ``image`` with its ``count`` non-finite pixels replaced by the nearest finite ones.
+
+    "Nearest" in city-block distance, ties included, as SciPy's
+    ``distance_transform_cdt(metric="taxicab")`` finds it: one pass from the first pixel to
+    the last that looks up and left, one back that looks down and right. Only the
+    non-finite pixels are visited, where SciPy visits the whole image. An image with no
+    non-finite pixel, or no finite one, is returned as it is.
+    """
+    height, width = image.shape
+    pixels = image.reshape(-1)
+    count = 0
+    for pixel in range(pixels.size):
+        count += 0 if _is_finite(pixels[pixel]) else 1
+    if count == 0 or count == pixels.size:
+        return image, count
+    bad = np.empty(count + 1, np.int64)
+    k = 0
+    for pixel in range(pixels.size):
+        bad[k] = pixel  # overwritten by the next pixel unless this one is bad
+        k += 0 if _is_finite(pixels[pixel]) else 1
+    unreached = height + width
+    distance = np.zeros(pixels.size, np.int32)
+    source = np.empty(pixels.size, np.int64)
+    for k in range(count):
+        distance[bad[k]] = unreached
+    for backward in (False, True):
+        for k in range(count):
+            pixel = bad[count - 1 - k] if backward else bad[k]
+            row = pixel // width
+            column = pixel - row * width
+            if backward:
+                neighbours = (
+                    pixel + width if row < height - 1 else -1,
+                    pixel + 1 if column < width - 1 else -1,
+                )
+            else:
+                neighbours = (pixel - width if row > 0 else -1, pixel - 1 if column > 0 else -1)
+            for neighbour in neighbours:
+                if neighbour >= 0 and distance[neighbour] + 1 < distance[pixel]:
+                    source[pixel] = neighbour if distance[neighbour] == 0 else source[neighbour]
+                    distance[pixel] = distance[neighbour] + 1
+    filled = image.copy()
+    filled_pixels = filled.reshape(-1)
+    for k in range(count):
+        filled_pixels[bad[k]] = pixels[source[bad[k]]]
+    return filled, count
+
+
+#: None when numba is not available: ``fill_non_finite_pixels`` then uses SciPy.
+fill_non_finite = _fill_non_finite_numba if NUMBA_AVAILABLE else None
+
+
+@njit(cache=True)
 def _clip_ring_values_numba(intens, variances, use_variance, clip_low, clip_high, nclip):
     """Sigma-clip a ring's intensities (and variances) in place; return the number kept.
 
@@ -1282,7 +1336,7 @@ def _axis_taps(coordinate, order, length, indices, weights):
 @njit(cache=True, inline="always")
 def _usable_variance(value, fallback):
     """``value`` when it is a usable variance (finite, > 0), else ``fallback``."""
-    if np.isfinite(value) and value > 0.0:
+    if _is_finite(value) and value > 0.0:
         return value
     return fallback
 
@@ -1894,13 +1948,342 @@ def _ring_intensity_error_numba(
     return variance_fixed, max(variance_fixed + variance_geometry, 0.0)
 
 
+@njit(cache=True, fastmath=_ROUNDING_FASTMATH)
+def _pixel_covariance_sums(
+    x, y, order, height, width, weighted_design, use_variance, variance_map, fallback_variance, box_y0, box_x0, slots
+):
+    """``(A^T F G F A, trace G)`` of a five-term fit, summed over the pixels the ring touches.
+
+    ``G = K S K^T`` (:mod:`isoster.intensity_error`), so ``A^T F G F A = sum_p S_p c_p c_p^T``
+    with ``c_p = sum_i K_ip (F A)_i``. The c_p are kept only for touched pixels: ``slots``
+    (zero on entry, one number per pixel of a box that holds every tap and starts at
+    ``box_y0, box_x0``) says where. The work grows with the ring's length alone.
+    """
+    n = x.size
+    taps = 2 if order == 1 else 4
+    sums = np.empty((min(n * taps * taps, slots.size) + 1, 5))
+    pixel_rows = np.empty(sums.shape[0], np.int64)
+    pixel_columns = np.empty(sums.shape[0], np.int64)
+    used = 0
+    trace = 0.0
+    index_y = np.zeros((1, 4), np.int64)
+    index_x = np.zeros((1, 4), np.int64)
+    padded_y = np.zeros((1, 4 + 2 * _TAP_PAD))
+    padded_x = np.zeros((1, 4 + 2 * _TAP_PAD))
+    weights_y = padded_y[0, _TAP_PAD : _TAP_PAD + 4]
+    weights_x = padded_x[0, _TAP_PAD : _TAP_PAD + 4]
+    for i in range(n):
+        first_y = _axis_taps(y[i], order, height, index_y[0], weights_y)
+        first_x = _axis_taps(x[i], order, width, index_x[0], weights_x)
+        for a in range(taps):
+            for c in range(taps):
+                row, column = index_y[0, a], index_x[0, c]
+                weight = weights_y[a] * weights_x[c]
+                slot = slots[row - box_y0, column - box_x0]
+                if slot == 0:
+                    used += 1
+                    slot = used
+                    slots[row - box_y0, column - box_x0] = slot
+                    pixel_rows[slot] = row
+                    pixel_columns[slot] = column
+                    for k in range(5):
+                        sums[slot, k] = weight * weighted_design[i, k]
+                else:
+                    for k in range(5):
+                        sums[slot, k] += weight * weighted_design[i, k]
+        # trace G: sum_p K_ip^2 S_p; a mirrored sample's taps may share a pixel
+        if first_y >= 0 and first_x >= 0 and first_y + taps <= height and first_x + taps <= width:
+            for a in range(taps):
+                for c in range(taps):
+                    weight = weights_y[a] * weights_x[c]
+                    variance = 1.0
+                    if use_variance:
+                        variance = _usable_variance(variance_map[first_y + a, first_x + c], fallback_variance)
+                    trace += weight * weight * variance
+        else:
+            trace += _edge_pair_covariance(
+                0, 0, taps, index_y, index_x, padded_y, padded_x, use_variance, variance_map, fallback_variance
+            )
+    design_covariance = np.zeros((5, 5))
+    for slot in range(1, used + 1):
+        variance = 1.0
+        if use_variance:
+            variance = _usable_variance(variance_map[pixel_rows[slot], pixel_columns[slot]], fallback_variance)
+        for k in range(5):
+            scaled = variance * sums[slot, k]
+            for m in range(k, 5):
+                design_covariance[k, m] += scaled * sums[slot, m]
+    for k in range(5):
+        for m in range(k):
+            design_covariance[k, m] = design_covariance[m, k]
+    return design_covariance, trace
+
+
+@njit(cache=True, fastmath=_ROUNDING_FASTMATH)
+def _mean_intensity_error_numba(
+    height,
+    width,
+    order,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    angles,
+    intens,
+    variances,
+    use_variance,
+    variance_map,
+    use_eccentric_anomaly,
+    free_center,
+    free_eps,
+    free_pa,
+    noise_floor_variance,
+    box_y0,
+    box_x0,
+    slots,
+):
+    """:func:`_ring_intensity_error_numba` for the mean and the five-term fit: the usual ring.
+
+    The same formulas in one or two passes over the samples, with the pixel sums of
+    :func:`_pixel_covariance_sums`. Returns ``(variance_fixed_geometry,
+    variance_with_geometry, usable)``; ``usable`` is False when the fit is singular or
+    nearly degenerate (:func:`_invert_normal_matrix`), which the general routine handles.
+    """
+    n = angles.size
+    if n < 6:
+        return np.nan, np.nan, True
+    axis_ratio = 1.0 - eps
+    cos_pa, sin_pa = np.cos(pa), np.sin(pa)
+    x = np.empty(n)
+    y = np.empty(n)
+    design = np.empty((n, 5))
+    derivatives = np.empty((n, 4))  # elliptical radius per unit x0, y0, eps, PA
+    minor_scale = 1.0 / (sma * axis_ratio**2)
+    for i in range(n):
+        sine, cosine = np.sin(angles[i]), np.cos(angles[i])
+        design[i, 0] = 1.0
+        design[i, 1] = sine
+        design[i, 2] = cosine
+        design[i, 3] = 2.0 * sine * cosine
+        design[i, 4] = cosine * cosine - sine * sine
+        if use_eccentric_anomaly:
+            phi = np.arctan2(axis_ratio * sine, cosine)
+            sine, cosine = np.sin(phi), np.cos(phi)
+        radius = sma * axis_ratio / np.sqrt((axis_ratio * cosine) ** 2 + sine**2)
+        major, minor = radius * cosine, radius * sine
+        x[i] = x0 + major * cos_pa - minor * sin_pa
+        y[i] = y0 + major * sin_pa + minor * cos_pa
+        derivatives[i, 0] = major / sma * cos_pa - minor * minor_scale * sin_pa
+        derivatives[i, 1] = major / sma * sin_pa + minor * minor_scale * cos_pa
+        derivatives[i, 2] = -minor * minor / (axis_ratio**3 * sma)
+        derivatives[i, 3] = major * minor * (1.0 / axis_ratio**2 - 1.0) / sma
+
+    weighted_design = design
+    weight_total = float(n)
+    fallback_variance = 0.0
+    if use_variance:
+        weighted_design = np.empty((n, 5))
+        weight_total = 0.0
+        for i in range(n):
+            weight = 1.0 / variances[i]
+            weight_total += weight
+            fallback_variance += variances[i] / n
+            for k in range(5):
+                weighted_design[i, k] = design[i, k] * weight
+    normal_matrix = np.zeros((5, 5))
+    right_side = np.zeros(5)
+    square_sums = np.zeros(4)
+    design_derivatives = np.zeros((5, 4))  # A^T F D; its first row over the total weight is w^T D
+    for i in range(n):
+        for k in range(5):
+            right_side[k] += design[i, k] * intens[i]
+            for m in range(5):
+                normal_matrix[k, m] += weighted_design[i, k] * design[i, m]
+            for m in range(4):
+                design_derivatives[k, m] += weighted_design[i, k] * derivatives[i, m]
+        for m in range(4):
+            square_sums[m] += derivatives[i, m] * derivatives[i, m]
+    fit_covariance, usable = _invert_normal_matrix(normal_matrix)
+    if not usable:
+        return np.nan, np.nan, False
+    design_covariance, trace_covariance = _pixel_covariance_sums(
+        x,
+        y,
+        order,
+        height,
+        width,
+        weighted_design,
+        use_variance,
+        variance_map,
+        fallback_variance,
+        box_y0,
+        box_x0,
+        slots,
+    )
+
+    noise_variance = 1.0
+    if not use_variance:
+        coefficients = np.zeros(5)
+        trace_hat = 0.0
+        for k in range(5):
+            for m in range(5):
+                coefficients[k] += fit_covariance[k, m] * right_side[m]
+                trace_hat += fit_covariance[k, m] * design_covariance[m, k]
+        residual_sum = 0.0
+        for i in range(n):
+            residual = intens[i]
+            for k in range(5):
+                residual -= design[i, k] * coefficients[k]
+            residual_sum += residual * residual
+        denominator = trace_covariance - trace_hat
+        if not (denominator > 0.0):
+            return np.nan, np.nan, True
+        noise_variance = max(residual_sum / denominator, noise_floor_variance)
+    variance_fixed = noise_variance * design_covariance[0, 0] / weight_total**2
+
+    # The free parameters, their harmonic rows and scales, as in the general routine.
+    parameters = np.empty(4, np.int64)
+    rows = np.empty(4, np.int64)
+    scales = np.empty(4)
+    used = 0
+    for parameter in range(4):
+        if not (free_center, free_center, free_eps, free_pa)[parameter]:
+            continue
+        scale = np.sqrt(square_sums[parameter] / n)
+        if not (scale > 1e-8 * max(sma, 1.0)):
+            continue
+        parameters[used] = parameter
+        rows[used] = (1, 2, 4, 3)[parameter]
+        scales[used] = scale
+        used += 1
+    if used == 0:
+        return variance_fixed, variance_fixed, True
+    response_transposed = np.zeros((used, used))  # (P D)^T
+    average_response = np.empty(used)  # D^T w
+    rows_by_design = np.zeros((used, 5))  # P G F A
+    for k in range(used):
+        average_response[k] = design_derivatives[0, parameters[k]] / (weight_total * scales[k])
+        for c in range(5):
+            for m in range(used):
+                response_transposed[m, k] += (
+                    fit_covariance[rows[k], c] * design_derivatives[c, parameters[m]] / scales[m]
+                )
+            for m in range(5):
+                rows_by_design[k, c] += fit_covariance[rows[k], m] * design_covariance[m, c]
+    coupling, solved = _solve_small(response_transposed, average_response)
+    if not solved:
+        return variance_fixed, np.nan, True
+    quadratic = 0.0  # b^T (P G P^T) b
+    cross = 0.0  # b^T P G w, w being the first column of F A over the total weight
+    for k in range(used):
+        cross += coupling[k] * rows_by_design[k, 0] / weight_total
+        for m in range(used):
+            for c in range(5):
+                quadratic += coupling[k] * rows_by_design[k, c] * fit_covariance[c, rows[m]] * coupling[m]
+    variance_geometry = noise_variance * (quadratic - 2.0 * cross)
+    return variance_fixed, max(variance_fixed + variance_geometry, 0.0), True
+
+
+def _compiled_intensity_error(
+    height,
+    width,
+    order,
+    x0,
+    y0,
+    sma,
+    eps,
+    pa,
+    angles,
+    intens,
+    variances,
+    use_variance,
+    variance_map,
+    use_eccentric_anomaly,
+    extra_orders,
+    median,
+    free_center,
+    free_eps,
+    free_pa,
+    noise_floor_variance,
+):
+    """The routine that fits the ring: :func:`_mean_intensity_error_numba` where it applies.
+
+    The median, a fit with extra harmonic orders and a nearly degenerate fit take the
+    general :func:`_ring_intensity_error_numba`, whose arguments and results these are.
+    """
+    if not median and extra_orders.size == 0:
+        # Every tap lies within sma + 3 pixels of the center, mirrored ones included.
+        box_y0, box_y1 = max(int(y0 - sma) - 4, 0), min(int(y0 + sma) + 5, height)
+        box_x0, box_x1 = max(int(x0 - sma) - 4, 0), min(int(x0 + sma) + 5, width)
+        variance_fixed, variance_total, usable = _mean_intensity_error_numba(
+            height,
+            width,
+            order,
+            x0,
+            y0,
+            sma,
+            eps,
+            pa,
+            angles,
+            intens,
+            variances,
+            use_variance,
+            variance_map,
+            use_eccentric_anomaly,
+            free_center,
+            free_eps,
+            free_pa,
+            noise_floor_variance,
+            box_y0,
+            box_x0,
+            np.zeros((max(box_y1 - box_y0, 0), max(box_x1 - box_x0, 0)), np.int32),
+        )
+        if usable:
+            return variance_fixed, variance_total
+    return _ring_intensity_error_numba(
+        height,
+        width,
+        order,
+        x0,
+        y0,
+        sma,
+        eps,
+        pa,
+        angles,
+        intens,
+        variances,
+        use_variance,
+        variance_map,
+        use_eccentric_anomaly,
+        extra_orders,
+        median,
+        free_center,
+        free_eps,
+        free_pa,
+        noise_floor_variance,
+    )
+
+
 #: None when numba is not available: the caller then uses the NumPy reference.
-ring_intensity_error = _ring_intensity_error_numba if NUMBA_AVAILABLE else None
+ring_intensity_error = _compiled_intensity_error if NUMBA_AVAILABLE else None
 
 
 def check_numba_available():
     """Check if numba is available and working."""
     return NUMBA_AVAILABLE
+
+
+def _warm_up_ring_loop(image):
+    """Compile the loop of :mod:`isoster.ring_loop`, which is built on this module."""
+    from .config import IsosterConfig
+    from .ring_loop import ring_loop
+
+    row, column = np.indices(image.shape)
+    galaxy = np.exp(-np.hypot(row - 16.2, (column - 15.8) / 0.8) / 4.0)
+    ring = (np.zeros(image.shape, dtype=np.bool_), True, image, False, 16.0, 16.0, 5.0, 0.2, 1.5)
+    for order in (1, 3):
+        ring_loop(galaxy, order, *ring, IsosterConfig(), False, 1.0)
 
 
 def warmup_numba():
@@ -1931,11 +2314,15 @@ def warmup_numba():
         _ = read_clipped_ring_samples(*ring, 3.0, 3.0, 1)
     _ = cubic_spline_coefficients(image)
     _ = _clip_ring_values_numba(np.arange(8.0), np.empty(0), False, 3.0, 3.0, 1)
+    with_hole = image.copy()
+    with_hole[3, 4] = np.nan
+    _ = fill_non_finite(with_hole)
+    _warm_up_ring_loop(image)
     intens = 1.0 + np.cos(3.0 * phi)
     _ = harmonic_pair_fit(phi, intens, intens, False, 3.0)
     for order in (1, 3):
         for use_variance, median in ((False, False), (True, True)):
-            _ = _ring_intensity_error_numba(
+            _ = ring_intensity_error(
                 32,
                 32,
                 order,

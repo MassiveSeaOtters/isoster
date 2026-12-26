@@ -4,7 +4,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_cdt, map_coordinates, spline_filter
 
 # Import numba-accelerated kernels (with numpy fallback)
-from .numba_kernels import compute_ellipse_coords, cubic_spline_coefficients
+from .numba_kernels import compute_ellipse_coords, cubic_spline_coefficients, fill_non_finite
 
 # Named tuple for isophote data with clear ψ/φ separation
 IsophoteData = namedtuple(
@@ -194,7 +194,20 @@ def fill_non_finite_pixels(image):
     nearest finite value keeps the coefficients close to the local profile, and the
     hole itself stays out of the rings through the mask. The image is returned as is
     when it is finite.
+
+    With numba a compiled search picks the same pixels as SciPy's, ties included, in a
+    fraction of the time, because it visits only the holes.
     """
+    if (
+        fill_non_finite is not None
+        and image.ndim == 2
+        and image.dtype == np.float64
+        and image.dtype.isnative
+        and image.flags.c_contiguous
+    ):
+        filled, count = fill_non_finite(image)
+        if count < image.size:  # with no finite pixel at all, leave the answer to SciPy
+            return filled if count else image
     finite = np.isfinite(image)
     if finite.all():
         return image

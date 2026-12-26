@@ -37,6 +37,7 @@ from ..fitting import (
     sigma_clip,
 )
 from ..numba_kernels import build_harmonic_matrix
+from ..ring_loop import largest_free_harmonic, step_ellipticity
 from ..sampling import ring_sample_count
 from .config_mb import IsosterConfigMB
 from .numba_kernels_mb import (
@@ -120,8 +121,8 @@ def _compute_central_regularization_penalty_mb(
     weights = config.central_reg_weights
     delta_eps = current_geom["eps"] - previous_geom["eps"]
     delta_pa = current_geom["pa"] - previous_geom["pa"]
-    # Wrap PA residual onto [-π, π] (single-band convention).
-    delta_pa = ((delta_pa + np.pi) % (2.0 * np.pi)) - np.pi
+    # An ellipse is the same after half a turn: wrap onto [-π/2, π/2) (single-band convention).
+    delta_pa = ((delta_pa + np.pi / 2) % np.pi) - np.pi / 2
     delta_x0 = current_geom["x0"] - previous_geom["x0"]
     delta_y0 = current_geom["y0"] - previous_geom["y0"]
     penalty = lambda_sma * (
@@ -3530,16 +3531,18 @@ def fit_isophote_mb(
             # the plain scatter already matches when those weights are equal.
             convergence_rms = rms
 
-        harmonics = [A1, B1, A2, B2]
-        if config.fix_center:
-            harmonics[0] = 0.0
-            harmonics[1] = 0.0
-        if config.fix_pa:
-            harmonics[2] = 0.0
-        if config.fix_eps:
-            harmonics[3] = 0.0
-        max_idx = int(np.argmax(np.abs(harmonics)))
-        max_amp = harmonics[max_idx]
+        # The single-band rule: the harmonics of the parameters that can move, and the largest.
+        A1, B1, A2, B2, max_idx, max_amp = largest_free_harmonic(
+            float(A1),
+            float(B1),
+            float(A2),
+            float(B2),
+            float(grad_joint),
+            float(eps),
+            config.fix_center,
+            config.fix_pa,
+            config.fix_eps,
+        )
 
         # 1-sigma error of a shared geometry harmonic amplitude on this ring:
         # root mean of the four geometry-harmonic variances of the joint
@@ -3732,12 +3735,7 @@ def fit_isophote_mb(
                     eps_corr = (1.0 - alpha_eps) * eps_corr
                 if config.clip_max_eps is not None:
                     eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))
-                eps = min(eps - eps_corr, 0.95)
-                if eps < 0.0:
-                    eps = min(-eps, 0.95)
-                    pa = (pa + np.pi / 2) % np.pi
-                if eps == 0.0:
-                    eps = 0.05
+                eps, pa = step_ellipticity(eps, pa, eps_corr, config.fix_pa)
         else:
             # 'largest' mode: update only the geometry parameter with the
             # largest |harmonic|.
@@ -3781,12 +3779,7 @@ def fit_isophote_mb(
                     eps_corr = (1.0 - alpha) * eps_corr
                 if config.clip_max_eps is not None:
                     eps_corr = float(np.clip(eps_corr, -config.clip_max_eps, config.clip_max_eps))
-                eps = min(eps - eps_corr, 0.95)
-                if eps < 0.0:
-                    eps = min(-eps, 0.95)
-                    pa = (pa + np.pi / 2) % np.pi
-                if eps == 0.0:
-                    eps = 0.05
+                eps, pa = step_ellipticity(eps, pa, eps_corr, config.fix_pa)
 
         if config.geometry_convergence and i >= config.minit:
             gx0, gy0, geps, gpa = prev_geom

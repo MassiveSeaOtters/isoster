@@ -12,7 +12,9 @@ import pytest
 from scipy.ndimage import map_coordinates, spline_filter
 
 import isoster.fitting as fitting
+import isoster.intensity_error as intensity_error
 import isoster.numba_kernels as kernels
+import isoster.ring_loop as ring_loop
 import isoster.sampling as sampling
 from isoster import fit_image
 from isoster.config import IsosterConfig
@@ -50,7 +52,8 @@ def _disable_tuned_kernels(monkeypatch):
     """Send every step of a single-band fit through the NumPy and SciPy code."""
     for name in ("ring_iteration", "read_clipped_ring_samples", "harmonic_pair_fit"):
         monkeypatch.setattr(fitting, name, None)
-    monkeypatch.setattr(sampling, "cubic_spline_coefficients", None)
+    for name in ("cubic_spline_coefficients", "fill_non_finite"):
+        monkeypatch.setattr(sampling, name, None)
 
 
 # --- the comparison-ring read --------------------------------------------------------
@@ -309,6 +312,40 @@ def test_spline_coefficients_match_scipy(shape):
     np.testing.assert_array_equal(image, before)
 
 
+@pytest.mark.parametrize("fraction", [0.002, 0.05, 0.4, 0.9, 0.995])
+def test_filled_pixels_are_those_scipy_picks(monkeypatch, fraction):
+    """Same source pixel for every hole, ties included, on images with holes of all sizes."""
+    rng = np.random.default_rng(int(1000 * fraction))
+    n_holes = 0
+    for height, width in [(1, 40), (40, 1), (2, 3), (37, 61), (61, 37)] * 4:
+        image = rng.random((height, width))
+        image[rng.random(image.shape) < fraction] = rng.choice([np.nan, np.inf, -np.inf])
+        image[height // 3 : height // 2, width // 4 : width // 2] = np.nan
+        compiled = sampling.fill_non_finite_pixels(image)
+        with monkeypatch.context() as patch:
+            patch.setattr(sampling, "fill_non_finite", None)
+            np.testing.assert_array_equal(compiled, sampling.fill_non_finite_pixels(image))
+        n_holes += np.count_nonzero(~np.isfinite(image))
+        assert np.isfinite(compiled).all() or not np.isfinite(image).any()
+    assert n_holes > 10
+
+
+@pytest.mark.parametrize("layout", ["fortran", "strided", "big_endian", "float32"])
+def test_filling_accepts_every_layout(layout):
+    image = _galaxy()
+    image[20:24, 30:37] = np.nan
+    expected = sampling.fill_non_finite_pixels(image)
+    if layout == "fortran":
+        other = np.asfortranarray(image)
+    elif layout == "strided":
+        other = np.repeat(image, 2, axis=1)[:, ::2]
+    elif layout == "big_endian":
+        other = image.astype(">f8")
+    else:
+        other, expected = image.astype(np.float32), expected.astype(np.float32)
+    np.testing.assert_array_equal(sampling.fill_non_finite_pixels(other), expected)
+
+
 @pytest.mark.parametrize("layout", ["fortran", "strided", "big_endian", "float32", "integer"])
 def test_sampling_image_accepts_every_layout(layout):
     image = np.round(np.random.default_rng(4).normal(scale=50.0, size=(40, 52)))
@@ -433,9 +470,11 @@ def test_every_tuned_routine_is_used_by_default(monkeypatch):
 
         monkeypatch.setattr(module, name, counted)
 
-    for name in ("ring_iteration", "read_clipped_ring_samples", "harmonic_pair_fit"):
+    for name in ("ring_loop", "read_clipped_ring_samples", "harmonic_pair_fit"):
         count(fitting, name)
-    count(sampling, "cubic_spline_coefficients")
+    for name in ("cubic_spline_coefficients", "fill_non_finite"):
+        count(sampling, name)
+    count(intensity_error, "ring_intensity_error")
 
     def refuse(*args, **kwargs):
         raise AssertionError("a default fit read a ring through the separate functions")
@@ -444,18 +483,26 @@ def test_every_tuned_routine_is_used_by_default(monkeypatch):
     config = IsosterConfig(x0=60.0, y0=60.0, eps=0.2, pa=0.4, sma0=8.0, maxsma=40.0)
     fit_image(_galaxy(), config=config)
     assert calls["cubic_spline_coefficients"] == 1
-    assert min(calls.values()) >= 1 and len(calls) == 4
+    assert min(calls.values()) >= 1 and len(calls) == 6
 
 
 @needs_numba
 def test_warmup_runs_every_tuned_routine(monkeypatch):
     """Benchmarks call it before timing; it once kept an old argument list and raised TypeError."""
-    names = ("ring_iteration", "read_clipped_ring_samples", "harmonic_pair_fit", "cubic_spline_coefficients")
+    names = {
+        "ring_iteration": kernels,
+        "read_clipped_ring_samples": kernels,
+        "harmonic_pair_fit": kernels,
+        "cubic_spline_coefficients": kernels,
+        "fill_non_finite": kernels,
+        "ring_intensity_error": kernels,
+        "ring_loop": ring_loop,
+    }
     called = set()
-    for name in names:
-        original = getattr(kernels, name)
+    for name, module in names.items():
+        original = getattr(module, name)
         monkeypatch.setattr(
-            kernels, name, lambda *args, name=name, original=original: called.add(name) or original(*args)
+            module, name, lambda *args, name=name, original=original: called.add(name) or original(*args)
         )
     kernels.warmup_numba()
     assert called == set(names)

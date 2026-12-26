@@ -1671,7 +1671,7 @@ def test_central_reg_penalty_decays_with_sma():
 
 
 def test_central_reg_penalty_pa_wraparound():
-    """PA residual wraps onto [-π, π]: a delta of 2π reads as 0."""
+    """PA residual wraps onto [-π/2, π/2]: half a turn reads as 0, 179 against 1 degree as 2."""
     from isoster.multiband.fitting_mb import (
         _compute_central_regularization_penalty_mb,
     )
@@ -1688,6 +1688,40 @@ def test_central_reg_penalty_pa_wraparound():
     prev = {"x0": 0.0, "y0": 0.0, "eps": 0.0, "pa": 0.0}
     p = _compute_central_regularization_penalty_mb(cur, prev, sma=1.0, config=cfg)
     assert p == pytest.approx(0.0, abs=1e-12)
+    p = _compute_central_regularization_penalty_mb({**cur, "pa": np.pi}, prev, sma=1.0, config=cfg)
+    assert p == pytest.approx(0.0, abs=1e-12)
+    near, far = {**cur, "pa": np.radians(179.0)}, {**cur, "pa": np.radians(1.0)}
+    p = _compute_central_regularization_penalty_mb(near, far, sma=1.0, config=cfg)
+    assert p == pytest.approx(np.exp(-0.01) * np.radians(2.0) ** 2)
+
+
+@pytest.mark.parametrize("update_mode", ["largest", "simultaneous"])
+@pytest.mark.parametrize("compiled", [True, False])
+def test_fixed_pa_never_turns(monkeypatch, compiled, update_mode):
+    """A step to a negative ellipticity turned the ellipse by 90 degrees although ``fix_pa`` was set.
+
+    The galaxies are elongated at right angles to the fixed PA: the circle is the best
+    allowed shape, and the fit must stop there, converge and still find the center.
+    """
+    from isoster.multiband import fit_image_multiband, fitting_mb
+
+    if not compiled:
+        monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
+    row, column = np.mgrid[:121, :121].astype(float)
+    radius = np.hypot(column - 60.3, (row - 59.6) / 0.7)  # elongated along x: PA 0
+    rng = np.random.default_rng(5)
+    images = [flux * np.exp(-radius / 9.0) + rng.normal(0.0, 0.02, radius.shape) for flux in (50.0, 25.0)]
+    config = IsosterConfigMB(
+        bands=["g", "r"], reference_band="g", x0=60.0, y0=60.0, eps=0.2, pa=np.pi / 2, sma0=8.0, maxsma=30.0,
+        fix_pa=True, geometry_update_mode=update_mode, geometry_damping=0.7,
+    )  # fmt: skip
+    rings = [ring for ring in fit_image_multiband(images, None, config)["isophotes"] if ring["sma"] > 3.0]
+    assert len(rings) > 15
+    for ring in rings:
+        assert ring["pa"] == pytest.approx(np.pi / 2, abs=1e-12)
+        assert ring["eps"] == 0.0
+        assert ring["stop_code"] == 0
+        assert np.hypot(ring["x0"] - 60.3, ring["y0"] - 59.6) < 0.4
 
 
 def test_central_reg_end_to_end_inner_isophote_stabilizes():

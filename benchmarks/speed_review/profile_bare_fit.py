@@ -101,6 +101,7 @@ def fit(*a, **k):
 
 
 F.extract_isophote_data = ext
+F.ring_loop = None  # this script profiles the Python loop, whose reads it can count
 D.fit_isophote = fit
 kernels = {name: getattr(F, name, None) for name in ("ring_iteration", "read_clipped_ring_samples")}
 for name, kernel in kernels.items():

@@ -96,17 +96,22 @@ def run_isoster_benchmark(image, info, use_lazy):
 
     # Count the ring reads outside the compiled iteration: the gradient rings, whether they
     # go through the compiled read or, for the rings it does not take, extract_isophote_data.
+    # Counted in a fit of its own with the Python loop, which reads the same rings as the
+    # compiled loop but in view of the counters; the timed fit below is left as users run it.
     compiled_read = isoster.fitting.read_clipped_ring_samples
     counted_read = Mock(wraps=compiled_read) if compiled_read is not None else None
     with (
         patch('isoster.fitting.extract_isophote_data', wraps=isoster.fitting.extract_isophote_data) as mock_extract,
         patch('isoster.fitting.read_clipped_ring_samples', counted_read),
+        patch('isoster.fitting.ring_loop', None),
     ):
-        start_time = time.perf_counter()
         results = isoster.fit_image(image, None, config)
-        runtime = time.perf_counter() - start_time
         call_count = mock_extract.call_count + (counted_read.call_count if counted_read is not None else 0)
         total_iters = sum([iso['niter'] for iso in results['isophotes']])
+
+    start_time = time.perf_counter()
+    results = isoster.fit_image(image, None, config)
+    runtime = time.perf_counter() - start_time
 
     return results, runtime, call_count, total_iters
 

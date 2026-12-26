@@ -1758,6 +1758,9 @@ penalty = λ · ( w_eps · Δeps²  +  w_pa · Δpa²  +  w_center · (Δx0² + 
 effective_amp = |max_amp| + sigma_amp · penalty
 ```
 
+``Δpa`` is the smallest turn between the two ellipses: 179° and 1° are 2° apart
+(up to 1.7.0 they counted as 178° apart).
+
 where ``Δ*`` are the per-iteration changes from the previous
 isophote's geometry. PA residual wraps onto ``[-π, π]`` (single-band
 convention). The gate is ``λ < 1e-6`` (penalty becomes exactly

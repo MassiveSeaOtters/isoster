@@ -26,6 +26,7 @@ from .numba_kernels import (
     read_clipped_ring_samples,
     ring_iteration,
 )
+from .ring_loop import largest_free_harmonic, limit_or_infinity, ring_loop, step_geometry
 from .sampling import extract_isophote_data, ring_sample_count
 
 
@@ -69,8 +70,8 @@ def compute_central_regularization_penalty(current_geom, previous_geom, sma, con
     delta_eps = current_geom["eps"] - previous_geom["eps"]
     delta_pa = current_geom["pa"] - previous_geom["pa"]
 
-    # Handle PA wrap-around (force to [-π, π])
-    delta_pa = ((delta_pa + np.pi) % (2 * np.pi)) - np.pi
+    # An ellipse is the same after half a turn: the change lies in [-π/2, π/2)
+    delta_pa = ((delta_pa + np.pi / 2) % np.pi) - np.pi / 2
 
     delta_x0 = current_geom["x0"] - previous_geom["x0"]
     delta_y0 = current_geom["y0"] - previous_geom["y0"]
@@ -1496,6 +1497,63 @@ def _compiled_read_supports(image, mask, variance_map, variance_map_prepared, in
     )
 
 
+def _ring_loop_supports(config, outer_damp_on):
+    """True when :func:`isoster.ring_loop.ring_loop` covers the options of this fit.
+
+    Asked after the conditions of the compiled ring iteration (plain arrays, polar-angle
+    sampling); the loop adds the mean integrator, no ISOFIT and no regularization.
+    """
+    return (
+        config.integrator == "mean"
+        and not config.simultaneous_harmonics
+        and not outer_damp_on
+        and not config.use_central_regularization
+    )
+
+
+def _new_ring_row(x0, y0, eps, pa, sma, rms, usable_fraction, use_eccentric_anomaly):
+    """The columns of a ring at one iteration; those computed after the loop hold NaN or zero.
+
+    ``intens`` and its errors are filled by :func:`_store_ring_average` and
+    :func:`_store_intensity_error_with_geometry`, the geometry errors by
+    :func:`_store_geometry_errors` (zero when errors are off).
+    """
+    return {
+        "x0": x0,
+        "y0": y0,
+        "eps": eps,
+        "pa": pa,
+        "sma": sma,
+        "intens": np.nan,
+        "rms": rms,
+        "intens_err": np.nan,
+        "intens_err_with_geometry": np.nan,
+        "usable_fraction": usable_fraction,
+        "x0_err": 0.0,
+        "y0_err": 0.0,
+        "eps_err": 0.0,
+        "pa_err": 0.0,
+        "tflux_e": np.nan,
+        "tflux_c": np.nan,
+        "npix_e": 0,
+        "npix_c": 0,
+        "use_eccentric_anomaly": use_eccentric_anomaly,
+    }
+
+
+def _debug_columns(ndata, nflag, fit_intercept, gradient, gradient_error, gradient_relative_error):
+    """The columns ``debug=True`` adds to a ring at one iteration."""
+    return {
+        "ndata": ndata,
+        "nflag": nflag,
+        "intens_err_fixed_geometry": np.nan,  # filled by _store_intensity_error_with_geometry
+        "intens_fit_intercept": fit_intercept,
+        "grad": gradient,
+        "grad_error": gradient_error,
+        "grad_r_error": gradient_relative_error,
+    }
+
+
 def _store_ring_average(best_geometry, intens, variances, integrator, noise_floor):
     """Store the reported intensity and its error of the best iteration (:func:`_ring_average`).
 
@@ -1729,10 +1787,76 @@ def fit_isophote(
             _width = cfg.outer_reg_sma_width if cfg.outer_reg_sma_width is not None else 0.4 * _onset
             outer_damp_lambda /= 1.0 + np.exp(-(sma - _onset) / _width)
         outer_damp_on = outer_damp_lambda >= 1e-6
+    outer_damp_ratios = (0.0, 0.0, 0.0)
     # The amplitude noise is only computed for fits that use a regularization.
     uses_amplitude_noise = outer_damp_on or cfg.use_central_regularization
+    step_limits = tuple(limit_or_infinity(limit) for limit in (cfg.clip_max_shift, cfg.clip_max_pa, cfg.clip_max_eps))
 
-    for i in range(maxit):
+    # The default kind of fit runs all iterations in one compiled call. The loop below
+    # takes over, from the start, when the ring meets a case the compiled loop leaves to
+    # it (stop codes 1 and 3, a nearly degenerate fit, an empty comparison ring). A start
+    # with an ellipticity outside [0, 1) goes there too, where it is rejected.
+    iterations = range(maxit)
+    if ring_loop is not None and compiled_iteration and 0.0 <= eps < 1.0 and _ring_loop_supports(cfg, outer_damp_on):
+        fit = ring_loop(
+            sampling_image,
+            interpolation_order,
+            kernel_mask,
+            mask is not None,
+            kernel_variance,
+            variance_map is not None,
+            x0,
+            y0,
+            sma,
+            eps,
+            pa,
+            cfg,
+            going_inwards,
+            convergence_scale,
+        )
+        if fit.finished:
+            iterations = ()
+            stop_code, niter, converged = fit.stop_code, fit.niter, fit.converged
+            best_angles, best_intens = fit.angles, fit.intens
+            best_variances = fit.variances if variance_map is not None else None
+            if not np.isnan(fit.relative_error):
+                best_gradient_relative_error = fit.relative_error
+            if compute_errors:
+                use_error = cfg.use_corrected_errors and not np.isnan(fit.gradient_error)
+                best_error_inputs = (
+                    (best_angles, best_intens, fit.x0, fit.y0, sma, fit.eps, fit.pa, fit.gradient),
+                    dict(
+                        gradient_error=fit.gradient_error if use_error else None,
+                        cov_matrix=fit.covariance,
+                        coeffs=fit.coeffs,
+                        use_exact_covariance=variance_map is not None,
+                        residual_variance=None if variance_map is not None else fit.residual_variance,
+                    ),
+                )
+            best_geometry = _new_ring_row(
+                *(np.float64(value) for value in (fit.x0, fit.y0, fit.eps, fit.pa)),
+                sma,
+                np.float64(fit.rms),
+                best_angles.size / n_samples,
+                use_eccentric_anomaly,
+            )
+            if compute_deviations_flag:
+                _zero_harmonics(best_geometry, harmonic_orders)
+            if debug:
+                best_geometry.update(
+                    _debug_columns(
+                        best_angles.size,
+                        fit.total_points - best_angles.size,
+                        fit.coeffs[0],
+                        np.float64(fit.gradient),
+                        np.float64(fit.gradient_error),
+                        np.float64(fit.relative_error),
+                    )
+                )
+            if converged and full_photometry:
+                _attach_full_photometry(best_geometry, image, mask_bool)
+
+    for i in iterations:
         niter = i + 1
 
         kernel_fit = None
@@ -1998,16 +2122,10 @@ def fit_isophote(
                     sigma_amp *= rms  # OLS returns (A^T A)^-1, not yet a covariance
             else:
                 sigma_amp = rms * np.sqrt(2.0 / max(len(intens), 1))
-        harmonics = [A1, B1, A2, B2]
-        if fix_center:
-            harmonics[0] = harmonics[1] = 0
-        if fix_pa:
-            harmonics[2] = 0
-        if fix_eps:
-            harmonics[3] = 0
-
-        max_idx = np.argmax(np.abs(harmonics))
-        max_amp = harmonics[max_idx]
+        # The harmonics of the parameters that can move, and the largest of them
+        A1, B1, A2, B2, max_idx, max_amp = largest_free_harmonic(
+            A1, B1, A2, B2, gradient, eps, fix_center, fix_pa, fix_eps
+        )
 
         # Central regularization: among the iterations of this ring, prefer one
         # whose geometry is close to the previous ring's. The penalty is in
@@ -2058,8 +2176,6 @@ def fit_isophote(
 
             # For ISOFIT in_loop, pass 5x5 sub-matrix and first 5 coefficients
             # so compute_parameter_errors uses correct dimensions
-            # Filled in after the loop from best_error_inputs (zeros when errors are off).
-            x0_err, y0_err, eps_err, pa_err = 0.0, 0.0, 0.0, 0.0
             if compute_errors:
                 cov_5x5 = cov_matrix[:5, :5] if (use_isofit_in_loop and cov_matrix is not None) else cov_matrix
                 best_error_inputs = (
@@ -2075,27 +2191,7 @@ def fit_isophote(
                         residual_variance=ols_var_residual,
                     ),
                 )
-            best_geometry = {
-                "x0": x0,
-                "y0": y0,
-                "eps": eps,
-                "pa": pa,
-                "sma": sma,
-                "intens": np.nan,  # filled by _store_ring_average
-                "rms": rms,
-                "intens_err": np.nan,
-                "intens_err_with_geometry": np.nan,  # filled by _store_intensity_error_with_geometry
-                "usable_fraction": actual_points / n_samples,
-                "x0_err": x0_err,
-                "y0_err": y0_err,
-                "eps_err": eps_err,
-                "pa_err": pa_err,
-                "tflux_e": np.nan,
-                "tflux_c": np.nan,
-                "npix_e": 0,
-                "npix_c": 0,
-                "use_eccentric_anomaly": use_eccentric_anomaly,
-            }
+            best_geometry = _new_ring_row(x0, y0, eps, pa, sma, rms, actual_points / n_samples, use_eccentric_anomaly)
             # Initialize harmonics for all requested orders when deviations or ISOFIT active
             if compute_deviations_flag or simultaneous_harmonics:
                 _zero_harmonics(best_geometry, harmonic_orders)
@@ -2126,15 +2222,14 @@ def fit_isophote(
                 best_isofit_harmonics_stored = True
             if debug:
                 best_geometry.update(
-                    {
-                        "ndata": actual_points,
-                        "nflag": total_points - actual_points,
-                        "intens_err_fixed_geometry": np.nan,
-                        "intens_fit_intercept": y0_fit,
-                        "grad": gradient,
-                        "grad_error": gradient_error if gradient_error is not None else np.nan,
-                        "grad_r_error": gradient_relative_error if gradient_relative_error is not None else np.nan,
-                    }
+                    _debug_columns(
+                        actual_points,
+                        total_points - actual_points,
+                        y0_fit,
+                        gradient,
+                        gradient_error if gradient_error is not None else np.nan,
+                        gradient_relative_error if gradient_relative_error is not None else np.nan,
+                    )
                 )
         else:
             no_improvement_count += 1
@@ -2165,118 +2260,35 @@ def fit_isophote(
             damping *= snr_damping
 
         if outer_damp_on:
-            # sigma_amp / tolerance: multiplied by a step-per-amplitude coefficient it
-            # gives (1-sigma uncertainty of the parameter) / (its tolerance).
-            reg_center = sigma_amp / outer_damp_tau_center
-            reg_eps = sigma_amp / outer_damp_tau_eps
-            reg_pa = sigma_amp / outer_damp_tau_pa
+            # The ring's amplitude noise over the tolerance of each parameter
+            outer_damp_ratios = (
+                sigma_amp / outer_damp_tau_center,
+                sigma_amp / outer_damp_tau_eps,
+                sigma_amp / outer_damp_tau_pa,
+            )
 
-        if geometry_update_mode == "simultaneous":
-            # Simultaneous: update ALL geometry parameters each iteration
-            # Center corrections (minor/major axis)
-            if not fix_center:
-                coeff_c_minor = (1.0 - eps) / gradient
-                coeff_c_major = 1.0 / gradient
-                aux_minor = -harmonics[0] * coeff_c_minor * damping
-                aux_major = -harmonics[1] * coeff_c_major * damping
-
-                if outer_damp_on:
-                    alpha_minor = _tikhonov_alpha(coeff_c_minor * reg_center, outer_damp_lambda)
-                    alpha_major = _tikhonov_alpha(coeff_c_major * reg_center, outer_damp_lambda)
-                    aux_minor = (1.0 - alpha_minor) * aux_minor
-                    aux_major = (1.0 - alpha_major) * aux_major
-
-                # Safety: Clip large jumps in a single iteration. The
-                # simultaneous (both-axes) update clips the total shift
-                # vector with a radius-scaled floor so outer isophotes are
-                # not frozen by the absolute clip; the single-axis
-                # ('largest') path below uses the plain clip_max_shift.
-                if cfg.clip_max_shift is not None:
-                    max_iter_shift = max(cfg.clip_max_shift, 0.05 * sma)
-                    shift_len = np.sqrt(aux_minor**2 + aux_major**2)
-                    if shift_len > max_iter_shift:
-                        scale = max_iter_shift / shift_len
-                        aux_minor *= scale
-                        aux_major *= scale
-
-                x0 += -aux_minor * np.sin(pa) + aux_major * np.cos(pa)
-                y0 += aux_minor * np.cos(pa) + aux_major * np.sin(pa)
-            # PA correction
-            if not fix_pa:
-                denom = (1.0 - eps) ** 2 - 1.0
-                if abs(denom) < 1e-10:
-                    denom = -1e-10
-                coeff_pa = 2.0 * (1.0 - eps) / sma / gradient / denom
-                pa_corr = harmonics[2] * coeff_pa * damping
-                if outer_damp_on:
-                    alpha_pa = _tikhonov_alpha(coeff_pa * reg_pa, outer_damp_lambda)
-                    pa_corr = (1.0 - alpha_pa) * pa_corr
-                if cfg.clip_max_pa is not None:
-                    pa_corr = np.clip(pa_corr, -cfg.clip_max_pa, cfg.clip_max_pa)
-                pa = (pa + pa_corr) % np.pi
-            # Ellipticity correction
-            if not fix_eps:
-                coeff_eps = 2.0 * (1.0 - eps) / sma / gradient
-                eps_corr = harmonics[3] * coeff_eps * damping
-                if outer_damp_on:
-                    alpha_eps = _tikhonov_alpha(coeff_eps * reg_eps, outer_damp_lambda)
-                    eps_corr = (1.0 - alpha_eps) * eps_corr
-                if cfg.clip_max_eps is not None:
-                    eps_corr = np.clip(eps_corr, -cfg.clip_max_eps, cfg.clip_max_eps)
-                eps = min(eps - eps_corr, 0.95)
-                if eps < 0.0:
-                    eps = min(-eps, 0.95)
-                    pa = (pa + np.pi / 2) % np.pi
-                if eps == 0.0:
-                    eps = 0.05
-        else:
-            # Largest: update only the geometry parameter with the largest harmonic amplitude
-            if max_idx == 0:  # A1: center shift (minor-axis direction)
-                coeff = (1.0 - eps) / gradient
-                aux = -max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
-                    aux = (1.0 - alpha) * aux
-                if cfg.clip_max_shift is not None:
-                    aux = np.clip(aux, -cfg.clip_max_shift, cfg.clip_max_shift)
-                x0 -= aux * np.sin(pa)
-                y0 += aux * np.cos(pa)
-            elif max_idx == 1:  # B1: center shift (major-axis direction)
-                coeff = 1.0 / gradient
-                aux = -max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_center, outer_damp_lambda)
-                    aux = (1.0 - alpha) * aux
-                if cfg.clip_max_shift is not None:
-                    aux = np.clip(aux, -cfg.clip_max_shift, cfg.clip_max_shift)
-                x0 += aux * np.cos(pa)
-                y0 += aux * np.sin(pa)
-            elif max_idx == 2:  # A2: position angle
-                denom = (1.0 - eps) ** 2 - 1.0
-                if abs(denom) < 1e-10:
-                    denom = -1e-10
-                coeff = 2.0 * (1.0 - eps) / sma / gradient / denom
-                pa_corr = max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_pa, outer_damp_lambda)
-                    pa_corr = (1.0 - alpha) * pa_corr
-                if cfg.clip_max_pa is not None:
-                    pa_corr = np.clip(pa_corr, -cfg.clip_max_pa, cfg.clip_max_pa)
-                pa = (pa + pa_corr) % np.pi
-            elif max_idx == 3:  # B2: ellipticity
-                coeff = 2.0 * (1.0 - eps) / sma / gradient
-                eps_corr = max_amp * coeff * damping
-                if outer_damp_on:
-                    alpha = _tikhonov_alpha(coeff * reg_eps, outer_damp_lambda)
-                    eps_corr = (1.0 - alpha) * eps_corr
-                if cfg.clip_max_eps is not None:
-                    eps_corr = np.clip(eps_corr, -cfg.clip_max_eps, cfg.clip_max_eps)
-                eps = min(eps - eps_corr, 0.95)
-                if eps < 0.0:
-                    eps = min(-eps, 0.95)
-                    pa = (pa + np.pi / 2) % np.pi
-                if eps == 0.0:
-                    eps = 0.05
+        next_ellipse = step_geometry(
+            float(x0),
+            float(y0),
+            float(eps),
+            float(pa),
+            float(sma),
+            gradient,
+            A1,
+            B1,
+            A2,
+            B2,
+            max_idx,
+            damping,
+            geometry_update_mode == "simultaneous",
+            fix_center,
+            fix_pa,
+            fix_eps,
+            *step_limits,
+            outer_damp_lambda if outer_damp_on else 0.0,
+            *outer_damp_ratios,
+        )
+        x0, y0, eps, pa = (np.float64(value) for value in next_ellipse)
 
         # Geometry-stability convergence check
         if cfg.geometry_convergence and i >= minit:
@@ -2303,42 +2315,12 @@ def fit_isophote(
         prev_geom = (x0, y0, eps, pa)
 
     if best_geometry is None:
-        best_geometry = {
-            "x0": x0,
-            "y0": y0,
-            "eps": eps,
-            "pa": pa,
-            "sma": sma,
-            "intens": np.nan,
-            "rms": np.nan,
-            "intens_err": np.nan,
-            "intens_err_with_geometry": np.nan,
-            "usable_fraction": actual_points / n_samples,
-            "x0_err": 0.0,
-            "y0_err": 0.0,
-            "eps_err": 0.0,
-            "pa_err": 0.0,
-            "tflux_e": np.nan,
-            "tflux_c": np.nan,
-            "npix_e": 0,
-            "npix_c": 0,
-            "use_eccentric_anomaly": use_eccentric_anomaly,
-        }
+        best_geometry = _new_ring_row(x0, y0, eps, pa, sma, np.nan, actual_points / n_samples, use_eccentric_anomaly)
         # Initialize harmonics when deviations or ISOFIT active
         if compute_deviations_flag or simultaneous_harmonics:
             _zero_harmonics(best_geometry, harmonic_orders)
         if debug:
-            best_geometry.update(
-                {
-                    "ndata": 0,
-                    "nflag": 0,
-                    "intens_err_fixed_geometry": np.nan,
-                    "intens_fit_intercept": np.nan,
-                    "grad": np.nan,
-                    "grad_error": np.nan,
-                    "grad_r_error": np.nan,
-                }
-            )
+            best_geometry.update(_debug_columns(0, 0, np.nan, np.nan, np.nan, np.nan))
 
     if niter >= maxit and stop_code == 0 and not converged:
         stop_code = 2  # STOP_CODE 2: Reached max iterations without convergence
