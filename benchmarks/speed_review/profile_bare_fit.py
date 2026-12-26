@@ -68,6 +68,17 @@ def ext(*a, **k):
     return d
 
 
+def counted_kernel(kernel):
+    """Count the ring a compiled call reads; ``sma`` is argument 8 of both kernels."""
+
+    def call(*a):
+        state["reads"] += 1
+        state["samples"] += max(64, int(2 * np.pi * a[8]))
+        return kernel(*a)
+
+    return call
+
+
 def fit(*a, **k):
     state["reads"] = 0
     state["samples"] = 0
@@ -90,7 +101,12 @@ def fit(*a, **k):
 
 
 F.extract_isophote_data = ext
+F.ring_loop = None  # this script profiles the Python loop, whose reads it can count
 D.fit_isophote = fit
+kernels = {name: getattr(F, name, None) for name in ("ring_iteration", "read_clipped_ring_samples")}
+for name, kernel in kernels.items():
+    if kernel is not None:
+        setattr(F, name, counted_kernel(kernel))
 tot = 0.0
 pre = 0.0
 for j in jobs:
@@ -102,6 +118,9 @@ for j in jobs:
     pre += time.perf_counter() - t
 F.extract_isophote_data = orig_ext
 D.fit_isophote = orig_fit
+for name, kernel in kernels.items():
+    if kernel is not None:
+        setattr(F, name, kernel)
 L = np.array(ring_log, dtype=float)
 sma, niter, stop, reads, samples, dt = L[:, 0], L[:, 1], L[:, 2], L[:, 3], L[:, 4], L[:, 5]
 print(

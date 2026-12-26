@@ -159,6 +159,7 @@ def test_harmonics_are_measured_on_the_reported_ellipse(planted_mock, monkeypatc
         last_ellipse[args[9]] = (args[7], args[8], args[10], args[11])
         return original_iteration(*args)
 
+    monkeypatch.setattr(fitting_mb, "joint_ring_loop", None)  # its iterations cannot be recorded
     monkeypatch.setattr(fitting_mb, "extract_isophote_data_multi_prepared", recording_extract)
     if original_iteration is not None:
         monkeypatch.setattr(fitting_mb, "joint_ring_iteration", recording_iteration)
@@ -458,6 +459,7 @@ def test_no_harmonics_on_a_failed_ring_whose_best_iteration_had_a_good_gradient(
         gradient, error, per_band, per_band_error = original(*args, **kwargs)
         return gradient, (error if n_calls == 1 else 10.0 * abs(gradient)), per_band, per_band_error
 
+    monkeypatch.setattr(fitting_mb, "joint_ring_loop", None)  # it measures its gradients itself
     monkeypatch.setattr(fitting_mb, "compute_joint_gradient", gradient_lost_after_first_iteration)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -532,6 +534,7 @@ def test_per_band_sample_count_belongs_to_the_reported_iteration(planted_mock, m
         counts_seen.setdefault("current", []).append(len(fitted[0]))
         return fitted
 
+    monkeypatch.setattr(fitting_mb, "joint_ring_loop", None)  # its iterations cannot be recorded
     monkeypatch.setattr(fitting_mb, "_per_band_sigma_clip", recording_clip)
     if original_iteration is not None:
         monkeypatch.setattr(fitting_mb, "joint_ring_iteration", recording_iteration)

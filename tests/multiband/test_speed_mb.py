@@ -399,11 +399,12 @@ def test_compiled_iteration_does_not_fit_a_ring_with_too_few_samples(bands):
     mask[95:101, 112:125] = False
     image_stack, masks_resolved, var_stack = prepare_inputs(images, mask, variances)
     stacks = (image_stack, masks_resolved, var_stack, *prepare_sampling_stack(image_stack, "cubic"))
-    angles, intens, _, n_valid, coeffs, covariance, rms, weighted_rms = _compiled_iteration(
+    angles, intens, _, n_valid, coeffs, covariance, rms, weighted_rms, band_rms = _compiled_iteration(
         stacks, (110.0, 100.0, 9.0, 0.2, 0.3), np.ones(2), None, False, clip=(3.0, 3.0, 0)
     )
     assert len(angles) == n_valid == 7 and intens.shape == (2, 7)
     assert not coeffs.any() and not covariance.any() and np.isnan(rms) and np.isnan(weighted_rms)
+    assert np.isnan(band_rms).all()
 
 
 def _fit(images, mask, variances, **overrides):
@@ -417,6 +418,8 @@ def _fit(images, mask, variances, **overrides):
 
 
 def _count_compiled_iterations(monkeypatch):
+    """Count the calls of the compiled iteration, with the loop around it run in Python."""
+    monkeypatch.setattr(fitting_mb, "joint_ring_loop", None)
     calls = []
     original = fitting_mb.joint_ring_iteration
 
@@ -510,6 +513,7 @@ def test_singular_compiled_fit_falls_back_to_the_separate_functions(bands, monke
     def singular(*args):
         raise np.linalg.LinAlgError("Matrix is singular to machine precision.")
 
+    monkeypatch.setattr(fitting_mb, "joint_ring_loop", None)
     monkeypatch.setattr(fitting_mb, "joint_ring_iteration", singular)
     fallback = _fit(images, mask, variances)
     monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
@@ -586,6 +590,7 @@ def test_output_row_is_that_of_the_best_iteration(bands, monkeypatch, compiled):
     if compiled and not NUMBA_AVAILABLE:
         pytest.skip("the compiled paths need numba")
     images, mask, variances = bands
+    monkeypatch.setattr(fitting_mb, "joint_ring_loop", None)  # its calls cannot be watched
     if not compiled:
         monkeypatch.setattr(fitting_mb, "joint_ring_iteration", None)
     state = {"ring_sma": None, "geometry": None, "iterations": []}
@@ -744,6 +749,7 @@ def test_gradients_use_the_compiled_ring_means_only_with_the_mean(bands, monkeyp
         calls.append((sys._getframe(1).f_code.co_name, args[-1]))
         return original(*args)
 
+    monkeypatch.setattr(fitting_mb, "joint_ring_loop", None)  # it measures its gradients itself
     monkeypatch.setattr(fitting_mb, "ring_statistics", counting)
     isophotes = _fit(images, mask, variances, **settings)
     assert len(isophotes) > 20

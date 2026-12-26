@@ -476,7 +476,7 @@ def _validate_non_negative_error_fields(isophotes: Sequence[Dict[str, object]]) 
     """Mirror the single-band validator: any negative error => hard error."""
     for idx, iso in enumerate(isophotes):
         for field, value in iso.items():
-            if not (field.endswith("_err") or field.endswith("_error")):
+            if not field.endswith(("_err", "_error")):
                 continue
             try:
                 v = float(value)  # type: ignore[arg-type]

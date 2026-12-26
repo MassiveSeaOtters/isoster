@@ -1,6 +1,6 @@
 """How far the fit under test moves from a saved reference, when the two are not bit-identical.
 
-    uv run python benchmarks/speed_review/compare_results.py JOBS.pkl REF.pkl [control]
+    uv run python benchmarks/speed_review/compare_results.py JOBS.pkl REF.pkl [control [AMPLITUDE [SEED]]]
 
 JOBS.pkl and REF.pkl are the cutouts and the reference written by
 ``benchmarks/harmonic_gradient/sga_bare_fit.py`` (``jobs`` and ``save``). For each of its 12
@@ -8,11 +8,13 @@ configurations this prints the number of rings whose stop code or iteration coun
 and the shift of each stored quantity in units of its reported 1-sigma error. Every ring that
 moves by more than 1 % of an error is listed.
 
-With ``control`` the compiled ring iteration is switched off, so the code path is the one that
-wrote the reference, and every pixel of every image is multiplied by 1 + 1e-13 * (a standard
-normal number). This measures how far the unchanged algorithm moves when its input changes in
-the 13th digit: rings that have not settled amplify such a change, and a change of code path
-that only alters rounding cannot be asked to do better than this.
+With ``control`` every pixel of every image is multiplied by 1 + AMPLITUDE * (a standard normal
+number), AMPLITUDE 1e-13 by default. Run it with the version of isoster that wrote the reference
+(put that checkout first on PYTHONPATH). This measures how far the unchanged code moves when its
+input changes in the 13th digit: rings that have not settled amplify such a change, and a change
+of code path that only alters rounding cannot be asked to do better than this. (In the
+2026-12-02 review the control ran the 1.4.1 code with the compiled iteration switched off, which
+was the 1.4.0 code path.)
 """
 
 import pickle
@@ -88,14 +90,12 @@ if __name__ == "__main__":
     with open(sys.argv[1], "rb") as handle:
         loaded_jobs = pickle.load(handle)
     if len(sys.argv) > 3 and sys.argv[3] == "control":
-        import isoster.fitting
-
-        isoster.fitting.ring_iteration = None
-        rng = np.random.default_rng(20261202)
+        amplitude = float(sys.argv[4]) if len(sys.argv) > 4 else 1e-13
+        rng = np.random.default_rng(int(sys.argv[5]) if len(sys.argv) > 5 else 20261202)
         loaded_jobs = [
-            (image * (1.0 + 1e-13 * rng.standard_normal(image.shape)), mask, variance, start)
+            (image * (1.0 + amplitude * rng.standard_normal(image.shape)), mask, variance, start)
             for image, mask, variance, start in loaded_jobs
         ]
-        print("control: separate functions, images perturbed by 1e-13 relative")
+        print(f"control: images perturbed by {amplitude:g} relative")
     with open(sys.argv[2], "rb") as handle:
         compare(loaded_jobs, pickle.load(handle))
