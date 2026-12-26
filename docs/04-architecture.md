@@ -1068,7 +1068,9 @@ plan it amends and that plan's fingerprint, carries its tool list and the
 isoster configuration per tool, and times isoster twice: `isoster` at its
 defaults (cubic read) and `isoster_bilinear` (the read of isoster 1.0.0); the
 August plan still loads with `--parameters`. `launch_stage4_session_b.sh`
-starts a run from a `git archive` export of the scripts.
+starts a run from a `git archive` export of the scripts. It times the 1.7.0 package
+code unless `--package-commit` names another commit, and like the runner it only
+starts on the machine that the plan was frozen for.
 
 `run_stage4_campaign.py` is the full-campaign entry point. It performs the idle
 preflight, starts fresh monitored session interpreters, records fit-only and

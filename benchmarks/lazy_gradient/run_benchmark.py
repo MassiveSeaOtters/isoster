@@ -1,6 +1,15 @@
 # ruff: noqa: E402
+"""Compare isoster fits with the gradient measured once per ring (lazy) and at every iteration.
+
+Three galaxy images, with photutils beside them. The two isoster fits are first run once
+without timing, so that numba's compilation is not counted, and then timed in turn
+``--repeats`` times; the quoted time is the median. The photutils fit takes seconds and is
+timed once.
+"""
+
 import argparse
 import json
+import statistics
 import sys
 import time
 import warnings
@@ -82,9 +91,9 @@ def estimate_initial_params(image, galaxy_info):
         info["pa"] = 0.0
     return info
 
-def run_isoster_benchmark(image, info, use_lazy):
+def build_isoster_config(info, use_lazy):
     x0, y0 = info["center"]
-    config = IsosterConfig(
+    return IsosterConfig(
         x0=x0, y0=y0, eps=info["eps"], pa=info["pa"],
         sma0=info["sma0"], minsma=1.0, maxsma=info["maxsma"],
         use_lazy_gradient=use_lazy,
@@ -94,10 +103,14 @@ def run_isoster_benchmark(image, info, use_lazy):
         nclip=2, sclip=3.0
     )
 
-    # Count the ring reads outside the compiled iteration: the gradient rings, whether they
-    # go through the compiled read or, for the rings it does not take, extract_isophote_data.
-    # Counted in a fit of its own with the Python loop, which reads the same rings as the
-    # compiled loop but in view of the counters; the timed fit below is left as users run it.
+
+def count_gradient_reads(image, config):
+    """Gradient-ring reads and iterations of one fit.
+
+    The gradient rings go through the compiled read or, for the rings it does not take,
+    extract_isophote_data. They are counted in a fit of its own with the Python loop, which
+    reads the same rings as the compiled loop but in view of the counters.
+    """
     compiled_read = isoster.fitting.read_clipped_ring_samples
     counted_read = Mock(wraps=compiled_read) if compiled_read is not None else None
     with (
@@ -106,14 +119,22 @@ def run_isoster_benchmark(image, info, use_lazy):
         patch('isoster.fitting.ring_loop', None),
     ):
         results = isoster.fit_image(image, None, config)
-        call_count = mock_extract.call_count + (counted_read.call_count if counted_read is not None else 0)
-        total_iters = sum([iso['niter'] for iso in results['isophotes']])
+    call_count = mock_extract.call_count + (counted_read.call_count if counted_read is not None else 0)
+    return call_count, sum(iso['niter'] for iso in results['isophotes'])
 
-    start_time = time.perf_counter()
-    results = isoster.fit_image(image, None, config)
-    runtime = time.perf_counter() - start_time
 
-    return results, runtime, call_count, total_iters
+def time_in_turn(image, configs, repeats):
+    """Results and all run times (s) of the fits in ``configs``, as users run them."""
+    results = {name: isoster.fit_image(image, None, config) for name, config in configs.items()}
+    runtimes = {name: [] for name in configs}
+    for repeat in range(repeats):
+        # Every other round in reverse, so that neither fit always runs second.
+        for name in list(configs)[:: 1 if repeat % 2 == 0 else -1]:
+            start_time = time.perf_counter()
+            isoster.fit_image(image, None, configs[name])
+            runtimes[name].append(time.perf_counter() - start_time)
+    return results, runtimes
+
 
 def run_photutils_benchmark(image, info):
     if not PHOTUTILS_AVAILABLE:
@@ -154,6 +175,8 @@ def plot_comparison_qa(name, image, res_norm, res_lazy, res_photo, output_path,
                        calls_norm, calls_lazy, time_norm, time_lazy):
     """Generate high-quality comparison figure with 2D residuals and 1D profiles."""
     configure_qa_plot_style()
+    # LaTeX reads a bare percent sign as the start of a comment.
+    percent = r"\%" if plt.rcParams["text.usetex"] else "%"
 
     # 1. Build models for residuals
     model_norm = build_isoster_model(image.shape, res_norm['isophotes'], use_harmonics=True)
@@ -253,7 +276,7 @@ def plot_comparison_qa(name, image, res_norm, res_lazy, res_photo, output_path,
     ax_sb.set_title("Surface Brightness", fontsize=10, pad=2)
     ax_sb.legend(loc='upper right', frameon=True, fontsize=9)
 
-    ax_diff.set_ylabel(r"$\Delta I/I$ [%]")
+    ax_diff.set_ylabel(rf"$\Delta I/I$ [{percent}]")
     ax_diff.set_title("Lazy vs Normal Difference", fontsize=10, pad=2)
 
     ax_ba.set_ylabel("b/a")
@@ -264,7 +287,7 @@ def plot_comparison_qa(name, image, res_norm, res_lazy, res_photo, output_path,
 
     ax_calls.set_xlabel(r"SMA$^{0.25}$ (pixel$^{0.25}$)")
     ax_calls.set_ylabel("Info")
-    ax_calls.text(0.5, 0.5, f"Lazy Call Reduction: {(calls_norm-calls_lazy)/calls_norm*100:.1f}%\n"
+    ax_calls.text(0.5, 0.5, f"Lazy Call Reduction: {(calls_norm-calls_lazy)/calls_norm*100:.1f}{percent}\n"
                            f"Lazy Speedup vs Normal: {time_norm/time_lazy:.2f}x\n"
                            f"Normal Calls: {calls_norm}, Lazy Calls: {calls_lazy}",
                   transform=ax_calls.transAxes, ha='center', va='center', fontsize=12, fontweight='bold')
@@ -289,7 +312,10 @@ def plot_comparison_qa(name, image, res_norm, res_lazy, res_photo, output_path,
 def main():
     parser = argparse.ArgumentParser(description='Benchmark Lazy Gradient Evaluation')
     parser.add_argument('--output-dir', type=str, default=None, help='Explicit output directory')
+    parser.add_argument('--repeats', type=int, default=25, help='Timed runs of each isoster fit (default 25)')
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error('--repeats must be at least 1')
 
     output_dir = resolve_output_directory("benchmarks_performance", "benchmark_lazy_gradient", explicit_output_directory=args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -311,15 +337,16 @@ def main():
 
         info = estimate_initial_params(image, galaxy)
 
-        # 1. Normal isoster
-        print("  Running isoster (Normal)...")
-        res_norm, time_norm, calls_norm, iters_norm = run_isoster_benchmark(image, info, use_lazy=False)
+        # 1. isoster, gradient at every iteration (normal) and once per ring (lazy)
+        print(f"  Running isoster (Normal and Lazy, {args.repeats} timed runs each)...")
+        configs = {"normal": build_isoster_config(info, False), "lazy": build_isoster_config(info, True)}
+        calls_norm, iters_norm = count_gradient_reads(image, configs["normal"])
+        calls_lazy, iters_lazy = count_gradient_reads(image, configs["lazy"])
+        results, runtimes = time_in_turn(image, configs, args.repeats)
+        res_norm, res_lazy = results["normal"], results["lazy"]
+        time_norm, time_lazy = (statistics.median(runtimes[name]) for name in ("normal", "lazy"))
 
-        # 2. Lazy isoster
-        print("  Running isoster (Lazy)...")
-        res_lazy, time_lazy, calls_lazy, iters_lazy = run_isoster_benchmark(image, info, use_lazy=True)
-
-        # 3. Photutils
+        # 2. Photutils
         print("  Running photutils...")
         res_photo, time_photo, _ = run_photutils_benchmark(image, info)
 
@@ -327,8 +354,8 @@ def main():
         call_reduction = (calls_norm - calls_lazy) / calls_norm * 100 if calls_norm > 0 else 0
         speedup_vs_norm = time_norm / time_lazy if time_lazy > 0 else 0
 
-        print(f"  Normal: {time_norm:.3f}s, {calls_norm} calls, {iters_norm} iters, {len(res_norm['isophotes'])} isophotes")
-        print(f"  Lazy:   {time_lazy:.3f}s, {calls_lazy} calls, {iters_lazy} iters, {len(res_lazy['isophotes'])} isophotes ({call_reduction:.1f}% reduction, {speedup_vs_norm:.2f}x speedup)")
+        print(f"  Normal: {time_norm * 1e3:.2f} ms, {calls_norm} calls, {iters_norm} iters, {len(res_norm['isophotes'])} isophotes")
+        print(f"  Lazy:   {time_lazy * 1e3:.2f} ms, {calls_lazy} calls, {iters_lazy} iters, {len(res_lazy['isophotes'])} isophotes ({call_reduction:.1f}% reduction, {speedup_vs_norm:.2f}x speedup)")
         if time_photo > 0:
             speedup_vs_photo = time_photo / time_lazy
             print(f"  Photo:  {time_photo:.3f}s ({speedup_vs_photo:.2f}x speedup over photutils)")
@@ -351,8 +378,8 @@ def main():
         # Save individual profiles and summary
         case_data = {
             "name": name,
-            "normal": {"time": time_norm, "calls": calls_norm, "iters": iters_norm},
-            "lazy": {"time": time_lazy, "calls": calls_lazy, "iters": iters_lazy},
+            "normal": {"time": time_norm, "calls": calls_norm, "iters": iters_norm, "runtimes": runtimes["normal"]},
+            "lazy": {"time": time_lazy, "calls": calls_lazy, "iters": iters_lazy, "runtimes": runtimes["lazy"]},
             "photutils": {"time": time_photo},
             "call_reduction_pct": call_reduction,
             "speedup_vs_norm": speedup_vs_norm,
