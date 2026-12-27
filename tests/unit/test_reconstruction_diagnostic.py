@@ -1,15 +1,22 @@
 """Synthetic sign/phase/normalization gate before interpreting real harmonics."""
 
+import inspect
+
 import numpy as np
 import pytest
 from astropy.table import Table
 
 pytest.importorskip("pandas")
+photutils_isophote = pytest.importorskip("photutils.isophote")
 
 from benchmarks.benchmark_baseline.baseline_shared import build_photutils_model_image
 from benchmarks.exhausted.analysis.reconstruction_diagnostic import raw_polar_carrier
 
 
+@pytest.mark.skipif(
+    "sma_interval" not in inspect.signature(photutils_isophote.build_ellipse_model).parameters,
+    reason="the model helper needs photutils 2.3 (build_ellipse_model with sma_interval)",
+)
 @pytest.mark.parametrize("ellipticity", [0.0, 0.45])
 def test_identical_raw_signal_from_bender_and_autoprof_renders_identically(ellipticity):
     pa = 0.37

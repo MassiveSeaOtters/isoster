@@ -73,6 +73,9 @@ default changes.
 - **Other results agree with 1.7.0 to rounding**, except on rings that never settle (stop code 2 or
   a gradient failure). There the iterations amplify rounding, and a ring can end elsewhere, as
   it does in 1.7.0 when the image is changed in its 13th digit.
+- **Python 3.10 or newer is required.** Up to 1.7.0 the package claimed to support 3.9, but
+  `isoster.multiband` could not be imported there, and a new installation could end up with an
+  astropy that does not work with its NumPy.
 - **Known limit, now documented.** The errors of the harmonics, and on rings of about 6 to 8 px
   those of the geometry, are smaller than the actual scatter; see "The harmonic errors are too
   small" below. The columns are not corrected.
