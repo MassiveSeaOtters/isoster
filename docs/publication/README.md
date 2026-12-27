@@ -2,7 +2,13 @@
 
 ## Which code produced the headline numbers (2026-12-08)
 
-The package is at 1.7.0 (package code at git `7f72433`). Session B (2026-12-05 to 08; spec
+The package is at 1.8.0 (released 2026-12-26). **The paper's numbers come from
+isoster 1.7.0** (package code at git `7f72433`) or, where a row says so, an older version.
+1.8.0 makes fits faster, makes `fix_pa=True` hold the position angle, and takes the PA
+change of the central regularization over half a turn (both options are off by default); it
+also corrects defects at unusual inputs. Other results agree with 1.7.0 to rounding, except
+on rings that never settle. So no timing below describes 1.8.0, and no accurate timing of
+1.8.0 exists. Session B (2026-12-05 to 08; spec
 `docs/specs/2026-12-05-session-b-evidence.md`) re-measured the headline numbers on that
 code. The dated records `reference/2026-12-05-*.md` and `reference/2026-12-08-*.md` hold the
 new values, and each one says which older record it supersedes. A row marked
@@ -113,6 +119,8 @@ Supporting documents, in order of events:
   on top of the tuned routines. The default fit takes about a quarter of the time of 1.7.0 (rough
   ratio); `fix_pa` and the central regularization's PA difference corrected; how much too small
   the harmonic errors are.
+- [Relative costs of the options](reference/2026-12-27-relative-costs-1-8-0.md): isoster 1.8.0
+  against 1.7.0, rough, on a laptop in use.
 - [Second review, and the multi-band loop](reference/2026-12-26-multiband-ring-loop.md): isoster
   1.8.0, on top of the compiled ring loop. Six defects at unusual inputs or in source checkouts
   corrected; a default multi-band fit takes about 0.34 to 0.42 of its time before (rough ratio).

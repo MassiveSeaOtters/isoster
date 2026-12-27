@@ -155,8 +155,9 @@ def prepare_sampling_image(image, interpolation="bilinear"):
     """Return ``(sampling_image, interpolation_order)`` for :func:`extract_isophote_data`.
 
     For ``"cubic"`` the image is converted once into cubic B-spline coefficients so
-    that every later ring sample costs a single ``map_coordinates(order=3,
-    prefilter=False)`` call; the prefilter is the only O(image) step. Non-finite
+    that every later ring sample is one 4 x 4 read of them (in compiled code, or
+    ``map_coordinates(order=3, prefilter=False)``); the prefilter is the only
+    O(image) step. Non-finite
     pixels would poison the whole coefficient array, so they are replaced first
     (see :func:`fill_non_finite_pixels`) and must be excluded through ``mask`` by
     the caller (:func:`mask_non_finite_pixels`).
@@ -271,8 +272,10 @@ def extract_isophote_data(
     """
     Extract image pixels along an elliptical path using vectorized sampling.
 
-    This is the core performance optimization - replacing photutils' area-based integration
-    (integrator.BILINEAR or MEDIAN) with direct path-based sampling via map_coordinates.
+    Path-based sampling in place of photutils' area-based integration (integrator.BILINEAR
+    or MEDIAN), via map_coordinates. A default free fit reads its rings inside compiled
+    routines instead; this is their reference, and the read of forced photometry,
+    eccentric-anomaly sampling and in-loop ISOFIT.
 
     Per Ciambur (2015), when use_eccentric_anomaly=True, harmonics should be fitted in
     ψ (eccentric anomaly) space, NOT φ (position angle) space.

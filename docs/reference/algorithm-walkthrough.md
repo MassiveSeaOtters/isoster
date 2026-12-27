@@ -70,6 +70,12 @@ choose which geometry parameter to update and as the convergence
 criterion. Convergence is declared only after at least `minit`
 iterations.
 
+Since 1.8.0 a default ring (mean integrator, polar-angle sampling,
+no ISOFIT, no regularization) runs this whole loop in one compiled
+call, `ring_loop.ring_loop`. The Python loop serves the other fits,
+and the rings the compiled loop hands back (stop codes 1 and 3,
+nearly degenerate fits). Both give the same numbers.
+
 ```{mermaid}
 flowchart TD
     Iter([Iteration i = 0]) --> Sample["Sample intensities along ellipse<br/>n = max(64, 2π·sma)"]
@@ -129,7 +135,8 @@ roughly with the area of one sample sector; `'sqrt_sma'` uses
 
 By default the radial gradient is evaluated once on iteration 0
 and reused. If the geometry stops improving for three
-consecutive iterations the gradient is re-evaluated. The
+consecutive iterations, after a failed gradient check, or when the
+gradient has no error estimate, it is re-evaluated. The
 gradient costs one extra sampling pass (a one-sided difference
 reusing the current sample), so iterations that reuse the
 cached gradient cost one sampling pass instead of two.
@@ -177,13 +184,19 @@ with a smaller `geometry_damping`.
 
 Constraint flags (`fix_center`, `fix_pa`, `fix_eps`) zero the
 corresponding harmonic terms in the dominance selection so that
-constrained axes simply do not enter the argmax.
+constrained axes simply do not enter the argmax. With `fix_pa` the
+ellipticity stops at 0 instead of turning the position angle by
+90° (1.8.0), and at `eps = 0` a `B₂` that asks for a negative
+ellipticity is ignored too.
 
 ## 4. Sampling — φ vs eccentric anomaly
 
-The ellipse is sampled by `scipy.ndimage.map_coordinates` through
-`compute_ellipse_coords` at `n_samples = max(64, int(2·π·sma))`
-points. There are two angular conventions for the basis of the
+The ellipse is sampled at `n_samples = max(64, int(2·π·sma))`
+points. A default fit reads them in compiled code (the image or its
+spline coefficients); `scipy.ndimage.map_coordinates` through
+`compute_ellipse_coords` is the reference read, used with
+eccentric-anomaly sampling and by the other fits that cannot use the
+compiled read. There are two angular conventions for the basis of the
 harmonic fit:
 
 ```{mermaid}
@@ -229,8 +242,9 @@ flowchart TD
     WLS --> Same
 ```
 
-*Figure 4 — OLS / WLS branch. The WLS covariance is exact: no
-residual-variance rescaling is needed.*
+*Figure 4 — OLS / WLS branch. The WLS covariance needs no
+residual-variance rescaling; it is exact only for independent
+samples and a correct variance map.*
 
 | Quantity | OLS | WLS |
 |---|---|---|
@@ -274,8 +288,9 @@ flowchart TD
 ```
 
 *Figure 5 — Harmonic-fit modes. `'in_loop'` is the most aggressive
-variant and produces the cleanest RMS estimate at ~25–35% extra
-cost over the default post-hoc path.*
+variant and produces the cleanest RMS estimate, at about twice the
+cost of the default post-hoc path in isoster 1.7.0 and roughly
+ten times since 1.8.0, whose default fit is much faster.*
 
 ## 7. LSB outskirt strategies
 
@@ -362,7 +377,7 @@ hard freeze after it.*
 Both features are *disabled* by default. Existing fits are
 byte-identical unless the user explicitly opts in. The soft
 feature is still under validation on a broader range of
-surveys; it is recommended for deep imaging with expected
+surveys; it is a tool against noise in deep imaging, not against
 contamination.
 :::
 
@@ -370,10 +385,10 @@ contamination.
 
 | Code | Meaning | Trigger | Action |
 |---|---|---|---|
-| **0** | Success | Converged: `|max_amp| < conver · scale · effective_rms` with `i ≥ minit` | Keep |
+| **0** | Success | Converged: `|max_amp| < conver · scale · effective_rms` with `i ≥ minit` (or stable geometry with `geometry_convergence=True`) | Keep |
 | **1** | Too many flagged samples | `actual_points < total_points · (1 − fflag)` | Inspect mask / clipping; treat with caution |
 | **2** | Max-iter fallback | Reached `maxit` without convergence; best-so-far geometry returned | Keep with caution |
-| **3** | Too few points | Fewer than 6 valid samples for the harmonic fit | Discard this radius |
+| **3** | Too few points | Fewer than 6 valid samples, or a singular harmonic solve (1.6.0) | Discard this radius |
 | **−1** | Gradient failure | Outward-only two-strike rule: gradient checks fail twice, or `grad = 0` | Treat as boundary / failure |
 
 In regular-mode growth, codes `0`, `1`, and `2` are considered
@@ -400,7 +415,7 @@ outward) — a stop code never terminates a growth loop early.
 ---
 
 *Source files referenced in this walkthrough: `isoster/driver.py`,
-`isoster/fitting.py`, `isoster/sampling.py`, `isoster/config.py`.
+`isoster/fitting.py`, `isoster/ring_loop.py`, `isoster/sampling.py`, `isoster/config.py`.
 See [the algorithmic foundation](../technical/1.1-algorithmic-foundation.md)
 in the technical chapter for the prose discussion this page
 summarizes visually.*

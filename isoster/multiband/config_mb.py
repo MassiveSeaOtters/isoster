@@ -182,8 +182,8 @@ class IsosterConfigMB(BaseModel):
         "band's noise (dimensionless). ``band_weights`` keep their meaning as a relative "
         "preference: the effective weight is ``w_b / s_b**2``, so weights already set to "
         "``1 / sigma_b**2`` by hand would count the noise twice.\n\n"
-        "``False`` reproduces 1.6.0 exactly (the geometry then moves when one band's units "
-        "change). Transitional: planned for removal after a release or two. With one band "
+        "``False`` gives the 1.6.0 fit, to rounding since 1.8.0 (the geometry then moves when one "
+        "band's units change). Transitional: planned for removal after a release or two. With one band "
         "the fit is single-band isoster, which does not depend on the flux units, and the "
         "setting has no effect.",
     )

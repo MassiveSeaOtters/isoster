@@ -146,7 +146,7 @@ Iteration limits and convergence criteria.
 - `'none'` uses a constant threshold (legacy behavior).
 - `'sqrt_sma'` multiplies by `sqrt(sma)`.
 - `use_lazy_gradient=True` (default) calculates the radial gradient only on the first
-  iteration and reuses it for subsequent iterations. This is measured: on the reference fit the lazy path performs **61 gradient evaluations against 423** for the classical path, with a median wall-clock saving of $21\%$ (IQR $20.0$–$21.6\%$) across eighteen sessions. See [`technical/1.3`](technical/1.3-why-fast.md); the figures are produced by `benchmarks/draft_timings/` and checked against its committed archive.
+  iteration and reuses it for subsequent iterations. This is measured: on the reference fit the lazy path performs **61 gradient evaluations against 423** for the classical path, with a median wall-clock saving of $21\%$ (IQR $20.0$–$21.6\%$) across eighteen sessions (isoster 1.7.0; in 1.8.0 the saving is smaller, roughly 10% in a rough measurement). See [`technical/1.3`](technical/1.3-why-fast.md); the figures are produced by `benchmarks/draft_timings/` and checked against its committed archive.
   The gradient is re-evaluated if convergence stalls for 3 iterations. Note this is a
   fast *approximation*, not an exact reformulation: converged geometries differ from
   the `use_lazy_gradient=False` reference, negligibly at high S/N but by up to
@@ -259,7 +259,7 @@ Sampling mode for high-ellipticity isophotes.
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
 | `use_eccentric_anomaly` | `False` | `bool` | Step the eccentric anomaly (psi) uniformly instead of the position angle, distributing samples more evenly around an elongated ellipse. Recommended for edge-on and other very flat galaxies: on 8 real edge-on disks the median \|eps − catalogue\| was 0.096 with polar-angle sampling and 0.025 with this (user guide, "Very flat (edge-on) galaxies"). |
-| `sampling_interpolation` | `"cubic"` | `str` | How ring samples are read from the image. `cubic` (default since 1.1.0): a prefiltered cubic B-spline computed once per image, exact at pixel centres and close to the profile between them. `bilinear` (default before 1.1.0): the four surrounding pixels, which overestimates a steep convex profile between pixel centres. On PSF-convolved mocks (harmonic-off log-linear models; both reads fitted with isoster 1.7.0) the cubic read halves the truth error of multi-component ellipticals (Huang2013, 1.267 → 0.618 %) and lowers that of barred disks by a quarter (S4G, 1.462 → 1.092 %), with no failures; it is more than 20 % worse on 2 of 2,637 inputs (4 in the isoster 1.0.0 fits, all on the noisiest images, where a cubic read being about 20 % noisier than a bilinear one outweighs its smaller bias). Cost: a one-time spline prefilter of the whole image, proportional to its area, and a dearer read of every ring sample (a 4 × 4 instead of a 2 × 2 pixel footprint). Since the compiled ring iteration of 1.4.1 made the rest of the fit faster, the prefilter is a large share of the difference on a large image, so fit cutouts rather than full mosaics. The measured costs on isoster 1.7.0 (whole-fit ratio, prefilter per megapixel) are in the technical chapter, §1.3.2 and §1.6.5, checked against `benchmarks/draft_timings/reference_timings.json`; the 1 to 3 % of a whole fit quoted for 1.1.0 was measured at the round-2 campaign medians (`docs/publication/reference/2026-10-11-round2-combined-summary.md`). Accuracy: the round-2 record on isoster 1.7.0 (`docs/publication/reference/2026-12-05-round2-mock-accuracy-1-7-0.md`). Multi-band fits read with the same kernel through `IsosterConfigMB.sampling_interpolation`. Non-finite pixels are excluded from the rings through the mask and replaced by their nearest finite neighbour before the prefilter, so a hole disturbs nearby rings no more than under a bilinear read (0.03 % against 0.15 % if it were zeroed). |
+| `sampling_interpolation` | `"cubic"` | `str` | How ring samples are read from the image. `cubic` (default since 1.1.0): a prefiltered cubic B-spline computed once per image, exact at pixel centres and close to the profile between them. `bilinear` (default before 1.1.0): the four surrounding pixels, which overestimates a steep convex profile between pixel centres. On PSF-convolved mocks (harmonic-off log-linear models; both reads fitted with isoster 1.7.0) the cubic read halves the truth error of multi-component ellipticals (Huang2013, 1.267 → 0.618 %) and lowers that of barred disks by a quarter (S4G, 1.462 → 1.092 %), with no failures; it is more than 20 % worse on 2 of 2,637 inputs (4 in the isoster 1.0.0 fits, all on the noisiest images, where a cubic read being about 20 % noisier than a bilinear one outweighs its smaller bias). Cost: a one-time spline prefilter of the whole image, proportional to its area, and a dearer read of every ring sample (a 4 × 4 instead of a 2 × 2 pixel footprint). Since the compiled ring iteration of 1.4.1 made the rest of the fit faster, the prefilter is a large share of the difference on a large image, so fit cutouts rather than full mosaics (since 1.8.0 the prefilter is compiled and faster; the costs below were not re-measured). The measured costs on isoster 1.7.0 (whole-fit ratio, prefilter per megapixel) are in the technical chapter, §1.3.2 and §1.6.5, checked against `benchmarks/draft_timings/reference_timings.json`; the 1 to 3 % of a whole fit quoted for 1.1.0 was measured at the round-2 campaign medians (`docs/publication/reference/2026-10-11-round2-combined-summary.md`). Accuracy: the round-2 record on isoster 1.7.0 (`docs/publication/reference/2026-12-05-round2-mock-accuracy-1-7-0.md`). Multi-band fits read with the same kernel through `IsosterConfigMB.sampling_interpolation`. Non-finite pixels are excluded from the rings through the mask and replaced by their nearest finite neighbour before the prefilter, so a hole disturbs nearby rings no more than under a bilinear read (0.03 % against 0.15 % if it were zeroed). |
 | `sampling_cubic_min_sma` | `0.0` | `float` | In `cubic` mode, rings with sma below this value (pixels) are still read bilinearly, which avoids spline ringing around a core sharper than the pixel grid. `0` uses cubic everywhere. |
 | `sampling_cubic_max_sma` | `0.0` | `float` | In `cubic` mode, rings with sma above this value (pixels) are read bilinearly. A bilinear read averages the four surrounding pixels and carries about 20 % less noise than a cubic read (`benchmarks/exhausted/analysis/ring_noise_response.py`), with no bias where the profile is flat on the pixel scale. `0` keeps cubic out to the last ring. Needs a size prior; prefer the two self-contained triggers below. |
 | `sampling_cubic_max_relative_rms` | `0.0` | `float` | In `cubic` mode, once the relative scatter of the samples along the ring, `rms / intens`, exceeds this value on two consecutive outward rings, every remaining outward ring is read bilinearly (one-way switch; inward rings are untouched). The ring's own statistics decide where noise outweighs the bilinear read bias, so no galaxy size is needed. `0.1` (per-sample signal-to-noise below 10) fires at a median 2.2 Re on the Huang2013 mocks and matches the 2 Re oracle. `0` disables. The fit result reports the switch radius as `sampling_switch_sma`. |
@@ -345,7 +345,9 @@ Controls for simultaneous harmonic fitting following Ciambur (2015).
   the k-th higher order occupies indices `5+2k` and `5+2k+1`.
 - Validated: all entries in `harmonic_orders` must be >= 3.
 - ISOFIT overhead: in-loop ISOFIT does not run the compiled ring iteration of the default
-  fit (1.4.1), so since 1.4.1 most of its cost is the compiled iteration it forgoes. The
+  fit (1.4.1), so since 1.4.1 most of its cost is the compiled iteration it forgoes. Since 1.8.0
+  it also forgoes the compiled ring loop, so the ratio is now much larger (about 10 in a rough
+  measurement). The
   ratio to the default fit on isoster 1.7.0 is in `docs/technical/1.4.1-eccentric-anomaly-isofit.md`,
   "Compute overhead", checked against `benchmarks/draft_timings/reference_timings.json`
   (1.31 on isoster 1.1.0, archive at git `a8063d7`). The earlier "25-35 %" had no recorded
@@ -582,7 +584,7 @@ the driver retry with perturbed starting conditions before declaring failure.
 
 | Parameter | Default | Type | Description |
 |-----------|---------|------|-------------|
-| `band_noise_normalization` | `True` | `bool` | Divide each band by its own noise scale `s_b` before the joint fit and multiply its flux-unit columns back afterwards, so the fit does not depend on any band's flux units. `False` reproduces 1.6.0 exactly; a temporary switch, to be removed after a release or two. |
+| `band_noise_normalization` | `True` | `bool` | Divide each band by its own noise scale `s_b` before the joint fit and multiply its flux-unit columns back afterwards, so the fit does not depend on any band's flux units. `False` reproduces 1.6.0 (to rounding since 1.8.0); a temporary switch, to be removed after a release or two. |
 | `band_noise` | `None` | `Optional[dict \| list]` | Each band's noise scale, in its flux units (a list in band order or a `{band: value}` dict, every value positive and finite). Skips the estimate. Ignored when `band_noise_normalization=False`. |
 | `band_weights` | `None` (all 1.0) | `Optional[dict \| list]` | A relative preference between bands; under the normalization the effective weight is `w_b / s_b²` in raw units, so weights of `1/σ_b²` set by hand would count the noise twice. |
 
@@ -701,7 +703,6 @@ config parameters have no effect in forced mode:
 
 - `maxit`, `minit`, `conver`, `convergence_scaling` (no iteration)
 - `geometry_damping`, `geometry_update_mode`, `permissive_geometry` (no updates)
-- `sclip_low`, `sclip_high` (only symmetric `sclip` is used)
 - `fflag` (no flagging check)
 - `full_photometry` (aperture photometry not computed)
 - `compute_errors` (the geometry errors `x0_err`, `y0_err`, `eps_err`, `pa_err` are 0.0;
@@ -772,8 +773,8 @@ row list passed to `isoster.cog.compute_cog` directly must carry all five.
 Ring intensities are read with the kernel set by `sampling_interpolation` (inside the
 compiled ring iteration on the default path, through `scipy.ndimage.map_coordinates` on the
 reference path; the two agree to about 1e-15): a prefiltered cubic B-spline (`order=3`) by default since 1.1.0,
-or bilinear (`order=1`) on request. Variance maps are always read bilinearly, masks with
-nearest-neighbour lookup, and aperture photometry always reads the raw image. The
+or bilinear (`order=1`) on request. Variance maps are always read bilinearly, a sample is
+dropped when any pixel of its 2 x 2 bilinear footprint is masked (1.6.0), and aperture photometry always reads the raw image. The
 multi-band path reads with the same kernel through `IsosterConfigMB.sampling_interpolation`.
 
 ### Mean Integrator (`integrator='mean'`)
@@ -817,7 +818,7 @@ Switches between mean and median based on SMA:
 - SMA <= `lsb_sma_threshold`: uses mean (of the clipped samples)
 - SMA > `lsb_sma_threshold`: uses median
 
-Rationale: inner high-S/N isophotes benefit from the precision of the harmonic fit, while
+Rationale: inner high-S/N isophotes benefit from the precision of the mean, while
 outer low-S/N isophotes benefit from the robustness of the median against noise spikes.
 
 ### Comparison with photutils

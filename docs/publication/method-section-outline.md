@@ -7,6 +7,10 @@
 > code at git `7f72433`; `docs/publication/reference/2026-12-05-*.md`) on 2026-12-06.
 > Where a claim's meaning changed, the text says so. isoster 1.7.0 changes multi-band fits
 > only; the single-band method described here is the same.
+>
+> isoster 1.8.0 (2026-12-26) compiles the whole iteration loop of a default ring, makes
+> `fix_pa` hold the position angle, and takes the central regularization's PA change over
+> half a turn. The method is otherwise the same. All numbers here are 1.7.0 or older.
 
 Target: a concise ApJ software and method paper.
 Status: outline only. `docs/publication/latex/manuscript.tex` holds the Introduction and
@@ -26,8 +30,8 @@ and roadmaps stay in the online documentation or an appendix.
 The central narrative:
 
 > isoster keeps the interpretable harmonic estimator of classical isophote analysis
-> (Jedrzejewski 1987), reads each trial ring in one compiled step so the repeated image
-> operations are cheap, uses a per-pixel variance map when one is given, reports what each
+> (Jedrzejewski 1987), runs the whole iteration loop of a default ring in one compiled call
+> so the repeated image operations are cheap, uses a per-pixel variance map when one is given, reports what each
 > ring actually measured (its clipped-sample average, two error estimates, the usable share
 > of the ring), and offers optional, explicit safeguards for flat galaxies and faint
 > outskirts.
@@ -36,8 +40,8 @@ This is bounded on purpose: it does not say every optional feature helps every g
 
 Numbers. The Method section quotes no benchmark numbers; it points to Section 3. Session B
 re-measured the existing numbers on isoster 1.7.0 (2026-12-05/06; one record per unit in
-`docs/publication/reference/2026-12-05-*.md`). The three-way timing is still an isoster
-1.0.0 result (August 2026) until its prepared re-run is launched (unit B7), and an
+`docs/publication/reference/2026-12-05-*.md`). The three-way timing was re-run on 1.7.0
+(unit B7, record `2026-12-08-three-way-timing-1-7-0.md`), and an
 independent check of a sample of the new numbers (unit B9) is still to come. The status
 table of `docs/publication/README.md` and the audit's "Evidence status" table say which
 numbers are current and which are history.
@@ -153,11 +157,13 @@ Main ideas:
    option. Since 1.6.0 masked pixels are `NaN` at entry and a sample is dropped when any
    pixel of its 2 × 2 footprint is masked (S4, adopted 2026-12-05; up to 1.5.x the
    nearest pixel was tested). The variance map is always read bilinearly [S3-S5].
-2. On the default path, one compiled call per iteration (numba translates it to machine
-   code at first use) reads the ring, drops bad samples, clips, solves the five-term normal
-   equations and returns the scatter. Near-degenerate or singular fits, eccentric-anomaly
-   sampling and the in-loop ISOFIT solve run the NumPy/SciPy reference functions instead;
-   the two paths agree to rounding [S6, S7, H2]. Present this as the implementation of the
+2. On the default path (mean integrator, polar-angle sampling, no ISOFIT or
+   regularization) the whole iteration loop of a ring is one compiled call (numba translates
+   it to machine code at first use; 1.8.0): read, drop bad samples, clip, solve the
+   five-term normal equations, gradient, convergence test, step. Other fits iterate in
+   Python, mostly around one compiled read-and-fit per iteration. Near-degenerate or
+   singular fits, eccentric-anomaly sampling and the in-loop ISOFIT solve run the
+   NumPy/SciPy reference functions instead; the paths agree to rounding [S6, S7, H2]. Present this as the implementation of the
    cost model, not as the scientific novelty.
 3. The cost per iteration is linear in `N` plus a 5 × 5 solve; a cubic read adds one
    spline prefilter per image, proportional to its area [T6].
@@ -201,6 +207,10 @@ Main ideas:
    Say which one the paper's error bars show (drafting gate 3) and state the limits:
    correlated pixel noise is not modelled; without a map, unresolved structure counts as
    noise.
+   State also that the higher-harmonic errors (and the geometry errors on rings of about
+   6 to 8 px) are smaller than the actual scatter: without a variance map the harmonic
+   errors read 0.50-0.66 of it at 5.7-7.6 px and mostly 0.73-0.87 at 8.7-53 px (noise
+   draws, documented with 1.8.0; user guide, "The harmonic errors are too small").
 6. `sigma_bg`, optional: a floor on the per-sample scatter in the convergence test and,
    without a map, in the intensity and geometry errors (and in-loop ISOFIT harmonic
    errors); the default higher-harmonic errors are not floored [E2].
@@ -270,7 +280,8 @@ restrictive.
 
 1. **Always on: damped, capped steps.** Each step is scaled by 0.7, reduced further when the
    gradient's signal-to-noise is below 3, and capped per iteration (centre 5 px, PA
-   0.5 rad, ε 0.1); ε stays at or below 0.95 [H5].
+   0.5 rad, ε 0.1); ε stays at or below 0.95, and with a fixed PA it stops at 0 instead of
+   turning the PA by 90° (1.8.0) [H5].
 2. **On by default: first-ring rescue for flat galaxies.** The moment rescue of Section 2.2
    (off with `max_retry_first_isophote=0`, together with the first-ring retries),
    with the reason the first ring fails: without a variance map, the gradient error comes
@@ -417,8 +428,9 @@ machine.
   protocol, median 58 times faster over 237 of 243 configurations); the technical-chapter
   timings on 1.7.0 (lazy-gradient saving 24 %, eccentric anomaly 1.64 and in-loop ISOFIT
   2.10 times the default fit, NumPy fallback 3.58 times slower); multi-band joint over
-  separate 0.59 (g + r) and 0.45 (g + r + z). The three-way timing is isoster 1.0.0
-  (2026-08-26/27) until its prepared 1.7.0 re-run [T1-T5]. Meaning changed: eccentric
+  separate 0.59 (g + r) and 0.45 (g + r + z). The three-way timing was re-run on 1.7.0
+  (2026-12-08) [T1-T5]. None of these describes 1.8.0, which is faster, by more for
+  single-band than for joint fits (rough ratios: `docs/publication/reference/2026-12-27-relative-costs-1-8-0.md`); re-time, or label every timing "isoster 1.7.0". Meaning changed: eccentric
   anomaly and in-loop ISOFIT are no longer nearly free (1.02 and 1.31 on 1.1.0), because
   both leave the compiled ring iteration.
 
@@ -513,7 +525,8 @@ rows are poor [C3]; locked rings often carry −1 [C4]). Can be folded into pros
 ## Compact pseudocode for Figure 1 or an appendix
 
 Matches `isoster/driver.py: fit_image` and `isoster/fitting.py: fit_isophote` in 1.6.0
-(unchanged in 1.7.0, which changes multi-band fits only). Brackets give the audit IDs.
+(unchanged in 1.7.0, which changes multi-band fits only; 1.8.0 runs the default ring's loop
+in `isoster/ring_loop.py`, with the same steps). Brackets give the audit IDs.
 
 ```text
 function fit_image(image, mask, variance, start, options):
@@ -586,7 +599,8 @@ function fit_ring(a, start_geometry, settings):
         step <- Jedrzejewski correction of the parameter of the largest harmonic [H4]
         step <- step * damping (0.7, less at low gradient S/N)
         outward, if enabled: step <- step / (1 + lambda s^2)                    [L2]
-        cap the step; keep 0 < eps <= 0.95; PA modulo pi                        [H5]
+        cap the step; eps <= 0.95, below 0 reflect it and turn PA by pi/2
+            (with a fixed PA stop at eps = 0); PA modulo pi                     [H5]
         if geometry convergence is on, i >= minit and the geometry has been
             stable for 3 iterations: stop code 0; leave the loop                [H7]
     if the loop ran out: stop code 2
@@ -603,7 +617,7 @@ photometry as a short side branch.
 ## Material to move out of the main Method section
 
 - module tree and public API inventory;
-- all configuration fields and their defaults (65 single-band, 72 multi-band) and the
+- all configuration fields and their defaults (65 single-band, 74 multi-band) and the
   validation rules;
 - installation, dependencies, JIT compilation (numba) and command-line use;
 - the FITS column list and ASDF examples;
@@ -624,17 +638,18 @@ entries dropped rather than clamped. The pre-drafting review's code items were f
 
 The Method prose begins after these are settled:
 
-1. **Session B: done on isoster 1.7.0, except the three-way timing.** Speed against
+1. **Session B: done on isoster 1.7.0.** Speed against
    photutils (controlled protocol), the lazy-gradient ablation, the mock and SGA campaigns,
    the harmonic amplitude ratio and multi-band speed were re-measured on 1.7.0 and
-   archived with version, commit, date and machine (2026-12-05/06). Still open: the
-   three-way timing (prepared, launched by the user on a quiet machine; unit B7) and the
-   independent check of a sample of the new numbers (unit B9).
+   archived with version, commit, date and machine (2026-12-05/06), and the three-way
+   timing on 2026-12-08 (unit B7, shared machine). Still open: the independent check of a
+   sample of the new numbers (unit B9), and whether to re-time on 1.8.0.
 2. **Reference configuration.** Which configuration the paper calls "isoster" in each
    figure. The round-2 headline arm uses eccentric anomaly; the default does not. On
    1.7.0 the default is nearly as accurate (truth RMS 0.542 % against 0.437 % on the
    disks, 0.565 % against 0.535 % on the ellipticals, `log_on`), so the default is a
-   defensible choice; eccentric anomaly costs 1.64 times the fit time.
+   defensible choice; eccentric anomaly cost 1.64 times the fit time in isoster 1.7.0
+   (roughly 7 times in 1.8.0, whose default fit is much faster).
 3. **Error bars.** Which intensity error the profiles show (recommended:
    `intens_err_with_geometry`; `intens_err` only beside photutils), and which stop codes
    the profiles keep.
