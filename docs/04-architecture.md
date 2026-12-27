@@ -466,7 +466,9 @@ reported average, the harmonics, the aperture photometry.
   ring for 21 sets of options, with and without a variance map. A change to
   `compute_gradient` or to the loop of `fit_isophote` needs the same change in `ring_loop.py`.
 - **Sums in NumPy's order.** `_pairwise_sum` adds in the order of `np.add.reduce`, so the means
-  behind the gradient are the same to the last bit in both loops.
+  behind the gradient are the same to the last bit in both loops. NumPy before 2.3 adds more than
+  8192 numbers in blocks, so there the loops can differ in the last digit on rings of more than
+  about 1300 px.
 - **Which copy of a routine runs.** numba puts a second copy of `_ring_iteration_numba` into
   the compiled loop and optimizes it again. Because that routine may reorder sums, the copies
   differ in the last digit, and the one loaded first serves both. The process that compiled the
@@ -490,6 +492,14 @@ each module with compiled code, therefore ties every routine to the time and siz
 function** (`tests/unit/test_numba_cache.py` checks the list). After any edit of these files the
 first fit compiles again: 7 s for a single-band and 13 s for a multi-band fit in one rough
 measurement.
+
+**Several processes and an empty cache.** When several processes start with an empty cache, each
+compiles the routines and the last one to write a file wins. The files can then come from
+different processes, and the compiled loop uses its own copy of the ring iteration instead of the
+shared one. Fits stay correct, but the compiled loop and the Python loop can differ in the last
+digit (about 1e-14), and tests that ask for equality to the last bit fail. Run one fit of each kind
+(single-band, multi-band) before starting many processes, or give each process its own
+`NUMBA_CACHE_DIR`. An empty cache directory repairs a mixed one.
 
 ### Compiled multi-band loop
 

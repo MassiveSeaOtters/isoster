@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://opensource.org/licenses/BSD-3-Clause"><img src="https://img.shields.io/badge/License-BSD_3--Clause-blue.svg" alt="License: BSD-3-Clause"></a>
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.9%2B-blue.svg" alt="Python 3.9+"></a>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10+"></a>
 </p>
 
 ---
@@ -19,7 +19,7 @@ ISOSTER is a Python library for elliptical isophote fitting that runs **tens of 
 
 ## Installation
 
-ISOSTER requires Python 3.9+ and uses [uv](https://docs.astral.sh/uv/) for environment and dependency management.
+ISOSTER requires Python 3.10+ and uses [uv](https://docs.astral.sh/uv/) for environment and dependency management.
 
 ```bash
 # Clone and install

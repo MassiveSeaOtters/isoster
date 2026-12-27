@@ -662,7 +662,10 @@ def test_pairwise_sum_is_numpy_sum_to_the_last_bit():
     from isoster.multiband.numba_kernels_mb import _mean_and_variance, _pairwise_sum
 
     random = np.random.default_rng(3)
-    for n in [*range(1, 300), 511, 512, 513, 1000, 1024, 2047, 5000, 40001]:
+    sizes = [*range(1, 300), 511, 512, 513, 1000, 1024, 2047, 5000]
+    if tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 3):
+        sizes.append(40001)  # older NumPy adds more than 8192 numbers in blocks of 8192
+    for n in sizes:
         for _ in range(4):
             values = random.normal(3.0, 1.0, n) * 10.0 ** random.uniform(-8, 8)
             assert _pairwise_sum(values, 0, n) == np.add.reduce(values), n
