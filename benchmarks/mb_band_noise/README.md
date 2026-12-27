@@ -34,7 +34,7 @@ MB_SETS="mb_sga_default mb_sga_loose mb_sga_perband mb_mock mb_mock_loose mb_moc
 uv run --extra dev python $H/run_fit_sets.py --out outputs/benchmark_prepaper_fixes/band_noise_off \
     --sets $MB_SETS --mb-config '{"band_noise_normalization": false}'
 uv run --extra dev python $H/compare.py outputs/benchmark_prepaper_fixes/frozen_1ccde25 \
-    outputs/benchmark_prepaper_fixes/band_noise_off            # expect "Everything identical."
+    outputs/benchmark_prepaper_fixes/band_noise_off            # identical in 1.7.0; rounding differences since 1.8.0
 uv run --extra dev python $H/run_fit_sets.py --out outputs/benchmark_prepaper_fixes/after_band_noise
 uv run --extra dev python $H/compare.py outputs/benchmark_prepaper_fixes/after_u7_taxicab \
     outputs/benchmark_prepaper_fixes/after_band_noise | tee $OUT/compare_after_band_noise.log

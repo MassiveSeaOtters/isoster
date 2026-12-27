@@ -6,12 +6,17 @@
 > Evidence brought to the session B records on 2026-12-06 (unit B8): the numbers in the
 > notes and in [Evidence status](#evidence-status-of-existing-demonstrations) are those of
 > isoster 1.7.0 (package code at git `7f72433`, records
-> `docs/publication/reference/2026-12-05-*.md`), except the three-way timing (isoster
-> 1.0.0, re-run prepared) and rows labelled with an older version. The code rows still
+> `docs/publication/reference/2026-12-05-*.md`, and for the three-way timing
+> `2026-12-08-three-way-timing-1-7-0.md`), except rows labelled with an older version. The code rows still
 > describe 1.6.0. isoster 1.7.0 changes multi-band fits only (`docs/01-user-guide.md`,
 > "What changes in 1.7.0"): MB2 and MB10 carry a 1.7.0 note; the other multi-band rows were
 > not re-audited against 1.7.0, and 1.7.0 adds the multi-band fields `band_noise_normalization`
 > and `band_noise`, so the count of 72 multi-band fields below is the 1.6.0 count.
+>
+> isoster 1.8.0 (2026-12-26) compiles the whole iteration loop of default rings, the gradient
+> rings, the harmonic fit and the spline filter, makes `fix_pa` hold the position angle and
+> takes the central regularization's PA change over half a turn. Rows S3, S6, S7, H5, L5,
+> T2 and T4 carry a 1.8.0 note; the other code rows were not re-audited against 1.8.0.
 
 Code checked: branch `prepaper-fixes` at `c4f50fd` (version 1.6.0, after work units U1-U5
 of `docs/specs/2026-12-04-prepaper-fixes.md`). The rows the U7 review fixes changed (S4,
@@ -64,7 +69,7 @@ Where a tracked document repeats a number, the tracked one is cited first.
 - The core estimator is the classical one (Jedrzejewski 1987, as in IRAF `ellipse` and
   photutils): sample a trial ellipse, fit the first and second harmonics, step the
   geometry, repeat. What isoster changes is how the ring is read (a cubic spline by
-  default, in one compiled call per iteration), what it reports (since 1.6.0 the average
+  default; since 1.8.0 the whole loop of a default ring is one compiled call), what it reports (since 1.6.0 the average
   of the samples that survive clipping, two intensity errors, the usable share of the
   ring, a thin-ring flag), how the harmonics are normalized (a centred gradient on the
   reported ellipse), and the optional safeguards for faint outskirts and flat galaxies.
@@ -80,8 +85,8 @@ Where a tracked document repeats a number, the tracked one is cited first.
   multi-band speed of 1.30-1.52 times one band (a joint fit is now faster than separate
   fits).
 - The headline numbers of the evidence files were re-measured on isoster 1.7.0 in
-  session B (2026-12-05/06; records `docs/publication/reference/2026-12-05-*.md`), except
-  the three-way timing (isoster 1.0.0; re-run prepared, unit B7). The numbers of work units
+  session B (2026-12-05/06; records `docs/publication/reference/2026-12-05-*.md`), and the
+  three-way timing on 2026-12-08 (unit B7). No timing describes 1.8.0. The numbers of work units
   U2-U5 and U7 (listed with their scripts, logs and commits in
   `docs/publication/reference/2026-12-04-prepaper-fixes-evidence.md`) are 1.6.0 values and
   were not re-measured; see [Evidence status](#evidence-status-of-existing-demonstrations).
@@ -92,11 +97,11 @@ Where a tracked document repeats a number, the tracked one is cited first.
 |---|---|---|---|---|
 | S1 | A trial ring of semi-major axis `a` is read at `N = max(64, int(2πa))` positions, uniform in the polar angle φ by default. | `isoster/sampling.py`: `ring_sample_count`, `extract_isophote_data`; `isoster/numba_kernels.py`: `compute_ellipse_coords`, `_ring_iteration_numba` | `unit/test_sampling.py`, `unit/test_compiled_ring_iteration.py` | implemented, caveat |
 | S2 | With `use_eccentric_anomaly=True` the positions are uniform in the eccentric anomaly ψ (`tan φ = (1 − ε) tan ψ`) and every harmonic fit of that ring uses ψ as its angle. | `sampling.py`: `eccentric_anomaly_to_position_angle`, `extract_isophote_data`; `numba_kernels.py`: `_compute_ellipse_coords_numba` | `unit/test_sampling.py`, `unit/test_fitting.py`, `integration/test_isofit_integration.py`, `unit/test_ols_covariance_scaling.py` | implemented, caveat |
-| S3 | The image is read with a cubic B-spline by default (since 1.1.0): the image is converted once per fit into spline coefficients (SciPy `spline_filter`), after non-finite pixels are filled from their nearest finite neighbour and flagged in the mask; `sampling_interpolation="bilinear"` restores the four-pixel read. | `sampling.py`: `prepare_sampling_image`, `fill_non_finite_pixels`, `mask_non_finite_pixels`; `driver.py`: `fit_image` | `unit/test_sampling_interpolation.py`, `multiband/test_sampling_interpolation_mb.py` | implemented, tested |
+| S3 | The image is read with a cubic B-spline by default (since 1.1.0): the image is converted once per fit into spline coefficients (`spline_coefficients`: since 1.8.0 a compiled filter that agrees with SciPy `spline_filter` to rounding; SciPy without numba), after non-finite pixels are filled from their nearest finite neighbour and flagged in the mask; `sampling_interpolation="bilinear"` restores the four-pixel read. | `sampling.py`: `prepare_sampling_image`, `fill_non_finite_pixels`, `mask_non_finite_pixels`; `driver.py`: `fit_image` | `unit/test_sampling_interpolation.py`, `multiband/test_sampling_interpolation_mb.py` | implemented, tested |
 | S4 | Masked pixels (1.6.0, U7 fix 6; adopted by the user on 2026-12-05 with the city-block fill): the fit sets every masked pixel to `NaN` at entry, so its value enters no read. The cubic prefilter replaces it, like any non-finite pixel, with the nearest unmasked value (city-block distance) before the spline is built, and a sample is dropped when any pixel of its 2 × 2 bilinear footprint is masked (the same rule in NumPy, the compiled single-band iteration and multi-band). A sample is also dropped when it is outside the image, has a non-finite interpolated value, or (with a variance map) has a variance that is not finite and positive; variance entries under the mask are `NaN`. Up to 1.5.x the mask was looked up at the nearest pixel only and the spline was built over the masked values. | `_shared.py`: `_blank_masked_pixels`; `sampling.py`: `fill_non_finite_pixels`, `_footprint_touches_mask`, `extract_isophote_data`; `numba_kernels.py`: `_ring_iteration_numba`; `multiband/sampling_mb.py` | `unit/test_values_under_mask.py`, `unit/test_variance_map.py`, `unit/test_invalid_variance.py`, `unit/test_input_hardening.py` | implemented, tested |
 | S5 | A variance map is always read bilinearly, whatever the image read. | `sampling.py`: `extract_isophote_data`; `numba_kernels.py`: `_ring_iteration_numba` | `unit/test_variance_map.py`, `unit/test_compiled_ring_iteration.py` | implemented, tested |
-| S6 | On the default path one compiled call per iteration (`numba_kernels.ring_iteration`; "compiled" = translated to machine code by numba at first use) reads the ring, drops bad samples, sigma-clips, fits the five-term model and returns the residual scatter. It runs when numba can be imported and is not disabled, the ring is sampled in polar angle, the in-loop ISOFIT solve is off, the array read (image or spline coefficients) and the variance map are native float64, and the mask is boolean or absent. Otherwise the reference functions run: `extract_isophote_data` (SciPy `map_coordinates`), `sigma_clip`, `fit_first_and_second_harmonics`. | `fitting.py`: `fit_isophote` (the `compiled_iteration` gate), `_compiled_iteration_supports`; `numba_kernels.py`: `_ring_iteration_numba`, `_interpolate_pixel` | `unit/test_compiled_ring_iteration.py`, `integration/test_numba_validation.py` | implemented, caveat |
-| S7 | Eccentric-anomaly sampling, in-loop ISOFIT, the gradient rings, the harmonic-gradient rings, the post-hoc harmonic fits and forced photometry always use the reference read (`map_coordinates`); the gradient rings use the compiled clip `clip_ring_values`. | `fitting.py`: `compute_gradient`, `_read_clipped_ring`, `compute_harmonic_gradient`, `extract_forced_photometry` | `unit/test_compiled_ring_iteration.py`, `unit/test_two_ring_clipping.py` | implemented, tested |
+| S6 | On the default path (mean integrator, no ISOFIT, no regularization) one compiled call per ring runs the whole loop (`ring_loop.ring_loop`, 1.8.0; `_ring_loop_supports`); otherwise, or when it hands a ring back, one compiled call per iteration (`numba_kernels.ring_iteration`; "compiled" = translated to machine code by numba at first use) reads the ring, drops bad samples, sigma-clips, fits the five-term model and returns the residual scatter. It runs when numba can be imported and is not disabled, the ring is sampled in polar angle, the in-loop ISOFIT solve is off, the array read (image or spline coefficients) and the variance map are native float64, and the mask is boolean or absent. Otherwise the reference functions run: `extract_isophote_data` (SciPy `map_coordinates`), `sigma_clip`, `fit_first_and_second_harmonics`. | `fitting.py`: `fit_isophote` (the `compiled_iteration` gate), `_compiled_iteration_supports`; `numba_kernels.py`: `_ring_iteration_numba`, `_interpolate_pixel` | `unit/test_compiled_ring_iteration.py`, `integration/test_numba_validation.py` | implemented, caveat |
+| S7 | Eccentric-anomaly sampling (all its rings), the in-loop ISOFIT iterations and the ring of forced photometry use the reference read (`map_coordinates`). Since 1.8.0 the other gradient and harmonic-gradient rings are read and clipped in compiled code (`read_clipped_ring_samples`, or inside `ring_loop`), and each order of the post-hoc harmonics is fitted by the compiled `harmonic_pair_fit`. | `fitting.py`: `compute_gradient`, `_read_clipped_ring`, `compute_harmonic_gradient`, `extract_forced_photometry` | `unit/test_compiled_ring_iteration.py`, `unit/test_two_ring_clipping.py` | implemented, tested |
 | S8 | "isoster samples with `scipy.ndimage.map_coordinates`" as a description of the default fit. | — | — | do not claim |
 
 Notes.
@@ -115,7 +120,8 @@ Notes.
   for bit (`docs/04-architecture.md`, "Compiled ring iteration";
   `docs/publication/reference/2026-12-02-speed-review.md`, isoster 1.4.1). numba is a core
   dependency since 1.4.1 (`pyproject.toml`), but with `NUMBA_DISABLE_JIT=1` or without
-  numba the reference path runs and gives the 1.4.0 results bit for bit. A fit therefore
+  numba the reference path runs (in 1.4.1 it gave the 1.4.0 results bit for bit; later
+  releases changed both paths). A fit therefore
   depends, at the rounding level, on whether numba is in use; on rings that have not
   settled the iteration amplifies such differences (`docs/03-algorithm.md`, "Current
   Caveats").
@@ -128,7 +134,7 @@ Notes.
 | H2 | The compiled path solves the normal equations `(AᵀWA)c = AᵀWy` (W = 1 under OLS). When the fit is close to degenerate (a short arc left by a mask: any term's variance inflated more than `MAX_VARIANCE_INFLATION = 1e4`) or singular, the iteration is redone by the reference functions: `numpy.linalg.lstsq` (SVD-based) under OLS, `numpy.linalg.solve` of the normal equations under WLS. | `numba_kernels.py`: `_ring_iteration_numba`, `MAX_VARIANCE_INFLATION`; `fitting.py`: `fit_isophote`, `fit_first_and_second_harmonics` | `unit/test_compiled_ring_iteration.py` (`test_short_arc_is_handed_back`, `test_fit_singular_to_rounding_is_handed_back`) | implemented, tested |
 | H3 | A singular harmonic solve ends the ring with stop code 3; its placeholder zero harmonics never count as converged (1.6.0). | `fitting.py`: `fit_isophote` | `unit/test_input_hardening.py` | implemented, tested |
 | H4 | Default update (`geometry_update_mode="largest"`, a coordinate descent): only the parameter tied to the largest of `|A1|, |B1|, |A2|, |B2|` moves (minor-axis centre shift, major-axis centre shift, PA, ellipticity), by the Jedrzejewski (1987) relation between that harmonic, the radial gradient and the parameter. Harmonics of fixed parameters are zeroed before the choice. `"simultaneous"` moves all four every iteration. | `fitting.py`: `fit_isophote` | `unit/test_fitting.py`, `unit/test_config_validation.py`, `integration/test_sersic_accuracy.py`, `integration/test_isofit_integration.py` | implemented, tested |
-| H5 | Every step is multiplied by `geometry_damping` (0.7) and, when the gradient has an error, by `min(1, max(0.1, S/N_grad / 3))`; it is then capped at `clip_max_shift` (5 px), `clip_max_pa` (0.5 rad), `clip_max_eps` (0.1). Under `"simultaneous"` the centre shift is capped as a vector at `max(clip_max_shift, 0.05a)`. ε is kept at or below 0.95, a negative ε is reflected (PA + π/2), ε = 0 becomes 0.05, and PA is kept in [0, π). | `fitting.py`: `fit_isophote` | `unit/test_convergence.py` (damping) | implemented, caveat |
+| H5 | Every step is multiplied by `geometry_damping` (0.7) and, when the gradient has an error, by `min(1, max(0.1, S/N_grad / 3))`; it is then capped at `clip_max_shift` (5 px), `clip_max_pa` (0.5 rad), `clip_max_eps` (0.1). Under `"simultaneous"` the centre shift is capped as a vector at `max(clip_max_shift, 0.05a)`. ε is kept at or below 0.95, a negative ε is reflected (PA + π/2), ε = 0 becomes 0.05, and PA is kept in [0, π). With `fix_pa` nothing is reflected and ε stops at 0 (1.8.0; before, the PA was turned in spite of `fix_pa`). | `ring_loop.py`: `step_geometry`, `step_ellipticity`; `fitting.py`: `fit_isophote` | `unit/test_convergence.py` (damping) | implemented, caveat |
 | H6 | A ring converges (stop code 0) when, after at least `minit + 1` iterations (7 by default), `|largest geometry harmonic| < conver × scale × max(rms, sigma_bg)`, with `conver = 0.05`, `rms` the scatter of the samples about the fitted model, and `scale` from `convergence_scaling` (default `"sector_area"`: `max(1, a·Δa·2π/N)`, an approximation of photutils' sector area; also `"sqrt_sma"`, `"none"`). | `fitting.py`: `fit_isophote`; `config.py`: `IsosterConfig.convergence_scaling` | `unit/test_convergence.py`, `unit/test_sigma_bg_floor.py` | implemented, caveat |
 | H7 | Optional geometry-stability convergence (`geometry_convergence`, off by default): stop code 0 when the largest of `|Δx0|/a, |Δy0|/a, |Δε|, |ΔPA|/π` stays below `geometry_tolerance` (0.01) for `geometry_stable_iters` (3) iterations after `minit`. Switching on the outer regularization switches it on, also by assignment after construction (1.6.0). | `fitting.py`: `fit_isophote`; `config.py`: `check_config_consistency`, `_set_field_quietly` | `unit/test_convergence.py`, `unit/test_config_validation.py`, `unit/test_input_hardening.py` | implemented, tested |
 | H8 | The ring reports its "best" iteration: the one with the smallest largest-geometry-harmonic amplitude (plus the optional central penalty, L5), whatever the stop code. A ring that reaches `maxit` (50) without converging gets stop code 2 with that iteration. | `fitting.py`: `fit_isophote` (`min_amplitude`, `best_geometry`) | `unit/test_convergence.py`, `unit/test_fitting.py` | implemented, tested |
@@ -202,7 +208,10 @@ Notes.
   multi-band rows do not have it (MB9).
 - E1: the gradient is the fit's one-sided gradient, possibly the lazy one (G5). Errors
   assume independent samples, which interpolated samples are not. PA error is set to zero
-  for ε at rounding level.
+  for ε at rounding level. They are too small on the smallest rings (0.56-0.79 of the
+  actual scatter at 5.7-7.6 px without a variance map, 0.71-0.97 with one), and the
+  harmonic errors more widely (0.50-0.66 at 5.7-7.6 px, mostly 0.73-0.87 at 8.7-53 px,
+  without a map); documented with 1.8.0 (user guide, "The harmonic errors are too small").
 
 ## 5. Image-level driver
 
@@ -327,7 +336,7 @@ Notes.
 | L2 | Outer regularization (`use_outer_center_regularization`, off by default; rule of 1.3.0): on each outward ring every step of centre, ε and PA is multiplied by `1/(1 + λ s²)`, where `s` is the 1σ uncertainty of that parameter on the ring (step per unit harmonic amplitude times `σ_amp`, the root mean square of the four geometry-harmonic standard errors) divided by its tolerance (`outer_reg_tolerance`: centre 0.05·a, ε 0.05, PA 0.1 rad), and `λ = outer_reg_strength` (3.0), optionally ramped up with a logistic function of `a` (`outer_reg_sma_onset`, width 0.4 × onset by default). Applied before the step caps; never inward; independent of the image's flux units. | `fitting.py`: `fit_isophote`; `_shared.py`: `_tikhonov_alpha`; `config.py` | `integration/test_outer_center_regularization.py`, `unit/test_regularization_scale_free.py`, `unit/test_config_validation.py` | implemented, caveat |
 | L3 | The outer regularization pulls outer rings toward a flux-weighted inner reference geometry, has a pull mode, per-axis weights, or a penalty in the choice of the reported iteration. | removed in 1.3.0; `config.py`: `_REMOVED_OPTIONS` rejects `outer_reg_mode`, `outer_reg_ref_sma_factor`, `outer_reg_weights` with an explanatory error | `unit/test_regularization_scale_free.py` | do not claim |
 | L4 | Under `simultaneous_harmonics=True` the outer regularization is skipped (configuration warning). | `fitting.py`: `fit_isophote`; `config.py`: `check_config_consistency` | `integration/test_outer_center_regularization.py` | implemented, tested |
-| L5 | Central regularization (`use_central_regularization`, off by default): when choosing the reported iteration, a penalty `λ_c(a)·Σ w_p Δp²` for change from the previous ring is added in units of `σ_amp`, with `λ_c(a) = central_reg_strength · exp(−(a/central_reg_sma_threshold)²)`. | `fitting.py`: `compute_central_regularization_penalty`, `fit_isophote` | `unit/test_regularization_scale_free.py` | implemented, tested |
+| L5 | Central regularization (`use_central_regularization`, off by default): when choosing the reported iteration, a penalty `λ_c(a)·Σ w_p Δp²` for change from the previous ring is added in units of `σ_amp` (the PA change taken over half a turn since 1.8.0), with `λ_c(a) = central_reg_strength · exp(−(a/central_reg_sma_threshold)²)`. | `fitting.py`: `compute_central_regularization_penalty`, `fit_isophote` | `unit/test_regularization_scale_free.py` | implemented, tested |
 | L6 | Optional one-way switch from cubic to bilinear reads on the way out after two consecutive noise-dominated rings (`sampling_cubic_min_snr`, `sampling_cubic_max_relative_rms`, both 0 = off by default); the switch radius is saved and honoured by forced photometry. Fixed fallback radii `sampling_cubic_min_sma`, `sampling_cubic_max_sma` (0 = off). | `driver.py`: `_ring_is_noise_dominated`, `fit_image`, `_fit_image_template_forced`; `fitting.py`: `fit_isophote` | `unit/test_sampling_interpolation.py` | implemented, tested |
 
 Notes.
@@ -423,7 +432,7 @@ Notes.
 
 | ID | Claim | Code | Tests | Status |
 |---|---|---|---|---|
-| K1 | Configurations are Pydantic models (65 single-band, 72 multi-band fields) that reject unknown fields and validate every assignment (1.6.0), and are validated once more when a fit starts (`config.revalidate_config`, U7), so a copy made with `model_copy(update=...)`, which skips validation, is checked too; options removed in 1.3.0 are rejected with an explanation; harmonic orders must be ≥ 3 and unique; `x0`, `y0`, `eps`, `pa`, `minsma`, `maxsma` must be finite; `integrator="adaptive"` needs `lsb_sma_threshold`. | `config.py`: `IsosterConfig`, `check_config_consistency`, `_reject_removed_options`, `_check_unique_harmonic_orders`; `multiband/config_mb.py`: `IsosterConfigMB` | `unit/test_config_validation.py`, `unit/test_input_hardening.py`, `multiband/test_config_mb.py` | implemented, tested |
+| K1 | Configurations are Pydantic models (65 single-band, 74 multi-band fields since 1.7.0) that reject unknown fields and validate every assignment (1.6.0), and are validated once more when a fit starts (`config.revalidate_config`, U7), so a copy made with `model_copy(update=...)`, which skips validation, is checked too; options removed in 1.3.0 are rejected with an explanation; harmonic orders must be ≥ 3 and unique; `x0`, `y0`, `eps`, `pa`, `minsma`, `maxsma` must be finite; `integrator="adaptive"` needs `lsb_sma_threshold`. | `config.py`: `IsosterConfig`, `check_config_consistency`, `_reject_removed_options`, `_check_unique_harmonic_orders`; `multiband/config_mb.py`: `IsosterConfigMB` | `unit/test_config_validation.py`, `unit/test_input_hardening.py`, `multiband/test_config_mb.py` | implemented, tested |
 | K2 | Inputs are prepared once at entry: array-likes become arrays; anything but a 2-D image is refused; integer images become float64 (float32/float64 kept); a boolean image is refused (`TypeError`, since U7: it is almost certainly a mask); ±inf pixels become NaN on a copy; a masked array's mask joins the mask; a mask of the wrong shape is refused; any non-zero mask value (NaN included) is bad. Inputs are never modified in place. | `_shared.py`: `_prepare_input_image`, `_prepare_input_mask`; `driver.py`: `fit_image`; `driver_mb.py`: `_prepare_band_images`, `_prepare_band_masks` | `unit/test_input_hardening.py`, `multiband/test_input_hardening_mb.py` | implemented, tested |
 | K3 | The configuration object is immutable. | — (`validate_assignment=True`, not frozen) | — | do not claim |
 
@@ -448,9 +457,9 @@ Notes.
 | ID | Claim | Code | Evidence | Status |
 |---|---|---|---|---|
 | T1 | isoster runs tens of times faster than photutils.isophote on a synthetic Sersic grid. | whole fit | `benchmarks/performance/reference_speedup.json` | implemented, caveat |
-| T2 | Most of the per-ring cost is the ring read and the small fit, which run as one compiled call per iteration; this halved the bare default fit from 1.4.0 to 1.4.1. | `numba_kernels.py`: `ring_iteration` | `docs/publication/reference/2026-12-02-speed-review.md` | implemented, caveat |
+| T2 | Most of the per-ring cost is the ring read and the small fit, which run as one compiled call per iteration; this halved the bare default fit from 1.4.0 to 1.4.1. (1.8.0 compiles the whole loop of a default ring; do not quote the cost split as current.) | `numba_kernels.py`: `ring_iteration`; `ring_loop.py`: `ring_loop` | `docs/publication/reference/2026-12-02-speed-review.md` | implemented, caveat |
 | T3 | The lazy gradient cuts the number of gradient evaluations several-fold for an unchanged iteration count. | `fitting.py`: `fit_isophote` | `benchmarks/draft_timings/reference_timings.json` | implemented, caveat |
-| T4 | A joint multi-band fit is faster than fitting the bands one after the other. | `numba_kernels_mb.py`: `joint_ring_iteration` | `docs/publication/reference/2026-12-03-multiband-speed*.md` | implemented, caveat |
+| T4 | A joint multi-band fit is faster than fitting the bands one after the other (0.59 and 0.45 on 1.7.0; roughly 0.6 to 0.9 on 1.8.0, which sped single-band fits up more). | `numba_kernels_mb.py`: `joint_ring_iteration`; `ring_loop_mb.py`: `joint_ring_loop` | `docs/publication/reference/2026-12-03-multiband-speed*.md` | implemented, caveat |
 | T5 | A fixed numba speed-up factor, a compile-time cost, or "half the speed without numba". | — | no controlled measurement | do not claim |
 | T6 | Run time independent of the image size. | — (cost is linear in samples per ring × iterations × rings, plus a one-time spline prefilter proportional to the image area for cubic reads) | — | do not claim |
 
@@ -526,7 +535,8 @@ Notes.
   3.58 times slower per fit in steady state, compiling the kernels into an empty cache
   costs 6.73 s, and the break-even is about 118 fits per process. The user guide quotes the
   3.58 with its fixture. It is one fixture's value, not a fixed factor (the earlier noisy
-  measurement on 1.5.3 gave about 2.5).
+  measurement on 1.5.3 gave about 2.5). None of the three values has been re-measured on
+  1.8.0, which compiles more code and is faster with it.
 
 ## Changes from the U7 review
 
@@ -557,7 +567,7 @@ unit, whose record is in `docs/publication/reference/2026-12-05-*.md`. A number 
 | Topic | Source | isoster version, date | What it supports | Session B |
 |---|---|---|---|---|
 | Speed vs photutils | `benchmarks/performance/reference_speedup.json` (guarded by `check_speedup_claims.py`) | 1.7.0 (`7f72433`), 2026-12-05 | Order of magnitude of the ratio on synthetic Sersic images | Done (B3, controlled protocol) |
-| Three-way timing | `docs/publication/three-way-timing-benchmark-reference.md` | 1.0.0, 2026-08-26/27 | Ratios against photutils and AutoProf under one protocol | Pending: re-run on 1.7.0 prepared, not run (B7; launch note `docs/agent/b7-three-way-timing-launch.md`) |
+| Three-way timing | `docs/publication/reference/2026-12-08-three-way-timing-1-7-0.md` | 1.7.0, 2026-12-08 | Ratios against photutils and AutoProf under one protocol | Done (B7, shared machine). The 1.0.0 campaign (`three-way-timing-benchmark-reference.md`) is history |
 | Technical-chapter timings, lazy gradient | `benchmarks/draft_timings/reference_timings.json` (guarded by `check_draft_numbers.py`) | 1.7.0 (`7f72433`), 2026-12-05 | Evaluation counts; timing protocol | Done (B1; sample count fixed first). Supersedes the 1.1.0 archive (`a8063d7`) |
 | Compiled ring iteration | `docs/publication/reference/2026-12-02-speed-review.md` | 1.4.1, 2026-12-02 | 1.4.1 against 1.4.0; agreement to rounding | Not re-measured (a comparison of two versions); 1.7.0 absolute times are in the B1 archive |
 | Round-2 mock accuracy | `docs/publication/reference/2026-12-05-round2-mock-accuracy-1-7-0.md` | fits by 1.7.0 (frozen export `0b0b2e6`), scored as on 2026-11-29, 2026-12-05 | Headline arm `samp_cubic_ea` (cubic read and eccentric anomaly; not the default configuration), `log_on` render: S4G disks 0.437 %, Huang2013 ellipticals 0.535 % truth RMS; wins over the best AutoProf / photutils models on 96 / 98 % (disks) and 75 / 93 % (ellipticals) of inputs. Default configuration (cubic read): 0.542 % and 0.565 % | Done (B5). Supersedes the 2026-11-29 rescore of the 1.0.0 fits (0.450 % and 0.568 %; wins 95 / 97 % and 74 / 92 %) |
@@ -622,14 +632,13 @@ fixed-shape multi-band, `sigma_bg`, the second intensity error, the edge-on resc
 
 Open:
 
-1. **Session B: done on isoster 1.7.0, except two units.** Every number marked "Yes" in
+1. **Session B: done on isoster 1.7.0, except one unit.** Every number marked "Yes" in
    the 2026-12-04 version of the table above was re-measured on isoster 1.7.0 (package
    code at git `7f72433`) on 2026-12-05/06 and archived with its version, commit, date,
    machine and load in `docs/publication/reference/2026-12-05-*.md`; the status table of
-   `docs/publication/README.md` lists them. Pending: the three-way timing (B7: prepared,
-   to be launched by the user on a quiet machine; launch note
-   `docs/agent/b7-three-way-timing-launch.md`) and an independent check of a sample of the
-   new numbers on a frozen export (B9). The photutils comparison (B3: warm-up, several
+   `docs/publication/README.md` lists them. The three-way timing (B7) ran on 2026-12-08.
+   Pending: an independent check of a sample of the new numbers on a frozen export (B9),
+   and the decision whether to re-time on 1.8.0 (no accurate timing of 1.8.0 exists). The photutils comparison (B3: warm-up, several
    timings per tool and configuration, alternating order, medians) is checked in CI:
    `benchmarks/performance/check_speedup_claims.py` rebuilds the README, `CLAUDE.md`,
    `CITATION.cff` and this file's clauses from `reference_speedup.json`, including the

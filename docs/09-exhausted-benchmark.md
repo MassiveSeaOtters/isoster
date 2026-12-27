@@ -198,6 +198,10 @@ full effective config, so old results stay interpretable, and the isoster roster
 both kernels explicitly (`samp_bilinear`, `samp_cubic`) for comparisons that must not
 move.
 
+The isoster fitter adds `debug=True`, `full_photometry=True` and
+`compute_cog=True` on top of every arm, so its run times include the
+aperture photometry and the curve of growth.
+
 ### Sentinels
 
 Certain values are resolved at fit time against the loaded galaxy

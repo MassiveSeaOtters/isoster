@@ -22,7 +22,7 @@ exclusive leaves.
 ```{mermaid}
 flowchart TD
     Start([Start configuration]) --> Q1{"A. variance / invvar<br/>map available?"}
-    Q1 -- yes --> WLS["Pass variance_map=…<br/>→ WLS path, exact errors"]
+    Q1 -- yes --> WLS["Pass variance_map=…<br/>→ WLS path,<br/>errors from the map"]
     Q1 -- no --> OLS["OLS path,<br/>residual-scaled errors"]
     WLS --> Q2
     OLS --> Q2
@@ -164,8 +164,9 @@ config = IsosterConfig(
 Higher-order harmonics genuinely interact with geometry on
 these galaxies. Fitting them jointly inside the iteration loop
 (true ISOFIT, Ciambur 2015) absorbs the cross-correlations and
-produces cleaner RMS estimates than the post-hoc path, at
-~25–35% extra cost. `isofit_mode='original'` reproduces
+produces cleaner RMS estimates than the post-hoc path, but it
+costs much more: about twice the default fit in isoster 1.7.0, and
+roughly ten times since 1.8.0, because the default fit became faster. `isofit_mode='original'` reproduces
 Ciambur's original variant (post-hoc joint solve) and is useful
 as a consistency check.
 :::
@@ -210,7 +211,7 @@ config = IsosterConfig(
 Median is more robust against the asymmetric tails of the
 intensity distribution in the LSB regime, but loses some
 information in the interior. Adaptive mode keeps the
-harmonic-fit mean inside and the robust median outside the
+mean inside and the robust median outside the
 threshold.
 :::
 
@@ -350,10 +351,11 @@ config = IsosterConfig(
 perturbed starting geometry (different `sma0`, `eps`, `pa`)
 when the first fit returns an unacceptable stop code. Without
 it, a single bad anchor causes the whole fit to silently fall
-back to just the central pixel. `permissive_geometry=True`
-propagates the latest fit's geometry even on failure, so one
-bad isophote does not poison every subsequent SMA in the
-growth loop.
+back to just the central pixel. By default a failed ring's
+geometry is not passed on: the next ring starts from the last
+acceptable one. `permissive_geometry=True` passes on the latest
+geometry even after a failure, so the growth keeps following the
+galaxy instead of staying on one old seed.
 :::
 
 ## 7. Suggested starting presets
@@ -423,7 +425,7 @@ results = fit_image(image, mask=mask, config=config,
 ---
 
 *This page is an opinionated entry point, not a full parameter
-reference. For the full schema (66 parameters across 14 functional
+reference. For the full schema (65 parameters across 14 functional
 groups), see [Configuration reference](../02-configuration-reference.md).
 For the internal logic each flag triggers, see the
 [Algorithm walkthrough](algorithm-walkthrough.md).*

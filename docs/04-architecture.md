@@ -139,13 +139,14 @@ outside the public docs tree.
 - `isoster/ring_loop.py` (1.8.0): `ring_loop`, the compiled iteration loop of a default single-band ring, and the rules it shares with the Python loop of `fit_isophote`: `largest_free_harmonic`, `step_geometry`, `step_ellipticity` (all three also serve the multi-band loops). See "Compiled ring loop".
 - `isoster/_numba_cache.py` (1.8.0): `stamp_all_sources`, which makes numba's cache on disk notice a change in any file with compiled code. See "Compiled code and numba's cache".
 - `isoster/intensity_error.py`: `intens_err_with_geometry` (1.6.0): the interpolation kernel as pixel weights, the geometry derivatives, the NumPy reference `intensity_error_numpy` and the dispatcher `intensity_error_with_geometry`, which calls the compiled kernel when numba is available. See "Gradient error and ring statistics" below and `docs/03-algorithm.md`, "Intensity error with the geometry refit".
+- `isoster/_shared.py`: estimator, first-isophote and serialization helpers that single-band and multi-band share.
 - `isoster/output_paths.py`: output directory and file path construction helpers.
 - `isoster/optimize.py`: compatibility facade re-exporting driver/fitting APIs.
 - `isoster/multiband/`: parallel module tree for
   joint multi-band free fit. Sibling of the core modules, never edits
   them. Contains `sampling_mb.py`, `fitting_mb.py`, `driver_mb.py`,
   `ring_loop_mb.py` (1.8.0: the compiled loop of a default ring, see
-  "Compiled multi-band loop"), `config_mb.py`, `utils_mb.py`, `plotting_mb.py`, `band_noise_mb.py`
+  "Compiled multi-band loop"), `cog_mb.py`, `cli_mb.py`, `config_mb.py`, `utils_mb.py`, `plotting_mb.py`, `band_noise_mb.py`
   (1.7.0: per-band noise scales, entry normalization and the scale-back
   of flux-unit columns), and a multi-band
   numba kernel module (since 1.5.1 with a compiled ring read and a compiled
@@ -267,7 +268,7 @@ outside the public docs tree.
 
 ## Key Constants
 
-- `ACCEPTABLE_STOP_CODES = {0, 1, 2}` (`driver.py`): stop codes considered acceptable for geometry propagation. Growth itself never stops on a stop code; both loops run to the radius limits. `_is_acceptable_stop_code()` decides whether a new ring's geometry seeds the next ring (`permissive_geometry=True` bypasses this), whether the first isophote is accepted as the anchor or retried, and which inward rings enter the outer-regularization reference.
+- `ACCEPTABLE_STOP_CODES = {0, 1, 2}` (`driver.py`): stop codes considered acceptable for geometry propagation. Growth itself never stops on a stop code; both loops run to the radius limits. `_is_acceptable_stop_code()` decides whether a new ring's geometry seeds the next ring (`permissive_geometry=True` bypasses this), and whether the first isophote is accepted as the anchor or retried.
 
 ## Runtime Modes
 
@@ -369,7 +370,8 @@ it as a sentinel, never as a measured coefficient.
 
 ## Regular Fitting Contract
 
-For each SMA in regular mode:
+For each SMA in regular mode (since 1.8.0 a default ring runs the loop of these steps compiled;
+see "Compiled ring loop" below):
 
 1. Sample ellipse points (`sampling.extract_isophote_data`) with `n_samples = max(64, int(2*pi*sma))`.
 2. Apply sigma clipping to sampled `(angle, intensity)` pairs.
@@ -390,7 +392,8 @@ Since 1.4.1 steps 1 to 3 of the default path (the ring read, masking, sigma clip
 five-term fit and the scatter of its residuals) run in one compiled call,
 `numba_kernels.ring_iteration`, instead of a chain of NumPy and SciPy calls. On a ring of 64
 samples (every ring below 10 px) that chain cost about ten times its own arithmetic. The rest
-of the iteration (gradient, geometry step, convergence test, bookkeeping) is unchanged Python.
+of the iteration (gradient, geometry step, convergence test, bookkeeping) stayed Python until
+1.8.0, which compiled the whole loop of a default ring ("Compiled ring loop" below).
 
 - **When it is used.** numba can be imported (a core dependency since 1.4.1; before, it
   came only with the `dev` extra) and is not disabled with `NUMBA_DISABLE_JIT=1`; the ring is sampled in polar
@@ -450,9 +453,12 @@ reported average, the harmonics, the aperture photometry.
 - **When it is used.** Under the conditions of the compiled ring iteration, with
   `integrator='mean'`, no ISOFIT and no regularization that acts on the ring
   (`_ring_loop_supports`). Both update modes, both reads, variance maps, fixed parameters,
-  `sigma_bg`, `geometry_convergence`, the lazy gradient, `debug` and the LSB lock are covered.
-- **When it hands a ring back.** Stop codes 1 and 3, a nearly degenerate fit and an empty
-  comparison ring. It then returns `finished=False`, and the Python loop fits the ring from its
+  `sigma_bg`, `geometry_convergence`, the lazy gradient and `debug` are covered. So are the rings of
+  an LSB-lock fit, except that the locked rings run in Python with the default
+  `lsb_auto_lock_integrator='median'`.
+- **When it hands a ring back.** Stop codes 1 and 3, a nearly degenerate fit, an empty
+  comparison ring, a gradient that is not finite, and a ring that ends before any iteration was
+  kept. It then returns `finished=False`, and the Python loop fits the ring from its
   start (about 1 % of the rings of the 40 SGA-2020 cutouts).
 - **How the two loops stay equal.** The choice of the harmonic and the geometry step are single
   functions that both loops call; without numba they run as plain Python. The gradient and the
@@ -482,7 +488,8 @@ edit, `git pull`, another branch) does not. `_numba_cache.stamp_all_sources`, ca
 each module with compiled code, therefore ties every routine to the time and size of all files in
 `COMPILED_SOURCES`. **A new file with compiled code must be added to that list and call the
 function** (`tests/unit/test_numba_cache.py` checks the list). After any edit of these files the
-first fit compiles again, for some tens of seconds.
+first fit compiles again: 7 s for a single-band and 13 s for a multi-band fit in one rough
+measurement.
 
 ### Compiled multi-band loop
 
@@ -627,8 +634,9 @@ band): the array to read, the pixels, the order, the masks, the variances.
 - **No conditioning guard in the iteration.** The separate joint fit already solves the
   normal equations (`numpy.linalg.solve` on `A^T W A`), so the compiled routine changes the
   order of the sums and not the method.
-- **What stays in Python.** The pooling of the per-band gradients, the geometry step, the
-  convergence test and the output row. The model of the fit is not returned by the
+- **What stays in Python.** In the Python loop, the pooling of the per-band gradients, the
+  geometry step, the convergence test and the output row (the compiled loop of 1.8.0 does the
+  first three itself). The model of the fit is not returned by the
   iteration; it is evaluated once per ring for the output row.
 - **Output row.** `fit_isophote_mb` keeps the inputs of the best iteration so far and calls
   `_best_iteration_row` once, wherever the ring ends (including the early returns with stop
@@ -845,7 +853,7 @@ interface is as follows.
 - Every row carries `intens_err_with_geometry`, `NaN` where it is undefined (fewer than
   six samples, a singular fit or `P D`, no best iteration). Debug rows also carry
   `intens_err_fixed_geometry`, so `Table(rows=...)` sees the same keys on every row.
-- It is computed by default with no switch: it costs 8.6–11.5 % of the single-band fit
+- It is computed by default with no switch: on 1.6.0 it cost 8.6–11.5 % of the single-band fit
   time (12 SGA-2020 galaxies with and without their variance maps, and the 2001×2001 mock
   with and without a map; median of five alternating runs of frozen copies of d108d77 and
   4e2952c, `outputs/benchmark_prepaper_fixes/u4/timing_summary.out`), within the 15 %

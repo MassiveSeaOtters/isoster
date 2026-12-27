@@ -10,10 +10,10 @@ Five categories under `tests/`:
 
 | Directory | Tests | Scope |
 |---|---:|---|
-| `unit/` | 946 | Module behaviour and API contracts; fast, no I/O |
+| `unit/` | 1298 | Module behaviour and API contracts; fast, no I/O |
 | `integration/` | 154 | Multi-module paths through `fit_image` and the drivers (one of them, `test_isofit_m51`, is marked `real_data` and deselected) |
 | `validation/` | 8 | Accuracy against analytic truth and against `photutils` |
-| `multiband/` | 758 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
+| `multiband/` | 918 | Joint solver, `band_scale` invariant, per-band errors, validity policy, Schema-1 writer, CLI |
 | `real_data/` | 4 | Real images; **deselected by default** (needs bundled data, and LaTeX fonts for the figure tests) |
 
 On 2026-12-26 (1.8.0) `unit/`, `integration/`,
@@ -21,7 +21,7 @@ On 2026-12-26 (1.8.0) `unit/`, `integration/`,
 1919 passed and 459 skipped. The day before, `unit/`, `integration/`,
 `validation/` and `multiband/` gave 2125 passed and 2 skipped, and with `NUMBA_DISABLE_JIT=1`
 1807 passed and 320 skipped (tests of compiled routines); `real_data/` was not run. The table above
-is older. As of 2026-12-04 (1.6.0) pytest discovers 1870 tests and deselects 5 (the four
+is the 1.8.0 collection: 2382 tests, 5 deselected, 2377 selected. On 2026-12-04 (1.6.0) pytest discovered 1870 tests and deselected 5 (the four
 under `real_data/` and the one in `integration/`), leaving 1865 selected; the full
 run on that date reported 1865 passed. A full run with `NUMBA_DISABLE_JIT=1` has not
 been recorded for 1.6.0. With 1.5.3, on 2026-12-03, 1562 were selected and passed (with `NUMBA_DISABLE_JIT=1` 1359 passed and 203 tests of the compiled paths were skipped). With 1.5.2, the same day, 1492 passed (1359 and 133 skipped without numba). With 1.5.0, the same day, 1392 passed. On 2026-12-02 (1.4.1) 1370 passed, and with `NUMBA_DISABLE_JIT=1`

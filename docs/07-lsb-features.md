@@ -142,7 +142,9 @@ driver:
 The three fix flags on the clone disable the geometry updates for the
 locked tail, so the remaining isophotes are measured on a single frozen
 ellipse. They still pass through the normal per-isophote loop, with the
-usual gradient check, not through the forced-photometry routine. The median integrator avoids one additional
+usual gradient check, not through the forced-photometry routine. (In 1.8.0 rings reduced with the
+median keep the Python iteration loop; only mean-integrator rings run the whole loop in one
+compiled call.) The median integrator avoids one additional
 failure mode: a bright pixel inside the locked ellipse dragging the mean
 intensity upward.
 
@@ -400,13 +402,18 @@ shared machine (load average about 12 on 20 cores).
 
 Observations:
 
-- With the lock the fit takes 0.89 of the free fit's time: the rings beyond the
-  lock radius are measured on one frozen ellipse, without geometry updates.
+- With the lock the fit took 0.89 of the free fit's time (1.7.0): the rings beyond
+  the lock radius are measured on one frozen ellipse, without geometry updates.
 - On top of the lock, eccentric-anomaly sampling costs 1.37 times and in-loop
   ISOFIT 1.68 times the default sampling. Both forgo the compiled ring iteration
   of 1.4.1. The ratios of a bare fit on the timing fixture of the technical
   chapter are in `docs/technical/1.4.1-eccentric-anomaly-isofit.md` ("Compute
   overhead"), checked against `benchmarks/draft_timings/reference_timings.json`.
+- The ratios in this table do not hold for 1.8.0 (rough new ones:
+  `docs/publication/reference/2026-12-27-relative-costs-1-8-0.md`). The default
+  rings now run their whole iteration loop in one compiled call. The locked rings (median integrator), eccentric-anomaly sampling
+  and in-loop ISOFIT do not, so the last two costs are relatively larger than
+  shown.
 
 On code before 1.3.0 (version not recorded, timings not archived) this table
 gave 2.0, 2.1, 2.2 and 2.3 s, and the lock, eccentric anomaly and ISOFIT were
@@ -462,7 +469,8 @@ has no section numbers). Key pieces:
   - `lsb_auto_lock=True` with `debug=False` → warns only. The config
     object keeps `debug=False`; `fit_image` then runs on a working copy
     with `debug=True`, because the detector needs the gradient
-    diagnostics.
+    diagnostics. `debug=True` also computes the aperture-photometry
+    columns (`full_photometry`), which adds run time.
 
 ### `isoster/driver.py`
 
@@ -569,7 +577,7 @@ regularization, single- and multi-band, with and without a variance
 map), that bright rings are not damped, and that the removed options
 raise.
 
-The full suite collects 1870 tests (5 deselected, 1865 selected) as of 2026-12-04 (isoster 1.6.0); regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
+The full suite collects 2382 tests (5 deselected, 2377 selected) as of 2026-12-27 (isoster 1.8.0); regenerate with `uv run pytest tests/ --collect-only -q | tail -2` rather than trusting this figure.
 
 ## 7. Future work
 

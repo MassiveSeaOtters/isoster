@@ -14,12 +14,21 @@ uv run isoster --help
 ### Speed and numba
 
 Since 1.4.1 each iteration of a ring fit is one compiled routine, which made the default fit
-about twice as fast (median time ratio 0.51 against 1.4.0, speed review record). It needs numba,
+about twice as fast (median time ratio 0.51 against 1.4.0, speed review record). Since 1.8.0 the
+whole iteration loop of a default ring is one compiled call (mean integrator, polar-angle
+sampling, no ISOFIT, no regularization). Eccentric-anomaly sampling and in-loop ISOFIT iterate
+in Python; so do the median and adaptive integrators, `isofit_mode='original'` and regularized
+rings, though they still use the compiled iteration. A ring that ends with stop code 1 or 3, or
+meets another case the loop does not handle, is fitted again by the Python loop, with the same
+numbers. numba keeps the compiled code on disk, so the first fit after an installation or a
+change of the source takes longer (7 s for single-band and 13 s for
+multi-band in one rough measurement). The fast path needs numba,
 a core dependency since that release; where numba cannot be imported, or with
 `NUMBA_DISABLE_JIT=1`, the fit still runs, more slowly: 3.58 times the time per fit in steady
 state on the compact timing fixture of the technical chapter (isoster 1.7.0, §1.6.5, which also
-gives the compilation cost and the number of fits at which the fallback stops paying off). The fast path
-needs a boolean mask (or none); since 1.6.0 `fit_image` converts an integer or float mask itself
+gives the compilation cost and the number of fits at which the fallback stops paying off; the
+factor was not re-measured for 1.8.0, whose compiled fit is faster). The compiled routines
+need a boolean mask (or none); since 1.6.0 `fit_image` converts an integer or float mask itself
 (non-zero = bad), so only a direct call of `fit_isophote` needs `mask.astype(bool)`. With
 `sampling_interpolation="bilinear"` it also needs a float64 image in the machine's own byte
 order (`image.astype(np.float64)` for float32 data or an array read straight from a FITS file);
@@ -31,12 +40,15 @@ can report a quite different value with and without numba, and so can the rings 
 it from its geometry. On a half-masked test image the first such ring (sma 4.24, stop code 2
 after 50 iterations) read 486.34 with numba and 485.28 without, and a ring at sma 1.35 read
 696.5680 with numba, 696.5295 without, and 696.5436 with numba on the image multiplied by
-1 + 1e-13 (`outputs/benchmark_prepaper_fixes/u7/fix8/`). Set `NUMBA_DISABLE_JIT=1` to reproduce the
+1 + 1e-13 (all measured with 1.6.0; `outputs/benchmark_prepaper_fixes/u7/fix8/`). Set `NUMBA_DISABLE_JIT=1` to reproduce the
 no-numba numbers.
 
-The multi-band fit has the same kind of compiled iteration since 1.5.1; a joint fit of two or
-three bands is now faster than fitting the bands separately (about half the time for g, r, z
-since 1.5.2). It applies with one mask, per-band masks and, since 1.5.3, `loose_validity=True`.
+The multi-band fit has the same kind of compiled iteration since 1.5.1, and since 1.8.0 a
+compiled loop for its default rings. A joint fit of two or three bands was faster than fitting
+the bands separately (about half the time for g, r, z with 1.5.2). In a rough
+1.8.0 measurement it still is, by less: 0.6 to 0.9 of the time of separate fits.
+The compiled iteration applies with one mask, per-band masks and, since 1.5.3,
+`loose_validity=True`; the 1.8.0 loop does not cover loose validity.
 See `docs/10-multiband.md`, "Joint fit against separate single-band fits".
 
 ## What changes in 1.8.0
@@ -49,7 +61,8 @@ default changes.
   a variance map), and a joint fit of two or three bands a bit more than a third. These ratios
   were measured on a laptop in use, so they are rough. The speed figures elsewhere in these
   pages were measured with the version they name and are not updated. Fits with loose validity, the
-  median, the reference-band mode or regularization gain less, from the faster parts only.
+  median, the reference-band mode, regularization, eccentric-anomaly sampling or ISOFIT gain
+  less, from the faster parts only.
 - **`fix_pa=True` holds the position angle.** Up to 1.7.0 a ring whose ellipticity stepped
   below zero had its PA turned by 90° in spite of `fix_pa`, with stop code 0. Now the
   ellipticity stops at 0. On a round galaxy about half of the rings report `eps = 0`, and their
@@ -79,7 +92,7 @@ Release 1.7.0 changes multi-band fits only; single-band fits are unchanged.
   saved to FITS and ASDF. Without variance maps the bands are now weighted by the
   signal-to-noise of their gradients, as with maps: where the bands' noise differs, the fit
   without maps is now as accurate as the fit with them. `band_noise_normalization=False`
-  reproduces 1.6.0 exactly; it is a temporary switch. See
+  reproduces 1.6.0 (to rounding since 1.8.0); it is a temporary switch. See
   [Fits independent of each band's flux units](10-multiband.md#fits-independent-of-each-bands-flux-units-170).
 - **Pooled multi-band columns are dimensionless.** `rms` and the debug `grad` and
   `grad_error` of a multi-band row add numbers of different bands; they are now in units of

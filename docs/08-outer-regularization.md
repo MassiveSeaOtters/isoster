@@ -552,6 +552,10 @@ rule for multi-band work. On the Asteris galaxy the damped fit took
 (`benchmarks/multiband/bench_outer_reg_damping_asteris.py`, median of
 three runs; not timed again).
 
+**It costs run time (1.8.0).** A default fit runs the whole iteration
+loop of a ring in one compiled call. With this option the outward rings
+keep the slower Python loop.
+
 **It slows wander; it does not remove it.** At the default strength the
 outer wander on SGA-2020 falls by a fifth (centre) to two fifths
 (position angle), not to zero. If you need one fixed geometry in the

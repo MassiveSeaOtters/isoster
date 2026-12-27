@@ -175,7 +175,9 @@ cross-band modes (`'shared'`, `'simultaneous_in_loop'`,
 columns carry *raw* coefficients and the per-band Bender
 normalization of §1.4.5.5 is applied at plotting time — band-distinct
 raw values that normalize to one shared shape under `'shared'`,
-identical raw values under the two `'simultaneous_*'` modes. The
+one shared residual times each band's noise scale under the two
+`'simultaneous_*'` modes (identical raw values with
+`band_noise_normalization=False`). The
 `harmonics_shared` flag in the result dictionary tells a consumer
 which convention the stored values follow.
 The corresponding forced-photometry call would be a

@@ -121,6 +121,12 @@ to use" in `docs/01-user-guide.md`). They are a QA aid. For a
 publication profile, draw the error bars from `intens_err_with_geometry`
 (single-band only).
 
+The error bars of the centre, axis-ratio and position-angle panels
+(`x0_err`, `y0_err`, `eps_err`, `pa_err`) are too small on the smallest
+rings, about 6 to 8 px; see "The harmonic errors are too small" and the
+paragraph after it in `docs/01-user-guide.md`. The harmonic panels draw
+no error bars.
+
 ### Cross-arm and cross-tool comparisons
 
 For cross-arm comparison, keep tool-specific diagnostics visible:

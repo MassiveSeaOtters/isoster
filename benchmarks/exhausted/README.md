@@ -123,7 +123,7 @@ They are kept as the record of what round 1 ran and cannot be rerun; round 2
 
 | File | Tool | Arms |
 |---|---|---|
-| `configs/isoster_arms.yaml` | isoster | 22 declared + `harm_higher_orders::*` expansion (one arm per entry in `isoster_harmonic_sweeps`) |
+| `configs/isoster_arms.yaml` | isoster | 35 declared + `harm_higher_orders::*` expansion (one arm per entry in `isoster_harmonic_sweeps`) |
 | `configs/photutils_arms.yaml` | photutils | 5 |
 | `configs/autoprof_arms.yaml` | autoprof | 5 (including `fix_center`, which pins the center to the isoster `ref_default` intensity-weighted centroid) |
 

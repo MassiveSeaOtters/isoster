@@ -3,9 +3,10 @@
 Automated correctness tests for isoster. Organized into five categories:
 `unit`, `integration`, `validation`, `real_data`, and `multiband`.
 
-**Current collection (2026-12-04, isoster 1.6.0):** pytest discovers 1870 tests and
-deselects 5, leaving 1865 selected; a full run reports 1865 passed. By
-category: `unit` 946, `integration` 154, `validation` 8, `multiband` 758,
+**Current collection (isoster 1.8.0):** pytest discovers 2382 tests and
+deselects 5, leaving 2377 selected; the run of 2026-12-26 without `real_data/`
+reported 2376 passed and 2 skipped. By
+category: `unit` 1298, `integration` 154, `validation` 8, `multiband` 918,
 `real_data` 4. The five deselected tests are the four under `real_data/` and
 `integration/test_isofit_integration.py::test_isofit_m51`, which carries the
 `real_data` marker (they need bundled real images and, for the figure tests,
@@ -21,8 +22,8 @@ uv run pytest tests/multiband --collect-only -q | tail -2
 ## Overview Table
 
 The line and test counts of this table were taken at an early release and have not been
-kept up to date; many files have been added since (946 unit tests in 1.6.0, against the
-few dozen listed here). Treat the table as a guide to what the older files cover; for
+kept up to date; many files have been added since (1298 unit tests in 1.8.0, against the
+few hundred listed here). Treat the table as a guide to what the older files cover; for
 current counts run `uv run pytest tests/ --collect-only -q`.
 
 | File | Lines | Tests | What it covers |
@@ -35,10 +36,10 @@ current counts run `uv run pytest tests/ --collect-only -q`.
 | `test_huang2013_campaign_fault_tolerance.py` | 811 | 20 | Fault-tolerance and status-check logic for the Huang2013 campaign runner |
 | `test_model.py` | 294 | 11 | `build_isoster_model()`, pixel assignment, model completeness |
 | `test_public_api.py` | 187 | 4 | Public surface (`fit_image`, `isophote_results_to_fits`, `build_isoster_model`) |
-| `test_tuned_ring_kernels.py` | 469 | 121 | Compiled gradient-ring read, harmonic fit, spline filter, angle tables and matrix inverse against the NumPy and SciPy code; whole fits with all of them on and off |
+| `test_tuned_ring_kernels.py` | 516 | 130 | Compiled gradient-ring read, harmonic fit, spline filter, angle tables and matrix inverse against the NumPy and SciPy code; whole fits with all of them on and off |
 | `test_ring_loop.py` | 405 | 91 | Compiled single-band ring loop against the Python loop; fixed PA; impossible start ellipses; extreme flux and variance scales |
 | `test_numba_cache.py` | 78 | 3 | Cached compiled routines notice a change in any kernel file; digits do not depend on which kind of fit ran first |
-| `test_sampling.py` | 49 | 2 | `sample_isophote()` — basic path sampling smoke tests |
+| `test_sampling.py` | 177 | 8 | `extract_isophote_data()` path sampling |
 | **integration/** | | | |
 | `test_cli.py` | 69 | 1 | CLI entry-point (`isoster` command) basic invocation |
 | `test_edge_cases.py` | 424 | 19 | Edge cases: empty images, all-masked inputs, very small/large SMA, degenerate geometries |
@@ -57,7 +58,7 @@ current counts run `uv run pytest tests/ --collect-only -q`.
 counts in the table above are indicative and drift as tests are added; the
 `--collect-only` commands are authoritative.
 
-The table does not enumerate `tests/multiband/` (758 tests; per-file counts in
+The table does not enumerate `tests/multiband/` (918 tests; per-file counts in
 `docs/10-multiband.md`, "Testing"). It covers the joint solver, the geometry
 parameterisation and `band_scale` invariant, per-band error propagation,
 validity policy, the Schema-1 writer, and the multi-band CLI.
@@ -82,8 +83,8 @@ Low-level module behavior and API contracts. Fast, no I/O, no external dependenc
 - **`test_huang2013_campaign_fault_tolerance.py`** — Regression suite for the fault-tolerance
   logic in `examples/example_huang2013/run_huang2013_campaign.py`. Uses JSON fixtures; not a unit test of
   core fitting code.
-- **`test_sampling.py`** — Minimal smoke tests for `sampling.py`. Only two tests; sampling is
-  primarily exercised indirectly via `test_fitting.py` and integration tests.
+- **`test_sampling.py`** — Direct tests of `sampling.py`. Only eight tests; sampling is also
+  exercised by `test_sampling_interpolation.py`, `test_fitting.py` and the integration tests.
 
 ### integration/
 
@@ -128,7 +129,7 @@ excluded from the default run.
 ## Run Commands
 
 ```bash
-# Default: all tests except real_data (fast, ~50s)
+# Default: all tests except real_data
 uv run pytest tests/ -q
 
 # Unit tests only
@@ -170,7 +171,7 @@ Naming convention:
 
 ## Coverage Gaps
 
-- **`test_sampling.py`** is sparse (2 tests). Sampling is exercised indirectly; direct unit
+- **`test_sampling.py`** is small (8 tests). Sampling is mostly exercised indirectly; direct unit
   coverage of `sampling.py` paths (different step modes, sector-area sampling) is thin.
 - **`test_cli.py`** is a minimal smoke test. Config-file parsing, multi-extension FITS output,
   and error handling are not covered.

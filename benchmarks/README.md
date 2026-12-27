@@ -13,6 +13,13 @@ This folder contains performance and comparison benchmarks for isoster.
 - `exhausted/`: 39-configuration exhaustive sweep on any galaxy image.
 - `benchmark_baseline/`: baseline fits on real galaxies with isoster/photutils/autoprof comparison.
 - `robustness/`: sensitivity of the fit to initial `sma0` and isophotal geometry (`eps`, `pa`, `x0`, `y0`).
+- `draft_timings/`: the timing archive behind the technical chapter and its checker (runs in CI).
+- `speed_review/`, `multiband_speed/`: the speed work of 1.4.1 to 1.8.0, and how far results move.
+- `lazy_gradient/`: lazy against per-iteration gradient, with photutils beside them.
+- `harmonic_gradient/`, `multiband_harmonics/`, `harmonic_scale/`: harmonic normalization checks.
+- `outer_regularization/`, `noise_floor/`, `mb_band_noise/`, `first_isophote_retry/`: studies of single features.
+- `prepaper_fixes/`: compare the fits of two checkouts.
+- `multiband/`, `sga2020/`: multi-band demos and benchmarks; the cubic-read spot check.
 - `utils/`: shared benchmark helpers and adapters.
 
 ## Goals

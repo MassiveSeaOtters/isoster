@@ -963,7 +963,8 @@ def fit_image_multiband(
     (:mod:`isoster.multiband.band_noise_mb`), so the fit does not depend on
     any band's flux units. The pooled ``grad``, ``grad_error`` and ``rms``
     columns are then in units of each band's noise (dimensionless). ``False``
-    reproduces 1.6.0 exactly. The per-ring function
+    gives the 1.6.0 fit (to rounding since 1.8.0, apart from its ``fix_pa`` and
+    central-regularization corrections). The per-ring function
     :func:`~isoster.multiband.fitting_mb.fit_isophote_mb` is not normalized:
     it fits the arrays it is given.
     """

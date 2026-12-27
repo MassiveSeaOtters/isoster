@@ -26,15 +26,14 @@ galaxy is well-resolved with a clean photometric structure.
 The baseline needs stating explicitly, because "the ISOSTER default"
 is not the same thing as "the §1.4.4 primitives disabled". The
 shipped default already carries three first-isophote retries, and
-the gradient-SNR damping and step clipping of §1.4.4.4–§1.4.4.5 have
-no off switch at all. A comparison against the shipped default would
+the gradient-SNR damping of §1.4.4.4–§1.4.4.5 has no off switch (the
+step caps can be set to `None`, and stay at their defaults here). A comparison against the shipped default would
 therefore measure only the *increment* from the opt-in primitives —
 a legitimate experiment, but not the one the surrounding text
 describes. The ablation baseline is instead
 `max_retry_first_isophote=0`, `permissive_geometry=False`,
-`integrator='mean'`, `sigma_bg=None`, with the two always-on
-safeguards left in place because they cannot be removed by
-configuration. That baseline is what "the classical recovery policy"
+`integrator='mean'`, `sigma_bg=None`, with those two
+safeguards left in place at their defaults. That baseline is what "the classical recovery policy"
 means here, and it should be named in the figure caption rather than
 left to the reader to infer. The panel would
 therefore *not* be a random sample; it would be a cherry-picked set
@@ -94,7 +93,7 @@ from isoster.config import IsosterConfig
 # ISOSTER itself is a real API.
 #
 # Ablation baseline: opt-in primitives off. The gradient-SNR damping
-# and step clipping cannot be disabled and are present in every arm.
+# (no off switch) and the step caps (defaults) are present in every arm.
 BASELINE = dict(
     sma0=10.0, maxsma=200.0,
     max_retry_first_isophote=0,
