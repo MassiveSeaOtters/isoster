@@ -182,10 +182,7 @@ def _load_mock(spec: GalaxySpec) -> GalaxyData:
 #: ``HUANG2013_DATA_ROOT`` to override — the loader reads the directory
 #: tree ``<root>/<GALAXY>/<GALAXY>_mock<ID>.fits`` identical to the
 #: layout used by ``examples/example_huang2013``.
-_HUANG2013_DEFAULT_DATA_ROOT = Path(
-    "/Users/shuang/Library/CloudStorage/Dropbox/work/project/otters/"
-    "isophote_test/output/huang2013"
-)
+_HUANG2013_DEFAULT_DATA_ROOT = PROJECT_ROOT.parent / "isophote_test/output/huang2013"
 
 
 def _huang2013_data_root() -> Path:
